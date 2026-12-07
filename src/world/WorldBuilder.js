@@ -551,6 +551,7 @@ export class WorldBuilder {
   }
 
   getBuildingCollision() { return buildingCollision; }
+  getRoadMaterial() { return shared.road; }
   getWaterUniforms() { return this.worldGroup.userData && this.worldGroup.userData.waterUniforms; }
   getStreetlightLights() { return this.worldGroup.userData && this.worldGroup.userData.streetlightLights; }
   getTrafficLights() { return this.worldGroup.userData && this.worldGroup.userData.trafficLights; }

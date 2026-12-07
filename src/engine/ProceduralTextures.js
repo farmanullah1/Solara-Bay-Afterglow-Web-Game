@@ -144,6 +144,7 @@ export function createSkyDome() {
   const uniforms = {
     uDay: { value: 0.5 },
     uTime: { value: 0 },
+    uOvercast: { value: 0 },
     uSunDir: { value: new THREE.Vector3(-0.6, 0.3, 0.5).normalize() },
   };
   const geo = new THREE.SphereGeometry(340, 32, 20);
@@ -161,6 +162,7 @@ export function createSkyDome() {
     fragmentShader: `
       uniform float uDay;
       uniform float uTime;
+      uniform float uOvercast;
       uniform vec3 uSunDir;
       varying vec3 vDir;
 
@@ -191,13 +193,18 @@ export function createSkyDome() {
           ? mix(horizon, mid, h / 0.28)
           : mix(mid, zenith, (h - 0.28) / 0.72);
 
+        // Stormy overcast tint
+        vec3 stormCol = mix(vec3(0.08, 0.10, 0.16), vec3(0.24, 0.28, 0.36), uDay);
+        col = mix(col, stormCol, clamp(uOvercast * 0.78, 0.0, 0.85));
+
         // Solar disc & atmospheric halo
+        float sunVis = 1.0 - uOvercast * 0.85;
         float sunAmt = max(0.0, dot(d, normalize(uSunDir)));
-        col += mix(vec3(0.95, 0.38, 0.52), vec3(1.0, 0.82, 0.55), uDay) * pow(sunAmt, 14.0) * (0.35 + uDay * 0.55);
-        col += vec3(1.0, 0.94, 0.82) * smoothstep(0.9975, 0.9994, sunAmt) * (0.2 + uDay * 1.1);
+        col += mix(vec3(0.95, 0.38, 0.52), vec3(1.0, 0.82, 0.55), uDay) * pow(sunAmt, 14.0) * (0.35 + uDay * 0.55) * sunVis;
+        col += vec3(1.0, 0.94, 0.82) * smoothstep(0.9975, 0.9994, sunAmt) * (0.2 + uDay * 1.1) * sunVis;
 
         // Subtle twinkling stars at night
-        float nightMask = smoothstep(0.45, 0.05, uDay) * smoothstep(0.08, 0.45, h);
+        float nightMask = smoothstep(0.45, 0.05, uDay) * smoothstep(0.08, 0.45, h) * (1.0 - uOvercast);
         if (nightMask > 0.01) {
           float s = hash(floor(d * 210.0));
           if (s > 0.993) {

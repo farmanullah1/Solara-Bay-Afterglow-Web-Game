@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FixedTimer, clamp, lerp } from '../engine/Time.js';
 import { Renderer } from '../engine/Renderer.js';
 import { CameraController } from '../engine/CameraController.js';
+import { WeatherSystem } from '../engine/WeatherSystem.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, CharacterController, VehicleController } from '../actors/CharacterController.js';
 import { makeBoat, BoatController } from '../actors/BoatController.js';
@@ -38,6 +39,7 @@ export class GameApp {
     this.settings = settings;
     this.renderer = new Renderer(canvas);
     this.worldBuilder = new WorldBuilder(this.renderer.worldGroup, this.renderer.scene);
+    this.weather = new WeatherSystem(this.renderer.scene, this.worldBuilder, this.renderer);
     this.timer = new FixedTimer(60, 5);
     this.input = new InputManager(canvas);
     this.cameraController = new CameraController(this.renderer.camera, this.input, this.worldBuilder);
@@ -676,6 +678,10 @@ export class GameApp {
         if (e.code === 'KeyE') this.interact();
         if (e.code === 'KeyM') { this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show(); }
         if (e.code === 'Slash') { this.settings.toggle(); }
+        if (e.code === 'KeyT' && this.running) {
+          const w = this.weather.cycleWeather();
+          this.hud.toast(`WEATHER · ${w.toUpperCase()}`);
+        }
         if (e.code === 'F3') { ui.fps.style.display = ui.fps.style.display === 'block' ? 'none' : 'block'; }
         if (e.code === 'KeyP' && this.running) this.saveGame();
       }
@@ -738,9 +744,11 @@ export class GameApp {
     const night = 1 - day;
     const skyDay = new THREE.Color(0xefa78d), skyNight = new THREE.Color(0x111d39);
     this.renderer.scene.background.copy(skyNight).lerp(skyDay, clamp(day * 1.1 + .03, 0, 1));
-    this.renderer.scene.fog.color.copy(new THREE.Color(0x172039)).lerp(new THREE.Color(0xe8a18a), clamp(day, 0, 1));
-    this.renderer.hemi.intensity = .62 + day * 1.14;
-    this.renderer.sun.intensity = .35 + day * 3.0;
+    const overcast = this.weather ? this.weather.getOvercast() : 0;
+    this.renderer.scene.fog.color.copy(new THREE.Color(0x172039)).lerp(new THREE.Color(0xe8a18a), clamp(day, 0, 1)).lerp(new THREE.Color(0x2d3544), overcast * 0.65);
+    this.renderer.scene.fog.density = 0.0028 + overcast * 0.0024;
+    this.renderer.hemi.intensity = (.62 + day * 1.14) * (1 - overcast * 0.25);
+    this.renderer.sun.intensity = (.35 + day * 3.0) * (1 - overcast * 0.65);
     this.renderer.sun.position.set(-70 + Math.cos(this.gameSeconds / 86400 * Math.PI * 2) * 40, 28 + day * 95, 45);
     if (this.renderer.skyDome) {
       const su = this.renderer.skyDome.uniforms;
@@ -1103,6 +1111,7 @@ export class GameApp {
     markerAnimate(this.mission.getContact(), this.totalTime, 0);
     markerAnimate(this.mission.getCheckpointMarker(), this.totalTime, 1.7);
     this.updateWorldLighting(this.paused ? 0 : dt);
+    if (this.weather) this.weather.update(this.paused ? 0 : dt, this.getFocusPosition());
     this.updateStreamingAndLights(dt);
     // Update audio listener position for spatial ambience
     if (this.audioManager) {
@@ -1125,6 +1134,7 @@ export class GameApp {
   dispose() {
     this.input.uninstall();
     if (this.combat) this.combat.uninstall();
+    if (this.weather) this.weather.dispose();
     window.removeEventListener('resize', this._resizeBound);
     this.renderer.dispose();
   }
