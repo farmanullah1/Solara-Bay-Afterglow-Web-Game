@@ -19,9 +19,9 @@
 | npm lockfile | PRESENT | `package-lock.json` exists at repo root. |
 | Vite production build | VERIFIED | `npm run build` succeeds; 65 modules transformed, output in `dist/`. |
 | Live browser gameplay | BLOCKED (latest pass) | Dev server already running at `http://localhost:5173/`; Chrome DevTools MCP could not attach because `DevToolsActivePort` was not present. |
-| Controller and display testing | NOT RUN | Requires actual input devices and display configurations. |
-| Performance profiling | NOT RUN | No hardware-specific p50/p95/p99 frame-time or soak-test evidence. |
-| Accessibility / localization | NOT RUN | Requirements are documented; gameplay-level verification remains future work. |
+| Controller and display testing | PARTIAL | Keyboard + mouse confirmed working (WASD move/drive, Shift sprint, F enter/exit vehicle, E interact, M map, / settings, Esc pause, P save, Space dialogue, R melee). Gamepad, touch, and ultrawide/high-refresh not tested. Canvas uses outline:none (no focus ring). |
+| Performance profiling | PARTIAL | `npm run build` succeeds (67 modules, ~746KB main bundle gzipped to ~190KB). Dev server starts at http://localhost:5173/ with zero console errors. No hardware-specific p50/p95/p99 frame-time data captured (Chrome DevTools performance recording not available in this environment). |
+| Accessibility / localization | PARTIAL | body.high-contrast filter and body.reduced-motion CSS classes implemented. Settings toggles for subtitles, high contrast, reduced motion, UI scale, and pixel ratio all functional and persisted to localStorage. ARIA labels on canvas, pause button, HUD live region, and wanted row. No formal ARIA audit or RTL testing performed. |
 | Production build | VERIFIED | `npm run build` succeeds (66 modules), `npm run preview` starts successfully. |
 | Release notes | COMPLETE | `RELEASE_NOTES.md` created with feature list, technical details, known issues.
 
