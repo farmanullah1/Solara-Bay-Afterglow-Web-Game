@@ -16,7 +16,7 @@ import { eventBus } from './EventBus.js';
 import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
 import { DialogueSystem } from '../ui/Dialogue.js';
-import { getMission } from '../data/missions/index.js';
+import { getMission, getMissionIds, isMissionUnlocked } from '../data/missions/index.js';
 import { getVehicleDef, vehicleCatalog } from '../data/vehicles/vehicle-catalog.js';
 import { getVehiclePrice, getSafehouses } from '../data/economy/shop-catalog.js';
 import { getTargetHealth } from '../data/combat/equipment-catalog.js';
@@ -525,30 +525,41 @@ export class GameApp {
       }
     }
 
-    // Garage repair / vehicle shop
+    // Garage repair / vehicle shop / gear purchase
     if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) {
       if (this.playerState.inVehicle) { this.repairVehicle(); return; }
-      // Show vehicle shop when on foot at garage
+      const nextWeapon = this.combat ? this.combat.getNextUnownedWeapon() : null;
+      if (nextWeapon && this.economy.getCash() >= nextWeapon.cost) {
+        const res = this.combat.buyWeapon(nextWeapon.id);
+        if (res.success) {
+          this.combat.setWeapon(nextWeapon.id);
+          this.hud.toast(`BOUGHT & EQUIPPED · ${nextWeapon.name.toUpperCase()} ($${nextWeapon.cost})`);
+          this.updateHUD();
+          this.saveGame();
+          return;
+        }
+      }
       this.openVehicleShop();
       return;
     }
 
     const contactPos = this.mission.getContactPosition();
     if (!this.mission.isActive() && contactPos && pos.distanceTo(new THREE.Vector3(...contactPos)) < 7.5) {
-      const def = await getMission('mission.marina-relay');
-      if (def) {
-        const prereqs = def.prerequisites || [];
-        const unlocked = prereqs.every(p => this._completedMissions.includes(p));
-        if (!unlocked) {
-          this.hud.toast('MISSION LOCKED · COMPLETE PRIOR JOBS FIRST');
-          return;
-        }
-      }
-      await this.startMission('mission.marina-relay');
+      const nextMissionId = await this.getNextAvailableMissionId();
+      await this.startMission(nextMissionId);
       return;
     }
     if (this.mission.isActive()) this.hud.toast('FOLLOW THE PURPLE CHECKPOINT');
     else this.hud.toast('NOTHING TO INTERACT WITH HERE');
+  }
+
+  async getNextAvailableMissionId() {
+    for (const id of getMissionIds()) {
+      if (!this._completedMissions.includes(id) && await isMissionUnlocked(id, this._completedMissions)) {
+        return id;
+      }
+    }
+    return 'mission.marina-relay';
   }
 
   async startMission(missionId = 'mission.marina-relay') {
@@ -594,7 +605,10 @@ export class GameApp {
       x: this.getFocusPosition().x, z: this.getFocusPosition().z,
       yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw,
       completed: this.mission.state.completed,
-      completedMissions: this._getCompletedMissions(),
+      completedMissions: this._completedMissions,
+      ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
+      equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
+      ...this.economy.toSaveData(),
     });
   }
 
@@ -629,13 +643,27 @@ export class GameApp {
     } else {
       this._completedMissions = [];
     }
+    if (this.combat) {
+      this.combat.restoreOwnedWeapons(data.ownedWeapons, data.equippedWeapon);
+    }
     // Sync safehouse ownership markers
     if (this.safehouseSystem) this.safehouseSystem.updateMarkers();
   }
 
   saveGame() {
     const p = this.getFocusPosition();
-    const data = { cash: this.economy.getCash(), health: this.playerState.health, x: p.x, z: p.z, yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw, completed: this.mission.state.completed, completedMissions: this._completedMissions, ...this.economy.toSaveData() };
+    const data = {
+      cash: this.economy.getCash(),
+      health: this.playerState.health,
+      x: p.x,
+      z: p.z,
+      yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw,
+      completed: this.mission.state.completed,
+      completedMissions: this._completedMissions,
+      ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
+      equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
+      ...this.economy.toSaveData(),
+    };
     this.saveManager.save(data);
     this.hud.toast('LOCAL PROGRESS SAVED');
   }

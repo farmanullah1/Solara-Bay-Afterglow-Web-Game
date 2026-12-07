@@ -22,6 +22,8 @@
 | Controller and display testing | NOT RUN | Requires actual input devices and display configurations. |
 | Performance profiling | NOT RUN | No hardware-specific p50/p95/p99 frame-time or soak-test evidence. |
 | Accessibility / localization | NOT RUN | Requirements are documented; gameplay-level verification remains future work. |
+| Production build | VERIFIED | `npm run build` succeeds (66 modules), `npm run preview` starts successfully. |
+| Release notes | COMPLETE | `RELEASE_NOTES.md` created with feature list, technical details, known issues.
 
 ## 2. Actual implementation baseline
 

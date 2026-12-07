@@ -332,6 +332,26 @@ export class CombatSystem {
 
   getPlayerHealth() { return this.app.playerState ? this.playerState.health : 100; }
   isInvulnerable() { return this.playerInvulnTimer > 0; }
+
+  getOwnedWeaponIds() {
+    return Object.values(equipmentCatalog.weapons).filter(w => w.owned).map(w => w.id);
+  }
+
+  getNextUnownedWeapon() {
+    return Object.values(equipmentCatalog.weapons).find(w => !w.owned) || null;
+  }
+
+  restoreOwnedWeapons(ownedIds, equippedId) {
+    if (Array.isArray(ownedIds)) {
+      for (const id of ownedIds) {
+        const w = equipmentCatalog.weapons[id];
+        if (w) w.owned = true;
+      }
+    }
+    if (equippedId && equipmentCatalog.weapons[equippedId]?.owned) {
+      this.weaponId = equippedId;
+    }
+  }
 }
 
 export const combatSystem = null; // set by GameApp
