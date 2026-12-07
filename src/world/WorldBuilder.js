@@ -289,6 +289,12 @@ function addBuildings(worldGroup, scene) {
   const neonPalette = [0x00f0ff, 0xff3fa4, 0xffb347, 0x7b61ff];
   let neonCount = 0;
 
+  const crownMat = mat(0x3b4859, 0.72, 0.18);
+  const crownGeo = new THREE.BoxGeometry(1, 1, 1);
+  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, 48);
+  crowns.castShadow = true;
+  let crownCount = 0;
+
   let bCount = 0;
 
   for (let bx = -3; bx <= 3; bx++) {
@@ -333,6 +339,18 @@ function addBuildings(worldGroup, scene) {
         neonStrips.setMatrixAt(neonCount, tempObject.matrix);
         neonStrips.setColorAt(neonCount, neonColor);
         neonCount++;
+      }
+
+      // Stepped Art Deco rooftop penthouse / spire on tall towers
+      if (crownCount < 48 && height > 28) {
+        const cw = width * 0.52;
+        const cd = depth * 0.52;
+        const ch = 2.8 + (height % 5);
+        tempObject.position.set(x, height + ch * 0.5 - 0.1, z);
+        tempObject.rotation.set(0, 0, 0);
+        tempObject.scale.set(cw, ch, cd);
+        tempObject.updateMatrix();
+        crowns.setMatrixAt(crownCount++, tempObject.matrix);
       }
 
       const faces = [
@@ -391,6 +409,10 @@ function addBuildings(worldGroup, scene) {
   neonStrips.instanceMatrix.needsUpdate = true;
   if (neonStrips.instanceColor) neonStrips.instanceColor.needsUpdate = true;
   worldGroup.add(neonStrips);
+
+  crowns.count = crownCount;
+  crowns.instanceMatrix.needsUpdate = true;
+  worldGroup.add(crowns);
 
   worldGroup.userData = worldGroup.userData || {};
   worldGroup.userData.chunkBuildings = chunkBuildings;
@@ -502,6 +524,42 @@ function addMarinaSign(worldGroup) {
   const signTexture = new THREE.CanvasTexture(signCanvas); signTexture.colorSpace = THREE.SRGBColorSpace;
   const board = new THREE.Mesh(new THREE.BoxGeometry(13, 0.12, 2.8), mat(0x263b48)); board.position.set(-78, 6, -112); worldGroup.add(board);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(12.8, 2.4), new THREE.MeshBasicMaterial({ map: signTexture })); sign.position.set(-78, 6, -110.54); worldGroup.add(sign);
+
+  // Neon Oceanfront Club Sign
+  const clubCanvas = document.createElement('canvas'); clubCanvas.width = 512; clubCanvas.height = 128;
+  const cctx = clubCanvas.getContext('2d');
+  cctx.fillStyle = '#140c24'; cctx.fillRect(0, 0, 512, 128);
+  cctx.strokeStyle = '#ff3fa4'; cctx.lineWidth = 6; cctx.strokeRect(6, 6, 500, 116);
+  cctx.fillStyle = '#00f0ff'; cctx.font = '800 42px Arial'; cctx.textAlign = 'center';
+  cctx.fillText('CLUB AFTERGLOW', 256, 78);
+  const clubTex = new THREE.CanvasTexture(clubCanvas); clubTex.colorSpace = THREE.SRGBColorSpace;
+  const clubBoard = new THREE.Mesh(new THREE.BoxGeometry(11, 2.4, 0.25), mat(0x161224));
+  clubBoard.position.set(-96, 5.2, 42);
+  clubBoard.rotation.y = Math.PI / 2;
+  worldGroup.add(clubBoard);
+  const clubFace = new THREE.Mesh(new THREE.PlaneGeometry(10.6, 2.1), new THREE.MeshBasicMaterial({ map: clubTex }));
+  clubFace.position.set(-96.15, 5.2, 42);
+  clubFace.rotation.y = -Math.PI / 2;
+  worldGroup.add(clubFace);
+
+  // Anchored Harbor Yachts in Solara Bay
+  const yachtHullMat = new THREE.MeshPhysicalMaterial({ color: 0xf4f6f9, roughness: 0.25, clearcoat: 0.8 });
+  const yachtCabinMat = new THREE.MeshStandardMaterial({ color: 0x1e2c3a, roughness: 0.35 });
+  const yachtGlowMat = new THREE.MeshStandardMaterial({ color: 0xffdca8, emissive: 0xffb347, emissiveIntensity: 1.8 });
+  const yachtCoords = [[-162, -62, 0.2], [-178, 12, -0.35], [-168, 76, 0.15]];
+  for (const [yx, yz, yrot] of yachtCoords) {
+    const yacht = new THREE.Group();
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.2, 10.5), yachtHullMat);
+    hull.position.y = 0.2;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.3, 5.2), yachtCabinMat);
+    cabin.position.set(0, 1.35, -0.4);
+    const cabinGlow = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.45, 4.2), yachtGlowMat);
+    cabinGlow.position.set(0, 1.45, -0.4);
+    yacht.add(hull, cabin, cabinGlow);
+    yacht.position.set(yx, -0.15, yz);
+    yacht.rotation.y = yrot;
+    worldGroup.add(yacht);
+  }
 }
 
 function addDistantSkyline(worldGroup) {
