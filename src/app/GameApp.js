@@ -151,6 +151,11 @@ export class GameApp {
     this.running = false;
     this.paused = false;
 
+    // Direct keyboard input (direct fallback for reliable input)
+    this._keys = {};
+    this._onKeyDownDirect = (e) => { this._keys[e.code] = true; };
+    this._onKeyUpDirect = (e) => { this._keys[e.code] = false; };
+
     // UI refs
     this.ui = ui;
     this._tempObj = new THREE.Object3D();
@@ -196,7 +201,6 @@ export class GameApp {
     try {
       this._wireUI();
       this.worldBuilder.build();
-    this.physics.initStreetProps();
       this.streamer = new WorldStreamer(this.renderer.scene);
       this.junctions = buildJunctions(252, 30, 16);
       this.pedestrianAI = new PedestrianAI(this.worldBuilder, this.junctions);
@@ -240,6 +244,10 @@ export class GameApp {
 
       this.input.install();
       window.addEventListener('resize', this._resizeBound);
+
+      // Direct keyboard input (direct fallback for reliable movement)
+      window.addEventListener('keydown', this._onKeyDownDirect);
+      window.addEventListener('keyup', this._onKeyUpDirect);
 
       this.renderer.setAnimationLoop(this._boundAnimate);
     } catch (err) {
@@ -1301,6 +1309,10 @@ export class GameApp {
       const { dt: fixedDt, steps } = this.timer.tick(timeMs);
       const wetness = this.weather ? this.weather.getWetness() : 0;
       for (let s = 0; s < steps; s++) {
+        // Merge direct keyboard input into InputManager for reliable movement
+        for (const key of Object.keys(this._keys)) {
+          this.input.keys[key] = this._keys[key];
+        }
         if (!this.playerState.inBoat) {
           this.character.update(fixedDt, this.input, this.input.cameraYaw);
           this.vehicle.update(fixedDt, this.input, wetness);
