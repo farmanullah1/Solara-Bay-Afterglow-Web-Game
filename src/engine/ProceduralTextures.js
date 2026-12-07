@@ -129,9 +129,9 @@ export function createEnvironmentMap(renderer) {
         float sunGlow = pow(max(0.0, dot(dir, normalize(vec3(-0.75, 0.18, 0.45)))), 10.0);
         col += vec3(1.0, 0.78, 0.48) * sunGlow * 1.2;
         
-        // Secondary glow band for richer horizon reflections
+        // Secondary glow band for richer horizon reflections (day-neutral in the PMREM env map)
         float horizonGlow = pow(max(0.0, dir.y + 0.1), 4.0) * (1.0 - abs(dir.y));
-        col += mix(vec3(0.95, 0.55, 0.42), vec3(0.98, 0.70, 0.55), uDay) * horizonGlow * 0.3;
+        col += vec3(0.98, 0.70, 0.55) * horizonGlow * 0.3;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
