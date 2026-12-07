@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 import { clamp, lerp } from '../engine/Time.js';
 import { AnimationGraph } from './AnimationGraph.js';
 import { audio } from '../audio/AudioSystem.js';
@@ -88,7 +88,20 @@ export class CharacterController {
     if (!this.worldBuilder.collidesWithBuildings(v3(next.x, 0, this.mesh.position.z), .48)) this.mesh.position.x = next.x; else this.state.velocity.x = 0;
     if (!this.worldBuilder.collidesWithBuildings(v3(this.mesh.position.x, 0, next.z), .48)) this.mesh.position.z = next.z; else this.state.velocity.z = 0;
     this.state.yaw = this.state.moving ? Math.atan2(this.state.velocity.x, this.state.velocity.z) : cameraYaw;
+    if (isDrifting) {
+      this.state.driftTime += dt;
+    } else if (this.state.driftTime > 0.8) {
+      this.state.lastDriftReward = Math.min(250, Math.round(this.state.driftTime * 45));
+      this.state.driftTime = 0;
+    } else {
+      this.state.driftTime = 0;
+    }
     this.mesh.rotation.y = this.state.yaw;
+    const accelDelta = (this.state.velocity - prevVel) / Math.max(dt, 0.001);
+    const targetPitch = this.state.airborne ? clamp(-this.state.verticalVel * 0.025, -0.32, 0.25) : clamp(-accelDelta * 0.0022, -0.06, 0.06);
+    const targetRoll = clamp(this.state.steer * (Math.abs(this.state.velocity) / this.def.maxSpeed) * 0.09, -0.1, 0.1);
+    this.mesh.rotation.x = lerp(this.mesh.rotation.x, targetPitch, clamp(dt * 8, 0, 1));
+    this.mesh.rotation.z = lerp(this.mesh.rotation.z, targetRoll, clamp(dt * 8, 0, 1));
     const speed = Math.hypot(this.state.velocity.x, this.state.velocity.z);
     this.anim.setSpeed(speed, sprint);
     this.anim.update(dt, speed);
@@ -150,20 +163,48 @@ export class VehicleController {
     const reverse = input.reverseHeld();
     const braking = input.brakeHeld();
     const steerInput = input.steerInput();
-    const accel = throttle ? this.def.acceleration : reverse ? -17 : 0;
+    const wantBoost = input.sprintHeld() && throttle && this.state.boost > 5;
+    this.state.boosting = wantBoost;
+    if (wantBoost) {
+      this.state.boost = Math.max(0, this.state.boost - 34 * dt);
+    } else {
+      this.state.boost = Math.min(100, this.state.boost + 14 * dt);
+    }
+
+    const boostMult = wantBoost ? 1.38 : 1.0;
+    const accel = throttle ? this.def.acceleration * boostMult : reverse ? -17 : 0;
+    const prevVel = this.state.velocity;
     this.state.velocity += accel * dt;
-    const drag = braking ? this.def.brakeForce : (throttle || reverse ? 0.72 : 1.65);
+    const isDrifting = braking && Math.abs(this.state.velocity) > 9 && Math.abs(steerInput) > 0.1;
+    const drag = isDrifting ? 1.15 : (braking ? this.def.brakeForce : (throttle || reverse ? 0.68 : 1.65));
     this.state.velocity *= Math.max(0, 1 - dt * drag);
-    this.state.velocity = clamp(this.state.velocity, this.def.reverseMax, this.state.maxSpeed);
+    this.state.velocity = clamp(this.state.velocity, this.def.reverseMax, this.def.maxSpeed * boostMult);
     this.state.steer = lerp(this.state.steer, steerInput, clamp(dt * this.def.steerRate, 0, 1));
     const traction = clamp(Math.abs(this.state.velocity) / 8, this.def.tractionMin, this.def.tractionMax);
     if (Math.abs(this.state.velocity) > 0.6) {
-      this.state.yaw += this.state.steer * dt * this.def.steerMult * Math.sign(this.state.velocity) * traction;
+      const driftTurnMult = isDrifting ? 1.45 : 1.0;
+      this.state.yaw += this.state.steer * dt * this.def.steerMult * driftTurnMult * Math.sign(this.state.velocity) * traction;
+    }
+    if (isDrifting) {
+      this.state.driftTime += dt;
+    } else if (this.state.driftTime > 0.8) {
+      this.state.lastDriftReward = Math.min(250, Math.round(this.state.driftTime * 45));
+      this.state.driftTime = 0;
+    } else {
+      this.state.driftTime = 0;
     }
     this.mesh.rotation.y = this.state.yaw;
+    const accelDelta = (this.state.velocity - prevVel) / Math.max(dt, 0.001);
+    const targetPitch = this.state.airborne ? clamp(-this.state.verticalVel * 0.025, -0.32, 0.25) : clamp(-accelDelta * 0.0022, -0.06, 0.06);
+    const targetRoll = clamp(this.state.steer * (Math.abs(this.state.velocity) / this.def.maxSpeed) * 0.09, -0.1, 0.1);
+    this.mesh.rotation.x = lerp(this.mesh.rotation.x, targetPitch, clamp(dt * 8, 0, 1));
+    this.mesh.rotation.z = lerp(this.mesh.rotation.z, targetRoll, clamp(dt * 8, 0, 1));
     const forward = v3(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
     const candidate = this.mesh.position.clone().addScaledVector(forward, this.state.velocity * dt);
-    if (!this.worldBuilder.collidesWithBuildings(candidate, 1.38)) this.mesh.position.copy(candidate);
+    if (!this.worldBuilder.collidesWithBuildings(candidate, 1.38)) {
+      this.mesh.position.x = candidate.x;
+      this.mesh.position.z = candidate.z;
+    }
     else {
       this.state.velocity *= -0.2;
       this.takeDamage(5);
@@ -175,8 +216,59 @@ export class VehicleController {
     }
     const wheels = this.mesh.userData.wheels || [];
     for (const wheel of wheels) wheel.rotation.x += this.state.velocity * dt * 1.6;
+
+    // --- RPM & gear ---
+    const speedRatio = Math.abs(this.state.velocity) / Math.max(this.state.maxSpeed, 1);
+    const targetRPM = Math.min(1, speedRatio * 1.18);
+    this.state.rpm = lerp(this.state.rpm, targetRPM, dt * 8);
+    const gears = [0, 0.16, 0.34, 0.52, 0.70, 0.88];
+    let gear = 1;
+    for (let g = gears.length - 1; g >= 1; g--) {
+      if (speedRatio >= gears[g]) { gear = g; break; }
+    }
+    this.state.gear = gear;
+
+    let groundY = 0;
+    const ramps = this.worldBuilder.getStuntRamps ? this.worldBuilder.getStuntRamps() : [];
+    for (const r of ramps) {
+      const dx = this.mesh.position.x - r.x;
+      const dz = this.mesh.position.z - r.z;
+      if (Math.abs(dx) < r.hx && Math.abs(dz) < r.hz) {
+        const t = clamp((dz + r.hz) / (r.hz * 2), 0, 1);
+        groundY = Math.max(groundY, t * r.height);
+        if (t > 0.78 && Math.abs(this.state.velocity) > 13 && !this.state.airborne) {
+          this.state.verticalVel = Math.min(13, Math.abs(this.state.velocity) * 0.42);
+          this.state.airborne = true;
+          this.state.airTime = 0;
+        }
+      }
+    }
+
+    if (this.state.airborne || this.mesh.position.y > groundY + 0.05) {
+      this.state.airborne = true;
+      this.state.airTime += dt;
+      this.state.verticalVel -= 22 * dt;
+      this.mesh.position.y += this.state.verticalVel * dt;
+      if (this.mesh.position.y <= groundY) {
+        this.mesh.position.y = groundY;
+        if (this.state.airTime > 0.55) {
+          this.state.lastStuntReward = Math.min(450, Math.round(this.state.airTime * 180));
+        }
+        this.state.verticalVel = 0;
+        this.state.airborne = false;
+        this.state.airTime = 0;
+      }
+    } else {
+      this.mesh.position.y = lerp(this.mesh.position.y, groundY, clamp(dt * 14, 0, 1));
+    }
   }
 
   getHealth() { return this.state.health; }
   isDamaged() { return this.state.damaged; }
+  getBoost() { return this.state.boost; }
+  isBoosting() { return this.state.boosting; }
+  getDrift() { return this.state.driftTime; }
+  getRPM() { return this.state.rpm; }
+  getGear() { return this.state.gear; }
+  getMaxSpeed() { return this.state.maxSpeed; }
 }

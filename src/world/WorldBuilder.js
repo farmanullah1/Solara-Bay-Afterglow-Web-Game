@@ -48,6 +48,7 @@ const palmRecords = [];
 const streetlightRecords = [];
 const propRecords = [];
 const skylineRecords = [];
+const stuntRamps = [];
 const tempObject = new THREE.Object3D();
 
 function createFacadeTexture() {
@@ -560,6 +561,28 @@ function addMarinaSign(worldGroup) {
     yacht.rotation.y = yrot;
     worldGroup.add(yacht);
   }
+
+  // Neon Stunt Ramps on Marina & Main Boulevards
+  const rampSpecs = [
+    { x: -90, z: -24, hx: 3.2, hz: 5.5, height: 2.6 },
+    { x: 0, z: -68, hx: 3.2, hz: 5.5, height: 2.8 },
+    { x: 60, z: 32, hx: 3.2, hz: 5.5, height: 2.6 },
+  ];
+  const rampMat = mat(0x283444, 0.55, 0.25);
+  const rampTrimMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 1.8 });
+  for (const r of rampSpecs) {
+    const slopeAngle = Math.atan2(r.height, r.hz * 2);
+    const slopeLen = Math.hypot(r.hz * 2, r.height);
+    const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(r.hx * 2, 0.28, slopeLen), rampMat);
+    rampMesh.position.set(r.x, r.height * 0.5 - 0.14, r.z);
+    rampMesh.rotation.x = -slopeAngle;
+    rampMesh.castShadow = true;
+    rampMesh.receiveShadow = true;
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(r.hx * 2, 0.18, 0.35), rampTrimMat);
+    lip.position.set(r.x, r.height - 0.05, r.z + r.hz);
+    worldGroup.add(rampMesh, lip);
+    stuntRamps.push(r);
+  }
 }
 
 function addDistantSkyline(worldGroup) {
@@ -609,6 +632,7 @@ export class WorldBuilder {
   }
 
   getBuildingCollision() { return buildingCollision; }
+  getStuntRamps() { return stuntRamps; }
   getRoadMaterial() { return shared.road; }
   getWaterUniforms() { return this.worldGroup.userData && this.worldGroup.userData.waterUniforms; }
   getStreetlightLights() { return this.worldGroup.userData && this.worldGroup.userData.streetlightLights; }

@@ -727,6 +727,16 @@ export class GameApp {
           this.headlightsManual = this.headlightsManual === null ? !(this.day < 0.45) : !this.headlightsManual;
           this.hud.toast(`HEADLIGHTS · ${this.headlightsManual ? 'ON' : 'OFF'}`);
         }
+        if (e.code === 'KeyB' && this.running) {
+          const stations = ['none', 'radio.solara-fm', 'radio.marina-waves', 'radio.coastal-rock'];
+          const names = { none: 'OFF', 'radio.solara-fm': 'SOLARA FM', 'radio.marina-waves': 'MARINA WAVES', 'radio.coastal-rock': 'COASTAL ROCK' };
+          const cur = this.audioManager.getCurrentRadio() || 'none';
+          const next = stations[(stations.indexOf(cur) + 1) % stations.length];
+          if (next === 'none') this.audioManager.stopRadio();
+          else this.audioManager.setRadioStation(next);
+          if (ui.selectRadioStation) ui.selectRadioStation.value = next;
+          this.hud.toast(`RADIO · ${names[next]}`);
+        }
         if (e.code === 'F3') { ui.fps.style.display = ui.fps.style.display === 'block' ? 'none' : 'block'; }
         if (e.code === 'KeyP' && this.running) this.saveGame();
       }
@@ -1128,6 +1138,26 @@ export class GameApp {
         audio.updateSiren(dt);
         if (this.particles && Math.abs(this.carState.velocity) > 8 && (this.input.brakeHeld() || Math.abs(this.carState.steer) > 0.35)) {
           if (Math.random() < 0.65) this.particles.emitTireSmoke(this.playerCar.position, this.carState.yaw);
+        }
+        if (this.particles && this.carState.boosting && Math.random() < 0.8) {
+          const ex = this.playerCar.position.x - Math.sin(this.carState.yaw) * 2.2;
+          const ez = this.playerCar.position.z - Math.cos(this.carState.yaw) * 2.2;
+          this.particles.emit(ex, 0.45, ez, (Math.random() - 0.5) * 1.5, 0.3, (Math.random() - 0.5) * 1.5, { color: 0x00f0ff, scale: 0.38, grow: 1.4, life: 0.3 });
+        }
+        if (this.carState.lastDriftReward) {
+          const bonus = this.carState.lastDriftReward;
+          this.carState.lastDriftReward = 0;
+          this.economy.addCash(bonus);
+          this.playerState.cash = this.economy.getCash();
+          this.hud.toast(`DRIFT BONUS · +$${bonus}`);
+        }
+        if (this.carState.lastStuntReward) {
+          const bonus = this.carState.lastStuntReward;
+          this.carState.lastStuntReward = 0;
+          this.economy.addCash(bonus);
+          this.playerState.cash = this.economy.getCash();
+          this.hud.toast(`STUNT JUMP · +$${bonus}`);
+          if (this.cameraController) this.cameraController.addShake(0.28, 0.22);
         }
       } else if (this.playerState.inBoat) {
         audio.setEngine(this.boat.state.velocity * 0.85, true);
