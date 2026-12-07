@@ -4,6 +4,7 @@ import { Renderer } from '../engine/Renderer.js';
 import { CameraController } from '../engine/CameraController.js';
 import { WeatherSystem } from '../engine/WeatherSystem.js';
 import { ParticleEffects } from '../engine/ParticleEffects.js';
+import { PhysicsWorld } from '../engine/PhysicsWorld.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, CharacterController, VehicleController } from '../actors/CharacterController.js';
 import { makeBoat, BoatController } from '../actors/BoatController.js';
@@ -41,6 +42,7 @@ export class GameApp {
     this.worldBuilder = new WorldBuilder(this.renderer.worldGroup, this.renderer.scene);
     this.weather = new WeatherSystem(this.renderer.scene, this.worldBuilder, this.renderer);
     this.particles = new ParticleEffects(this.renderer.scene);
+    this.physics = new PhysicsWorld(this.worldBuilder, this.renderer.scene);
     this.timer = new FixedTimer(60, 5);
     this.input = new InputManager(canvas);
     this.cameraController = new CameraController(this.renderer.camera, this.input, this.worldBuilder);
@@ -55,7 +57,7 @@ export class GameApp {
     this.player = makeHumanoid(0xc27d55, true);
     this.renderer.scene.add(this.player);
     this.playerState = { velocity: new THREE.Vector3(), yaw: 0, health: 100, cash: 2450, wanted: 0, inVehicle: false, inBoat: false, moving: false };
-    this.character = new CharacterController(this.player, this.worldBuilder);
+    this.character = new CharacterController(this.player, this.worldBuilder, this.physics);
     this.character.state = this.playerState;
 
     const coupeDef = getVehicleDef('vehicle.coupe');
@@ -64,7 +66,7 @@ export class GameApp {
     this.playerCar.userData.defId = 'vehicle.coupe';
     this.renderer.scene.add(this.playerCar);
     this.carState = { velocity: 0, yaw: 0, steer: 0, maxSpeed: coupeDef.maxSpeed, boost: 100, boosting: false, health: coupeDef.health, damaged: false, engineOn: false, gear: 1, rpm: 0, drift: 0, defName: coupeDef.name };
-    this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, coupeDef);
+    this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, coupeDef, this.physics);
     this.vehicle.state = this.carState;
     this.vehicle.setEngine(true);
 
@@ -194,6 +196,7 @@ export class GameApp {
     try {
       this._wireUI();
       this.worldBuilder.build();
+    this.physics.initStreetProps();
       this.streamer = new WorldStreamer(this.renderer.scene);
       this.junctions = buildJunctions(252, 30, 16);
       this.pedestrianAI = new PedestrianAI(this.worldBuilder, this.junctions);
@@ -480,7 +483,7 @@ export class GameApp {
     this.playerCar.userData.defId = parked.defId;
     this.renderer.scene.add(this.playerCar);
     this.carState = { velocity: 0, yaw: parked.yaw, steer: 0, maxSpeed: def.maxSpeed, boost: 0, health: def.health, damaged: false, engineOn: false, gear: 1, defName: def.name };
-    this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, def);
+    this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, def, this.physics);
     this.vehicle.state = this.carState;
     this.vehicle.setEngine(true);
 
@@ -1027,13 +1030,24 @@ export class GameApp {
         t.speed = Math.max(1, t.speed);
       }
 
-      // --- Crash detection: player vehicle ---
-      if (inVehicle) {
-        const pdx = t.position.x - focus.x;
-        const pdz = t.position.z - focus.z;
-        if (Math.sqrt(pdx * pdx + pdz * pdz) < 2.2) {
+      // --- Crash detection: player vehicle (momentum impulse) ---
+      if (inVehicle && this.physics) {
+        const tVel = this._tempTrafficVel || (this._tempTrafficVel = new THREE.Vector3());
+        tVel.set(t.axis === 'x' ? t.speed * t.dir : 0, 0, t.axis === 'z' ? t.speed * t.dir : 0);
+        const impact = this.physics.resolveCircleImpulse(
+          this.playerCar.position, this.vehicle.velVec, this.vehicle.def.mass || 1.2, 1.55,
+          t.position, tVel, 1.1, 1.55, 0.45
+        );
+        if (impact > 0) {
           t.crashTimer = 2.5;
-          this.carState.velocity *= 0.5;
+          t.speed = Math.hypot(tVel.x, tVel.z) * 0.5;
+          this.carState.velocity = this.vehicle.velVec.dot(new THREE.Vector3(Math.sin(this.carState.yaw), 0, Math.cos(this.carState.yaw)));
+          if (impact > 4) {
+            this.vehicle.takeDamage(Math.min(18, Math.round(impact * 0.5)));
+            if (this.particles) this.particles.emitSparks(t.position);
+            if (this.cameraController) this.cameraController.addShake(Math.min(0.4, impact * 0.025), 0.22);
+            audio.playImpact();
+          }
         }
       }
 
@@ -1071,6 +1085,24 @@ export class GameApp {
       const npc = npcs[i];
       npc.phase += dt * 5;
       const bob = Math.abs(Math.sin(npc.phase)) * .055;
+      if (this.playerState.inVehicle && this.physics) {
+        const dx = npc.position.x - this.playerCar.position.x;
+        const dz = npc.position.z - this.playerCar.position.z;
+        if (dx * dx + dz * dz < 2.9) {
+          const speed = Math.hypot(this.vehicle.velVec.x, this.vehicle.velVec.z);
+          if (speed > 2.5) {
+            const awayX = dx / Math.max(0.1, Math.hypot(dx, dz));
+            const awayZ = dz / Math.max(0.1, Math.hypot(dx, dz));
+            npc.position.x += awayX * 1.4;
+            npc.position.z += awayZ * 1.4;
+            npc.state = 'flee';
+            npc.stateTimer = 6.0;
+            npc.fleeFrom = this.playerCar.position.clone();
+            wantedSystem.reportEvent('pedestrian_hit', npc.position, 0.35, 1.5);
+            audio.playImpact();
+          }
+        }
+      }
       tempObject.position.set(npc.position.x, .53 + bob, npc.position.z); tempObject.rotation.set(0, npc.direction, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); this.pedestrianBodyMesh.setMatrixAt(i, tempObject.matrix);
       tempObject.position.set(npc.position.x, 1.17 + bob, npc.position.z); tempObject.updateMatrix(); this.pedestrianHeadMesh.setMatrixAt(i, tempObject.matrix);
     }
@@ -1266,11 +1298,22 @@ export class GameApp {
     this.lastTime = now;
     if (!this.paused) this.totalTime += dt;
     if (this.running && !this.paused && !this.mapSystem.isVisible() && !this.settings.isVisible() && this.ui.complete.classList.contains('hidden')) {
-      if (!this.playerState.inBoat) {
-        this.character.update(dt, this.input, this.input.cameraYaw);
-        this.vehicle.update(dt, this.input);
+      const { dt: fixedDt, steps } = this.timer.tick(timeMs);
+      const wetness = this.weather ? this.weather.getWetness() : 0;
+      for (let s = 0; s < steps; s++) {
+        if (!this.playerState.inBoat) {
+          this.character.update(fixedDt, this.input, this.input.cameraYaw);
+          this.vehicle.update(fixedDt, this.input, wetness);
+        }
+        this.boat.update(fixedDt, this.input, this.totalTime);
+        if (this.physics) this.physics.updateProps(fixedDt);
       }
-      this.boat.update(dt, this.input, this.totalTime);
+      if (this.carState.lastImpact) {
+        const imp = this.carState.lastImpact;
+        this.carState.lastImpact = 0;
+        if (this.particles) this.particles.emitSparks(this.playerCar.position);
+        if (this.cameraController) this.cameraController.addShake(Math.min(0.42, imp * 0.025), 0.22);
+      }
       this.updateRegatta(dt);
       // Engine audio: pitch scales with speed
       if (this.playerState.inVehicle) {
@@ -1397,6 +1440,7 @@ export class GameApp {
     if (this.combat) this.combat.uninstall();
     if (this.weather) this.weather.dispose();
     if (this.particles) this.particles.dispose();
+    if (this.physics) this.physics.dispose();
     window.removeEventListener('resize', this._resizeBound);
     this.renderer.dispose();
   }

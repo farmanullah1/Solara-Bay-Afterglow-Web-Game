@@ -68,11 +68,14 @@ export function makeCar(color = 0xd54d46, police = false) {
 }
 
 export class CharacterController {
-  constructor(mesh, worldBuilder) {
+  constructor(mesh, worldBuilder, physics = null) {
     this.mesh = mesh;
     this.worldBuilder = worldBuilder;
+    this.physics = physics;
     this.state = { velocity: v3(), yaw: 0, health: 100, cash: 2450, wanted: 0, inVehicle: false, moving: false };
     this.mesh.position.set(0, 0, 53);
+    this.verticalVel = 0;
+    this.grounded = true;
     this.anim = new AnimationGraph(this.mesh.userData);
   }
 
@@ -93,9 +96,41 @@ export class CharacterController {
     const accel = this.state.moving ? 13 : 18;
     this.state.velocity.x = lerp(this.state.velocity.x, desired.x, clamp(dt * accel, 0, 1));
     this.state.velocity.z = lerp(this.state.velocity.z, desired.z, clamp(dt * accel, 0, 1));
-    const next = this.mesh.position.clone().addScaledVector(this.state.velocity, dt);
-    if (!this.worldBuilder.collidesWithBuildings(v3(next.x, 0, this.mesh.position.z), .48)) this.mesh.position.x = next.x; else this.state.velocity.x = 0;
-    if (!this.worldBuilder.collidesWithBuildings(v3(this.mesh.position.x, 0, next.z), .48)) this.mesh.position.z = next.z; else this.state.velocity.z = 0;
+    this.mesh.position.x += this.state.velocity.x * dt;
+    this.mesh.position.z += this.state.velocity.z * dt;
+    if (this.physics) {
+      this.physics.resolveBuildingCollision(this.mesh.position, this.state.velocity, 0.48, 0.05);
+      this.physics.collideWithProps(this.mesh.position, this.state.velocity, 0.5);
+    } else {
+      if (this.worldBuilder.collidesWithBuildings(v3(this.mesh.position.x, 0, this.mesh.position.z), .48)) {
+        this.mesh.position.x -= this.state.velocity.x * dt;
+        this.mesh.position.z -= this.state.velocity.z * dt;
+        this.state.velocity.set(0, 0, 0);
+      }
+    }
+
+    // Jump & gravity
+    if (this.grounded && input.brakeHeld()) {
+      this.verticalVel = 8.4;
+      this.grounded = false;
+    }
+    this.verticalVel -= 22 * dt;
+    this.mesh.position.y += this.verticalVel * dt;
+    let groundY = 0;
+    const ramps = this.worldBuilder.getStuntRamps ? this.worldBuilder.getStuntRamps() : [];
+    for (const r of ramps) {
+      const dx = this.mesh.position.x - r.x;
+      const dz = this.mesh.position.z - r.z;
+      if (Math.abs(dx) < r.hx && Math.abs(dz) < r.hz) {
+        const t = clamp((dz + r.hz) / (r.hz * 2), 0, 1);
+        groundY = Math.max(groundY, t * r.height);
+      }
+    }
+    if (this.mesh.position.y <= groundY) {
+      this.mesh.position.y = groundY;
+      this.verticalVel = 0;
+      this.grounded = true;
+    }
     this.state.yaw = this.state.moving ? Math.atan2(this.state.velocity.x, this.state.velocity.z) : cameraYaw;
     this.mesh.rotation.y = this.state.yaw;
     const speed = Math.hypot(this.state.velocity.x, this.state.velocity.z);
@@ -105,11 +140,13 @@ export class CharacterController {
 }
 
 export class VehicleController {
-  constructor(mesh, worldBuilder, vehicleDef) {
+  constructor(mesh, worldBuilder, vehicleDef, physics = null) {
     this.mesh = mesh;
     this.worldBuilder = worldBuilder;
+    this.physics = physics;
     this.def = vehicleDef || { maxSpeed: 42, acceleration: 25, reverseMax: -13, brakeForce: 4.8, steerRate: 5.5, steerMult: 1.55, tractionMin: 0.25, tractionMax: 1.25, mass: 1.0, health: 100 };
     this._lastImpact = 0;
+    this.velVec = v3();
     this.state = {
       velocity: 0,
       yaw: 0,
@@ -145,13 +182,15 @@ export class VehicleController {
     if (paint && paint.material) paint.material.color.setHex(0x7a2d2d);
   }
 
-  update(dt, input) {
+  update(dt, input, wetness = 0) {
     if (!this.mesh.userData.playerInCar) {
+      this.velVec.multiplyScalar(Math.max(0, 1 - dt * 1.4));
       this.state.velocity = lerp(this.state.velocity, 0, dt * 0.8);
       this.state.engineOn = false;
       return;
     }
     if (!this.state.engineOn) {
+      this.velVec.multiplyScalar(Math.max(0, 1 - dt * 1.0));
       this.state.velocity = lerp(this.state.velocity, 0, dt * 0.5);
       return;
     }
@@ -168,19 +207,36 @@ export class VehicleController {
     }
 
     const boostMult = wantBoost ? 1.38 : 1.0;
+    const forward = v3(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
+    const right = v3(Math.cos(this.state.yaw), 0, -Math.sin(this.state.yaw));
+
+    let forwardSpeed = this.velVec.dot(forward);
+    let lateralSpeed = this.velVec.dot(right);
+    const prevVel = forwardSpeed;
+
     const accel = throttle ? this.def.acceleration * boostMult : reverse ? -17 : 0;
-    const prevVel = this.state.velocity;
-    this.state.velocity += accel * dt;
-    const isDrifting = braking && Math.abs(this.state.velocity) > 9 && Math.abs(steerInput) > 0.1;
-    const drag = isDrifting ? 1.15 : (braking ? this.def.brakeForce : (throttle || reverse ? 0.68 : 1.65));
-    this.state.velocity *= Math.max(0, 1 - dt * drag);
-    this.state.velocity = clamp(this.state.velocity, this.def.reverseMax, this.def.maxSpeed * boostMult);
+    forwardSpeed += accel * dt;
+
+    const isDrifting = (braking && Math.abs(forwardSpeed) > 9 && Math.abs(steerInput) > 0.1) || Math.abs(lateralSpeed) > 4.5;
+    const drag = (braking && !isDrifting) ? this.def.brakeForce : (isDrifting ? 1.05 : (throttle || reverse ? 0.65 : 1.55));
+    forwardSpeed *= Math.max(0, 1 - dt * drag);
+    forwardSpeed = clamp(forwardSpeed, this.def.reverseMax, this.def.maxSpeed * boostMult);
+
+    const baseGrip = (braking ? 2.1 : 7.8) * (1 - wetness * 0.42);
+    lateralSpeed *= Math.max(0, 1 - dt * baseGrip);
+
     this.state.steer = lerp(this.state.steer, steerInput, clamp(dt * this.def.steerRate, 0, 1));
-    const traction = clamp(Math.abs(this.state.velocity) / 8, this.def.tractionMin, this.def.tractionMax);
-    if (Math.abs(this.state.velocity) > 0.6) {
-      const driftTurnMult = isDrifting ? 1.45 : 1.0;
-      this.state.yaw += this.state.steer * dt * this.def.steerMult * driftTurnMult * Math.sign(this.state.velocity) * traction;
+    const traction = clamp(Math.abs(forwardSpeed) / 8, this.def.tractionMin, this.def.tractionMax);
+    const driftTurnMult = (braking && Math.abs(forwardSpeed) > 9) ? 1.45 : 1.0;
+    if (Math.abs(forwardSpeed) > 0.6) {
+      this.state.yaw += this.state.steer * dt * this.def.steerMult * driftTurnMult * Math.sign(forwardSpeed) * traction;
     }
+
+    const newForward = v3(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
+    const newRight = v3(Math.cos(this.state.yaw), 0, -Math.sin(this.state.yaw));
+    this.velVec.copy(newForward).multiplyScalar(forwardSpeed).addScaledVector(newRight, lateralSpeed);
+    this.state.velocity = forwardSpeed;
+
     if (isDrifting) {
       this.state.driftTime += dt;
     } else if (this.state.driftTime > 0.8) {
@@ -189,26 +245,36 @@ export class VehicleController {
     } else {
       this.state.driftTime = 0;
     }
+
     this.mesh.rotation.y = this.state.yaw;
-    const accelDelta = (this.state.velocity - prevVel) / Math.max(dt, 0.001);
+    const accelDelta = (forwardSpeed - prevVel) / Math.max(dt, 0.001);
     const targetPitch = this.state.airborne ? clamp(-this.state.verticalVel * 0.025, -0.32, 0.25) : clamp(-accelDelta * 0.0022, -0.06, 0.06);
-    const targetRoll = clamp(this.state.steer * (Math.abs(this.state.velocity) / this.def.maxSpeed) * 0.09, -0.1, 0.1);
+    const targetRoll = clamp((this.state.steer * (Math.abs(forwardSpeed) / this.def.maxSpeed) * 0.09) + lateralSpeed * 0.008, -0.12, 0.12);
     this.mesh.rotation.x = lerp(this.mesh.rotation.x, targetPitch, clamp(dt * 8, 0, 1));
     this.mesh.rotation.z = lerp(this.mesh.rotation.z, targetRoll, clamp(dt * 8, 0, 1));
-    const forward = v3(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
-    const candidate = this.mesh.position.clone().addScaledVector(forward, this.state.velocity * dt);
-    if (!this.worldBuilder.collidesWithBuildings(candidate, 1.38)) {
-      this.mesh.position.x = candidate.x;
-      this.mesh.position.z = candidate.z;
-    }
-    else {
-      this.state.velocity *= -0.2;
-      this.takeDamage(5);
-      const now = performance.now();
-      if (!this._lastImpact || now - this._lastImpact > 500) {
-        this._lastImpact = now;
-        audio.playImpact();
+
+    this.mesh.position.x += this.velVec.x * dt;
+    this.mesh.position.z += this.velVec.z * dt;
+
+    if (this.physics) {
+      const impact = this.physics.resolveBuildingCollision(this.mesh.position, this.velVec, 1.38, 0.28);
+      if (impact > 4.0) {
+        this.takeDamage(Math.min(25, Math.round(impact * 0.65)));
+        this.state.lastImpact = impact;
+        const now = performance.now();
+        if (!this._lastImpact || now - this._lastImpact > 400) {
+          this._lastImpact = now;
+          audio.playImpact();
+        }
       }
+      this.physics.collideWithProps(this.mesh.position, this.velVec, 1.38);
+      this.state.velocity = this.velVec.dot(newForward);
+    } else if (this.worldBuilder.collidesWithBuildings(this.mesh.position, 1.38)) {
+      this.mesh.position.x -= this.velVec.x * dt;
+      this.mesh.position.z -= this.velVec.z * dt;
+      this.velVec.multiplyScalar(-0.25);
+      this.state.velocity *= -0.25;
+      this.takeDamage(5);
     }
     const wheels = this.mesh.userData.wheels || [];
     for (const wheel of wheels) wheel.rotation.x += this.state.velocity * dt * 1.6;
