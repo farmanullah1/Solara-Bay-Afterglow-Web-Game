@@ -4,8 +4,13 @@ import * as THREE from 'three';
 
 globalThis.window = globalThis.window || {
   AudioContext: class {
+    constructor() { this.currentTime = 0; this.destination = {}; }
+    resume() {}
     createGain() {
-      return { gain: { value: 0 }, connect() {} };
+      return { gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {} };
+    }
+    createOscillator() {
+      return { type: 'sine', frequency: { value: 0, setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, start() {}, stop() {} };
     }
   },
 };
