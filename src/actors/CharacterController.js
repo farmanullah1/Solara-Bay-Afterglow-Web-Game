@@ -97,20 +97,7 @@ export class CharacterController {
     if (!this.worldBuilder.collidesWithBuildings(v3(next.x, 0, this.mesh.position.z), .48)) this.mesh.position.x = next.x; else this.state.velocity.x = 0;
     if (!this.worldBuilder.collidesWithBuildings(v3(this.mesh.position.x, 0, next.z), .48)) this.mesh.position.z = next.z; else this.state.velocity.z = 0;
     this.state.yaw = this.state.moving ? Math.atan2(this.state.velocity.x, this.state.velocity.z) : cameraYaw;
-    if (isDrifting) {
-      this.state.driftTime += dt;
-    } else if (this.state.driftTime > 0.8) {
-      this.state.lastDriftReward = Math.min(250, Math.round(this.state.driftTime * 45));
-      this.state.driftTime = 0;
-    } else {
-      this.state.driftTime = 0;
-    }
     this.mesh.rotation.y = this.state.yaw;
-    const accelDelta = (this.state.velocity - prevVel) / Math.max(dt, 0.001);
-    const targetPitch = this.state.airborne ? clamp(-this.state.verticalVel * 0.025, -0.32, 0.25) : clamp(-accelDelta * 0.0022, -0.06, 0.06);
-    const targetRoll = clamp(this.state.steer * (Math.abs(this.state.velocity) / this.def.maxSpeed) * 0.09, -0.1, 0.1);
-    this.mesh.rotation.x = lerp(this.mesh.rotation.x, targetPitch, clamp(dt * 8, 0, 1));
-    this.mesh.rotation.z = lerp(this.mesh.rotation.z, targetRoll, clamp(dt * 8, 0, 1));
     const speed = Math.hypot(this.state.velocity.x, this.state.velocity.z);
     this.anim.setSpeed(speed, sprint);
     this.anim.update(dt, speed);
