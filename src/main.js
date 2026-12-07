@@ -59,6 +59,8 @@ const ui = {
   toggleReducedMotion: $('toggle-reduced-motion'),
   sliderUiScale: $('slider-ui-scale'),
   settingUiScale: $('setting-ui-scale'),
+  selectMusicTrack: $('select-music-track'),
+  selectRadioStation: $('select-radio-station'),
   combatFeedback: $('combat-feedback'),
   damageNumbers: $('damage-numbers'),
   weaponValue: $('weapon-value'),
