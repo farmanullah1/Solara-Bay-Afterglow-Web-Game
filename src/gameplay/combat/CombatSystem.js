@@ -253,20 +253,31 @@ export class CombatSystem {
   }
 
   respawn() {
-    this.app.playerState.health = 50; // partial health on respawn
+    const fee = Math.min(100, this.app.economy.getCash());
+    if (fee > 0) this.app.economy.spendCash(fee);
+    this.app.playerState.cash = this.app.economy.getCash();
+    this.app.playerState.health = 100;
+    this.app.playerState.stamina = 100;
     this.playerInvulnTimer = 3.0;
     this.inCombat = false;
     this.combatTimer = 0;
     this.playerRegenDelayTimer = 0;
-    // Move to nearest safehouse or garage
-    const pos = this.app.getFocusPosition().clone();
-    pos.x = -45; pos.z = 2; // garage
-    this.app.player.position.copy(pos);
+
+    wantedSystem.setWanted(0);
+    if (this.app.police) this.app.police.deactivateAll();
+    this.app.hud.setWanted(0);
+
     if (this.app.playerState.inVehicle) {
-      this.app.playerCar.position.copy(pos);
+      this.app.playerState.inVehicle = false;
+      this.app.player.visible = true;
+      this.app.playerCar.userData.playerInCar = false;
+      this.app.cameraController.setInVehicle(false);
     }
+
+    this.app.player.position.set(-45, 0, 2);
+    this.app.playerState.velocity.set(0, 0, 0);
     this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, this.app.districtFor(this.app.getFocusPosition()), this.getWeapon().name);
-    this.app.hud.toast('RESPAWNED');
+    this.app.hud.toast(fee > 0 ? `MEDICAL RESPAWN · -$${fee}` : 'MEDICAL RESPAWN');
   }
 
   update(dt) {

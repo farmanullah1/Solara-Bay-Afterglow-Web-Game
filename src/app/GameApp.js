@@ -364,17 +364,32 @@ export class GameApp {
     }
   }
 
+  /**
+   * Handle window resize events.
+   */
   resize() { this.renderer.resize(); }
 
+  /**
+   * Get the current focus position (player, vehicle, or boat).
+   * @returns {THREE.Vector3} The focus position
+   */
   getFocusPosition() {
     if (this.playerState.inBoat) return this.boatMesh.position;
     return this.playerState.inVehicle ? this.playerCar.position : this.player.position;
   }
 
+  /**
+   * Get the district name for a world position.
+   * @param {THREE.Vector3} pos - World position
+   * @returns {string} District name
+   */
   districtFor(pos) {
     return getDistrictForPos(pos.x, pos.z);
   }
 
+  /**
+   * Spawn traffic vehicles into the world.
+   */
   addTraffic() {
     const count = 12;
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .42, metalness: .2 });
@@ -426,6 +441,9 @@ export class GameApp {
     this.renderer.scene.add(this.pedestrianBodyMesh, this.pedestrianHeadMesh);
   }
 
+  /**
+   * Add garage building to the world.
+   */
   addGarage() {
     this.garagePos = new THREE.Vector3(-45, 0, 2);
     const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
@@ -441,6 +459,9 @@ export class GameApp {
     this.garageMesh = garage;
   }
 
+  /**
+   * Add parked vehicles near the garage.
+   */
   addParkedVehicles() {
     this.parkedVehicles = [];
     const spots = [
@@ -460,6 +481,9 @@ export class GameApp {
     }
   }
 
+  /**
+   * Add regatta buoy markers to the world.
+   */
   addRegattaBuoys() {
     const buoyGeo = new THREE.CylinderGeometry(0.55, 0.75, 2.2, 10);
     this.regatta.buoys = this.regatta.coords.map(([bx, bz], idx) => {
@@ -476,6 +500,10 @@ export class GameApp {
     });
   }
 
+  /**
+   * Update regatta buoy animations and race state.
+   * @param {number} dt - Delta time in seconds
+   */
   updateRegatta(dt) {
     // Animate buoys
     for (let i = 0; i < this.regatta.buoys.length; i++) {
@@ -555,6 +583,13 @@ export class GameApp {
       this.cameraController.setInVehicle(false);
       this.hud.toast('YOU LEFT THE VEHICLE');
     } else if (this.player.position.distanceTo(this.playerCar.position) < 5.5) {
+      if (this.carState.health <= 0) {
+        this.carState.health = 35;
+        this.carState.damaged = true;
+        this.playerCar.position.set(-45, 0, 8);
+        this.hud.toast('WRECKED VEHICLE TOWED TO GARAGE');
+        return;
+      }
       this.playerState.inVehicle = true; this.player.visible = false; this.playerCar.userData.playerInCar = true;
       this.carState.velocity = 0; this.cameraController.setInVehicle(true);
       this.vehicle.setEngine(true);
@@ -1458,6 +1493,12 @@ export class GameApp {
         }
         this.boat.update(fixedDt, this.input, this.totalTime);
         if (this.physics) this.physics.updateProps(fixedDt);
+      }
+      if (this.playerState.inVehicle && this.carState.health <= 0) {
+        this.vehicle.setEngine(false);
+        if (this.particles) this.particles.emitSparks(this.playerCar.position);
+        this.toggleVehicle();
+        this.hud.toast('VEHICLE DISABLED · TOWED OR REPAIR AT GARAGE');
       }
       if (this.carState.lastImpact) {
         const imp = this.carState.lastImpact;
