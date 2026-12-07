@@ -125,9 +125,13 @@ export function createEnvironmentMap(renderer) {
           : (h < 0.25
               ? mix(horizon, mid, h / 0.25)
               : mix(mid, zenith, (h - 0.25) / 0.75));
-        // Warm sun glow on western bay horizon
-        float sunGlow = pow(max(0.0, dot(dir, normalize(vec3(-0.75, 0.18, 0.45)))), 12.0);
-        col += vec3(1.0, 0.75, 0.45) * sunGlow * 0.9;
+        // Warm sun glow on western bay horizon - enhanced for brighter reflections
+        float sunGlow = pow(max(0.0, dot(dir, normalize(vec3(-0.75, 0.18, 0.45)))), 10.0);
+        col += vec3(1.0, 0.78, 0.48) * sunGlow * 1.2;
+        
+        // Secondary glow band for richer horizon reflections
+        float horizonGlow = pow(max(0.0, dir.y + 0.1), 4.0) * (1.0 - abs(dir.y));
+        col += mix(vec3(0.95, 0.55, 0.42), vec3(0.98, 0.70, 0.55), uDay) * horizonGlow * 0.3;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -177,17 +181,29 @@ export function createSkyDome() {
         float h = clamp(d.y, 0.0, 1.0);
 
         // Day / Sunset / Night palette
-        vec3 dayHorizon = vec3(0.97, 0.67, 0.52);
-        vec3 dayMid     = vec3(0.54, 0.58, 0.80);
-        vec3 dayZenith  = vec3(0.18, 0.42, 0.76);
+        // Richer, more saturated sunset/sunrise palette
+        vec3 dayHorizon = vec3(1.0, 0.72, 0.55);
+        vec3 dayMid     = vec3(0.55, 0.60, 0.82);
+        vec3 dayZenith  = vec3(0.18, 0.45, 0.78);
 
-        vec3 nightHorizon = vec3(0.14, 0.11, 0.25);
-        vec3 nightMid     = vec3(0.06, 0.08, 0.20);
-        vec3 nightZenith  = vec3(0.02, 0.04, 0.10);
+        vec3 nightHorizon = vec3(0.16, 0.13, 0.28);
+        vec3 nightMid     = vec3(0.07, 0.09, 0.22);
+        vec3 nightZenith  = vec3(0.02, 0.04, 0.11);
 
+        // Enhanced twilight transition colors
+        vec3 twilightHorizon = vec3(0.95, 0.45, 0.38);
+        vec3 twilightMid = vec3(0.35, 0.25, 0.55);
+        
+        float twilight = 1.0 - abs(uDay - 0.5) * 2.0; // peaks at dawn/dusk
+        twilight = pow(twilight, 2.0) * 0.6; // soften and limit
+        
         vec3 horizon = mix(nightHorizon, dayHorizon, uDay);
-        vec3 mid     = mix(nightMid, dayMid, uDay);
-        vec3 zenith  = mix(nightZenith, dayZenith, uDay);
+        horizon = mix(horizon, twilightHorizon, twilight * (1.0 - uDay) * uDay * 4.0);
+        
+        vec3 mid = mix(nightMid, dayMid, uDay);
+        mid = mix(mid, twilightMid, twilight * 0.5);
+        
+        vec3 zenith = mix(nightZenith, dayZenith, uDay);
 
         vec3 col = h < 0.28
           ? mix(horizon, mid, h / 0.28)
