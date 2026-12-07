@@ -229,7 +229,8 @@ export class CombatSystem {
     if (this.playerInvulnTimer > 0) return;
     if (!this.app.playerState) return;
 
-    this.app.playerState.health = Math.max(0, this.app.playerState.health - amount);
+    const multipliedAmount = amount * this.app.difficulty.damageMultiplier;
+    this.app.playerState.health = Math.max(0, this.app.playerState.health - multipliedAmount);
     this.playerInvulnTimer = equipmentCatalog.combat.playerInvulnerabilityAfterHit;
     this.playerRegenDelayTimer = equipmentCatalog.combat.playerHealthRegenDelay;
     this.inCombat = true;

@@ -217,13 +217,6 @@ export class GameApp {
     /** @type {Array} Completed mission IDs */
     this._completedMissions = [];
 
-    // Economy system (cash, vehicle ownership, upgrades, safehouses, reputation)
-    /** @type {EconomySystem} Economy system */
-    this.economy = new EconomySystem();
-    /** @type {SafehouseSystem|null} Safehouse system */
-    this.safehouseSystem = null;
-    this.collectibles = new CollectiblesSystem(this.renderer.scene);
-
     // Lifecycle flags
     /** @type {boolean} Whether the game is running */
     this.running = false;
@@ -1556,6 +1549,9 @@ export class GameApp {
   /**
    * Draw the minimap.
    */
+  /**
+   * Draw the minimap.
+   */
   drawMinimap() {
     const def = this.mission.getDefinition();
     const checkpoints = def ? def.objectives.map(o => ({ x: o.position[0], z: o.position[2] })) : [];
@@ -1612,6 +1608,10 @@ export class GameApp {
     }
   }
 
+  /**
+   * Update performance metrics and auto-adjust graphics quality.
+   * @param {number} dt - Delta time in seconds
+   */
   updatePerformance(dt) {
     this.fpsFrames++; this.fpsElapsed += dt;
     if (this.fpsElapsed >= .5) {
@@ -1624,6 +1624,14 @@ export class GameApp {
     }
   }
 
+  /**
+   * Main animation loop. Runs the fixed-timestep simulation and renders each frame.
+   * @param {number} timeMs - Current time in milliseconds
+   */
+  /**
+   * Main animation loop. Runs the fixed-timestep simulation and renders each frame.
+   * @param {number} timeMs - Current time in milliseconds
+   */
   animate(timeMs) {
     const now = timeMs / 1000;
     const dt = this.lastTime === 0 ? 0 : Math.min(.05, Math.max(.001, now - this.lastTime));
@@ -1796,6 +1804,9 @@ export class GameApp {
     this.renderer.render(dt);
   }
 
+  /**
+   * Clean up all game resources and unload the application.
+   */
   dispose() {
     this.input.uninstall();
     if (this.combat) this.combat.uninstall();

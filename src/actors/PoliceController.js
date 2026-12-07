@@ -9,8 +9,9 @@ const lerpAngle = (a, b, t) => {
 };
 
 export class PoliceUnit {
-  constructor(mesh) {
+  constructor(mesh, gameApp) {
     this.mesh = mesh;
+    this.app = gameApp;
     this.mesh.visible = false;
     this.state = 'idle'; // idle | pursue | search | roadblock | arrest
     this.velocity = 0;
@@ -41,8 +42,10 @@ export class PoliceUnit {
     const distance = toTarget.length();
     if (distance > 1) {
       const desiredYaw = Math.atan2(toTarget.x, toTarget.z);
-      this.mesh.rotation.y = lerpAngle(this.mesh.rotation.y, desiredYaw, clamp(dt * 1.4 * this.pursuitAggression, 0, 1));
-      const maxSpeed = 14 + heatLevel * 3; // faster at higher heat
+      const aggMulti = this.app && this.app.difficulty ? this.app.difficulty.policeAggressionMultiplier : 1.0;
+      this.mesh.rotation.y = lerpAngle(this.mesh.rotation.y, desiredYaw, clamp(dt * 1.4 * this.pursuitAggression * aggMulti, 0, 1));
+      const speedMulti = this.app && this.app.difficulty ? this.app.difficulty.policeSpeedMultiplier : 1.0;
+      const maxSpeed = (14 + heatLevel * 3) * speedMulti; // faster at higher heat
       this.velocity = Math.min(this.velocity + dt * 0.6, maxSpeed);
       const forward = v3(Math.sin(this.mesh.rotation.y), 0, Math.cos(this.mesh.rotation.y));
       const next = this.mesh.position.clone().addScaledVector(forward, this.velocity * dt);
@@ -102,7 +105,8 @@ export class PoliceUnit {
 }
 
 export class PoliceController {
-  constructor() {
+  constructor(gameApp) {
+    this.app = gameApp;
     this.units = [];
     this.maxUnitsByHeat = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 6 };
     this.roadblockUnits = 0;
@@ -110,7 +114,7 @@ export class PoliceController {
   }
 
   addUnit(mesh) {
-    this.units.push(new PoliceUnit(mesh));
+    this.units.push(new PoliceUnit(mesh, this.app));
   }
 
   getUnitCountForHeat(heatLevel) {
