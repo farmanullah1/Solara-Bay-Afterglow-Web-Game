@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "optimize-threejs-games": {
+      "commit": "ce62413effcfca620acaa36b983bb97732c562b8",
+      "computedHash": "cd499511ccecb8bf60fe6832b14b371702a02511a7ff53b4ce31846852a088bf",
+      "skillPath": "agent-skills/game-development/optimize-threejs-games/SKILL.md",
+      "source": "MengTo/Skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
