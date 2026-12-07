@@ -1,5 +1,6 @@
 import './style.css';
 import { createApp } from './app/GameApp.js';
+import { DialogueSystem } from './ui/Dialogue.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game-canvas');
@@ -33,9 +34,15 @@ const ui = {
   fps: $('fps-counter'),
   completionCopy: $('completion-copy'),
   minimap,
+  dialogueBox: $('dialogue-box'),
+  dialogueSpeaker: $('dialogue-speaker'),
+  dialogueText: $('dialogue-text'),
+  dialogueContinue: $('dialogue-continue'),
 };
 
 const app = createApp(canvas, ui);
+const dialogue = new DialogueSystem(ui);
+dialogue.install();
 
 app.init().catch((err) => {
   console.error('Solara Bay failed to initialize:', err);
@@ -44,3 +51,6 @@ app.init().catch((err) => {
     loading.innerHTML = '<div class="loading-emblem">!</div><span>3D INITIALIZATION FAILED</span><small style="letter-spacing:0;color:#b9c2cf">Try updating your browser or enabling hardware acceleration.</small>';
   }
 });
+
+// Expose dialogue for GameApp to use
+window.__solaraDialogue = dialogue;

@@ -29,7 +29,7 @@ If documents disagree, preserve the stricter safety, originality, data-integrity
 
 ## Current implemented baseline
 
-Build 0.1 includes WebGL 2 rendering, procedural city geometry, a simple player, walking/sprinting, four catalog vehicles (coupe, sedan, compact, van) with distinct handling, vehicle enter/exit and garage repair, lane-based traffic AI with traffic-light obedience at junctions, yield rules, obstacle avoidance and crash recovery, pedestrian AI with day/night schedules (idle/walk/flee/cross), sidewalk route graph, crosswalk crossings, group walking pairs, and idle points, district chunk streaming (4x4 grid, 64x64 units) with distance-based culling and LOD, day/night streetlight dimming, density scheduler (time-of-day + FPS-based), data-driven missions (Marina Relay + Coastal Courier), wanted/police system (heat 0-5, pursuit/search/arrest, escape), procedural Web Audio API audio, HUD/minimap, local save and adaptive pixel ratio. All systems verified in a live browser session at http://localhost:5173/ with zero console errors.
+Build 0.1 includes WebGL 2 rendering, procedural city geometry, a simple player, walking/sprinting, four catalog vehicles (coupe, sedan, compact, van) with distinct handling, vehicle enter/exit and garage repair, lane-based traffic AI with traffic-light obedience at junctions, yield rules, obstacle avoidance and crash recovery, pedestrian AI with day/night schedules (idle/walk/flee/cross), sidewalk route graph, crosswalk crossings, group walking pairs, and idle points, district chunk streaming (4x4 grid, 64x64 units) with distance-based culling and LOD, day/night streetlight dimming, density scheduler (time-of-day + FPS-based), multi-objective data-driven mission system (reach/follow/collect/deliver/protect/race/escape/search) with prerequisites and unlock gating, dialogue UI with speaker identity and typewriter subtitles, wanted/police system (heat 0-5, pursuit/search/arrest, escape), procedural Web Audio API audio, HUD/minimap, local save and adaptive pixel ratio. All systems verified in a live browser session at http://localhost:5173/ with zero console errors.
 
 ## Current file map
 
@@ -39,7 +39,7 @@ Build 0.1 includes WebGL 2 rendering, procedural city geometry, a simple player,
 - `src/world/`: WorldBuilder (procedural city, collision), RoadNetwork (lanes, junctions, traffic lights, district zones), WorldStreamer (chunk streaming + LOD).
 - `src/actors/`: CharacterController (player, car, VehicleController), AnimationGraph (idle/walk/jog/sprint), PoliceController (pursuit/search/arrest units), PedestrianAI (day/night schedules, flee reactions).
 - `src/gameplay/`: MissionSystem (data-driven objectives), WantedSystem (heat, witnesses, escape).
-- `src/ui/`: HUD, Minimap.
+- `src/ui/`: HUD, Minimap, Dialogue (subtitle timing, speaker identity, mission contact dialogue).
 - `src/persistence/`: SaveManager (localStorage).
 - `src/audio/`: AudioSystem (procedural Web Audio — engine, siren, impact, beeps).
 - `src/data/`: missions (marina-relay, coastal-courier), vehicles (catalog: coupe, sedan, compact, van).

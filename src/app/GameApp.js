@@ -13,6 +13,7 @@ import { InputManager } from './InputManager.js';
 import { eventBus } from './EventBus.js';
 import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
+import { DialogueSystem } from '../ui/Dialogue.js';
 import { getMission } from '../data/missions/index.js';
 import { getVehicleDef } from '../data/vehicles/vehicle-catalog.js';
 import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights, junctionAhead, lightAllowsLane, stopLinePos } from '../world/RoadNetwork.js';
@@ -77,6 +78,8 @@ export class GameApp {
     // UI systems
     this.hud = new HUD(ui);
     this.minimap = new Minimap(ui.minimap, 252, 30);
+    this.dialogue = new DialogueSystem(ui);
+    this.dialogue.install();
 
     // Time / lighting
     this.totalTime = 0;
@@ -94,6 +97,7 @@ export class GameApp {
     this.trafficDensity = 1.0;
     this.pedestrianDensity = 1.0;
     this.lastDensityUpdate = 0;
+    this._completedMissions = [];
 
     // Lifecycle flags
     this.running = false;
@@ -297,14 +301,26 @@ export class GameApp {
     const pos = this.getFocusPosition();
     if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) { this.repairVehicle(); return; }
     const contactPos = this.mission.getContactPosition();
-    if (!this.mission.isActive() && contactPos && pos.distanceTo(new THREE.Vector3(...contactPos)) < 7.5) { await this.startMission(); return; }
+    if (!this.mission.isActive() && contactPos && pos.distanceTo(new THREE.Vector3(...contactPos)) < 7.5) {
+      const def = await getMission('mission.marina-relay');
+      if (def) {
+        const prereqs = def.prerequisites || [];
+        const unlocked = prereqs.every(p => this._completedMissions.includes(p));
+        if (!unlocked) {
+          this.hud.toast('MISSION LOCKED · COMPLETE PRIOR JOBS FIRST');
+          return;
+        }
+      }
+      await this.startMission('mission.marina-relay');
+      return;
+    }
     if (this.mission.isActive()) this.hud.toast('FOLLOW THE PURPLE CHECKPOINT');
     else this.hud.toast('NOTHING TO INTERACT WITH HERE');
   }
 
-  async startMission() {
+  async startMission(missionId = 'mission.marina-relay') {
     if (this.mission.isActive()) return;
-    const def = await getMission('mission.marina-relay');
+    const def = await getMission(missionId);
     if (!def) { this.hud.toast('MISSION DATA UNAVAILABLE'); return; }
     this.mission.loadDefinition(def);
     this.mission.start();
@@ -313,6 +329,9 @@ export class GameApp {
     this.police.spawnUnits(1, this.getFocusPosition(), new THREE.Vector3(-1, 0, 1).normalize());
     this.hud.toast(`JOB ACCEPTED · ${def.title}`);
     this.hud.updateMission(this.mission);
+    // Show mission intro dialogue
+    const speaker = def.contactId === 'character.tessa-ward' ? 'Tessa Ward' : 'Rhea Solis';
+    this.dialogue.say(speaker, def.introCopy || 'Good luck out there.');
   }
 
   finishMission() {
@@ -327,12 +346,24 @@ export class GameApp {
     this.ui.completionCopy.textContent = copy;
     this.ui.complete.classList.remove('hidden');
     this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
+    // Track completed mission for unlock/prerequisite system
+    if (def && !this._completedMissions.includes(def.id)) {
+      this._completedMissions.push(def.id);
+    }
+    // Show completion dialogue
+    const speaker = def.contactId === 'character.tessa-ward' ? 'Tessa Ward' : 'Rhea Solis';
+    this.dialogue.say(speaker, `Nice work. Here's your $${result.reward.toLocaleString('en-US')}.`);
     this.saveManager.save({
       cash: this.playerState.cash, health: this.playerState.health,
       x: this.getFocusPosition().x, z: this.getFocusPosition().z,
       yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw,
       completed: this.mission.state.completed,
+      completedMissions: this._getCompletedMissions(),
     });
+  }
+
+  _getCompletedMissions() {
+    return this.saveManager.load()?.completedMissions || [];
   }
 
   failMission() {
@@ -355,11 +386,16 @@ export class GameApp {
     }
     if (Number.isFinite(data.yaw)) this.playerState.yaw = data.yaw;
     if (Number.isFinite(data.completed)) this.mission.state.completed = clamp(data.completed, 0, 999);
+    if (Array.isArray(data.completedMissions)) {
+      this._completedMissions = data.completedMissions;
+    } else {
+      this._completedMissions = [];
+    }
   }
 
   saveGame() {
     const p = this.getFocusPosition();
-    const data = { cash: this.playerState.cash, health: this.playerState.health, x: p.x, z: p.z, yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw, completed: this.mission.state.completed };
+    const data = { cash: this.playerState.cash, health: this.playerState.health, x: p.x, z: p.z, yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw, completed: this.mission.state.completed, completedMissions: this._completedMissions };
     this.saveManager.save(data);
     this.hud.toast('LOCAL PROGRESS SAVED');
   }
@@ -752,6 +788,7 @@ export class GameApp {
       this.updateTraffic(dt);
       this.updatePedestrians(dt);
       this.updateDensity(dt);
+      this.dialogue.update(dt);
 
       // Witness reports: pedestrians report reckless driving (fast + close)
       if (this.playerState.inVehicle && Math.abs(this.carState.velocity) > 7) {

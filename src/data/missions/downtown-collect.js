@@ -1,0 +1,20 @@
+export const downtownCollect = {
+  id: 'mission.downtown-collect',
+  title: 'Package Sweep',
+  contactId: 'character.tessa-ward',
+  districtId: 'district.marina-crescent',
+  contactPosition: [-8, 0, 51],
+  prerequisites: ['mission.marina-relay'],
+  timeLimitSeconds: 90,
+  objectives: [
+    { id: 'obj.collect-1', type: 'collect', targetId: 'package.downtown-01', position: [40, 0, -30], optional: false },
+    { id: 'obj.collect-2', type: 'collect', targetId: 'package.downtown-02', position: [-35, 0, -70], optional: false },
+    { id: 'obj.collect-3', type: 'collect', targetId: 'package.downtown-03', position: [55, 0, 40], optional: false },
+  ],
+  rewards: { cash: 900, reputation: 4, unlocks: ['mission.harbor-deliver'] },
+  failConditions: ['timer-expired', 'player-arrested'],
+  heatOnStart: 0,
+  retry: { allow: true, checkpointRestart: true },
+  introCopy: 'Three packages went missing downtown. Pick them up and bring them back to me.',
+  completionCopy: 'All packages recovered. You earned ${cash}.',
+};

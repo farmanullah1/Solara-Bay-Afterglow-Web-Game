@@ -1,0 +1,20 @@
+export const cityRace = {
+  id: 'mission.city-race',
+  title: 'City Sprint',
+  contactId: 'character.rhea-solis',
+  districtId: 'district.marina-crescent',
+  contactPosition: [-95, 0, -70],
+  prerequisites: ['mission.escort-protect'],
+  timeLimitSeconds: 75,
+  objectives: [
+    { id: 'obj.race-1', type: 'race', targetId: 'checkpoint.race-01', position: [90, 0, -40], optional: false },
+    { id: 'obj.race-2', type: 'race', targetId: 'checkpoint.race-02', position: [-80, 0, 70], optional: false },
+    { id: 'obj.race-3', type: 'race', targetId: 'checkpoint.race-03', position: [-30, 0, -95], optional: false },
+  ],
+  rewards: { cash: 2200, reputation: 10, unlocks: ['mission.heat-escape'] },
+  failConditions: ['timer-expired', 'player-arrested'],
+  heatOnStart: 1,
+  retry: { allow: true, checkpointRestart: true },
+  introCopy: 'Beat the clock through three checkpoints. No shortcuts, no excuses.',
+  completionCopy: 'Best time on the board. You earned ${cash}.',
+};

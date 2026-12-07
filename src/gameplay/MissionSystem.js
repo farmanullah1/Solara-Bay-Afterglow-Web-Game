@@ -19,6 +19,15 @@ export function markerAnimate(marker, elapsed, offset = 0) {
   marker.userData.beam.material.opacity = .12 + (Math.sin(elapsed * 2.5 + offset) + 1) * .035;
 }
 
+const TYPE_REACH = 'reach';
+const TYPE_FOLLOW = 'follow';
+const TYPE_COLLECT = 'collect';
+const TYPE_DELIVER = 'deliver';
+const TYPE_PROTECT = 'protect';
+const TYPE_RACE = 'race';
+const TYPE_ESCAPE = 'escape';
+const TYPE_SEARCH = 'search';
+
 export class MissionSystem {
   constructor() {
     this.missionContact = createMarker(0xffba8d);
@@ -27,12 +36,19 @@ export class MissionSystem {
     this.definition = null;
     this.state = { active: false, index: 0, elapsed: 0, completed: 0 };
     this.objectives = [];
+    this.heldItem = null; // for collect/deliver
+    this.protectedTarget = null; // for protect
+    this.followTarget = null; // for follow
+    this.raceStartTime = null; // for race
   }
 
   getContact() { return this.missionContact; }
   getCheckpointMarker() { return this.checkpointMarker; }
   getContactPosition() { return this.definition ? this.definition.contactPosition : null; }
   getDefinition() { return this.definition; }
+  getObjectives() { return this.objectives; }
+  getState() { return this.state; }
+  isCarrying() { return this.heldItem !== null; }
 
   loadDefinition(definition) {
     this.definition = definition;
@@ -42,7 +58,12 @@ export class MissionSystem {
       targetId: o.targetId,
       position: v3v(...o.position),
       optional: !!o.optional,
+      done: false,
     }));
+    this.heldItem = null;
+    this.protectedTarget = null;
+    this.followTarget = null;
+    this.raceStartTime = null;
   }
 
   start() {
@@ -51,27 +72,121 @@ export class MissionSystem {
     this.state.active = true; this.state.index = 0; this.state.elapsed = 0;
     this.missionContact.visible = false;
     this.checkpointMarker.visible = true;
-    if (this.objectives.length) this.checkpointMarker.position.copy(this.objectives[0].position);
+    this._updateMarkerForCurrentObjective();
   }
 
-  update(dt, pos) {
-    if (!this.state.active) return null;
-    this.state.elapsed += dt;
-    const target = this.objectives[this.state.index].position;
-    if (pos.distanceTo(target) < 5.2) {
+  _updateMarkerForCurrentObjective() {
+    const obj = this.objectives[this.state.index];
+    if (!obj) { this.checkpointMarker.visible = false; return; }
+    this.checkpointMarker.position.copy(obj.position);
+    this.checkpointMarker.visible = true;
+  }
+
+  setFollowTarget(target) { this.followTarget = target; }
+  setProtectedTarget(target) { this.protectedTarget = target; }
+  setRaceStart() { this.raceStartTime = this.state.elapsed; }
+
+  pickUpItem() {
+    if (this.heldItem) return false;
+    const obj = this.objectives[this.state.index];
+    if (obj && obj.type === TYPE_COLLECT && !obj.done) {
+      this.heldItem = obj.id;
+      obj.done = true;
+      this._advanceIfAllDone();
+      return true;
+    }
+    return false;
+  }
+
+  deliverItem() {
+    if (!this.heldItem) return false;
+    const obj = this.objectives[this.state.index];
+    if (obj && obj.type === TYPE_DELIVER && !obj.done && this.heldItem === obj.id) {
+      obj.done = true;
+      this.heldItem = null;
+      this._advanceIfAllDone();
+      return true;
+    }
+    return false;
+  }
+
+  _advanceIfAllDone() {
+    // Check if all current-objective requirements met, then advance
+    const obj = this.objectives[this.state.index];
+    if (!obj) return;
+    if (obj.done) {
       this.state.index++;
       if (this.state.index >= this.objectives.length) {
         this.state.active = false;
         this.checkpointMarker.visible = false;
         return { status: 'completed', reward: this.definition.rewards.cash };
       }
-      this.checkpointMarker.position.copy(this.objectives[this.state.index].position);
+      this._updateMarkerForCurrentObjective();
     }
-    if (this.state.elapsed > this.definition.timeLimitSeconds) {
+    return null;
+  }
+
+  update(dt, pos, focusEnt) {
+    if (!this.state.active) return null;
+    this.state.elapsed += dt;
+    const obj = this.objectives[this.state.index];
+    if (!obj) return null;
+
+    // --- Objective-type specific logic ---
+    if (obj.type === TYPE_REACH || obj.type === TYPE_SEARCH) {
+      if (pos.distanceTo(obj.position) < 5.2) {
+        obj.done = true;
+        return this._advanceIfAllDone();
+      }
+    }
+
+    if (obj.type === TYPE_FOLLOW) {
+      if (focusEnt) {
+        const d = pos.distanceTo(focusEnt.position);
+        if (d < 8) obj.done = true;
+      }
+      if (obj.done) return this._advanceIfAllDone();
+    }
+
+    if (obj.type === TYPE_PROTECT) {
+      // Protect target: if target is too far from player or takes damage, fail
+      if (this.protectedTarget) {
+        const d = pos.distanceTo(this.protectedTarget.position);
+        if (d > 25) {
+          this.state.active = false;
+          this.checkpointMarker.visible = false;
+          return { status: 'failed' };
+        }
+      }
+      // Protect for duration
+      if (obj.duration && this.state.elapsed >= obj.duration) {
+        obj.done = true;
+        return this._advanceIfAllDone();
+      }
+    }
+
+    if (obj.type === TYPE_RACE) {
+      const target = obj.position;
+      if (pos.distanceTo(target) < 5.2) {
+        obj.done = true;
+        return this._advanceIfAllDone();
+      }
+    }
+
+    if (obj.type === TYPE_ESCAPE) {
+      if (obj.duration && this.state.elapsed >= obj.duration) {
+        obj.done = true;
+        return this._advanceIfAllDone();
+      }
+    }
+
+    // --- Global time limit ---
+    if (this.definition.timeLimitSeconds && this.state.elapsed > this.definition.timeLimitSeconds) {
       this.state.active = false;
       this.checkpointMarker.visible = false;
       return { status: 'failed' };
     }
+
     return null;
   }
 
@@ -93,7 +208,7 @@ export class MissionSystem {
   isActive() { return this.state.active; }
   isCompleted() { return this.state.completed > 0; }
   getProgress() { return this.objectives.length ? this.state.index / this.objectives.length : 0; }
-  getTimeLeft() { return Math.max(0, this.definition.timeLimitSeconds - this.state.elapsed); }
+  getTimeLeft() { return Math.max(0, (this.definition.timeLimitSeconds || 0) - this.state.elapsed); }
   getCurrentObjective() { return this.objectives[this.state.index]; }
 }
 
