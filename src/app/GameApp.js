@@ -1818,7 +1818,10 @@ export class GameApp {
     this.renderer.dispose();
   }
 
-  // Find a clear spawn position for the player after buildings are placed
+  /**
+   * Find a clear spawn position for the player after buildings are placed.
+   * @returns {THREE.Vector3} A clear spawn position
+   */
   findClearSpawnPosition() {
     const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
     const rand = (min, max) => min + Math.random() * (max - min);
