@@ -734,7 +734,12 @@ export class GameApp {
       this.audioManager.start();
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (!this.input.keys[e.code]) {
-        if (e.code === 'Escape') { if (this.paused) this.resumeGame(); else this.enterPause(); }
+        if (e.code === 'Escape') {
+          if (this.mapSystem && this.mapSystem.isVisible()) { this.mapSystem.hide(); return; }
+          if (this.settings && this.settings.isVisible()) { this.settings.hide(); return; }
+          if (this.paused) this.resumeGame();
+          else this.enterPause();
+        }
         if (e.code === 'KeyF') this.toggleVehicle();
         if (e.code === 'KeyE') this.interact();
         if (e.code === 'KeyM') { this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show(); }

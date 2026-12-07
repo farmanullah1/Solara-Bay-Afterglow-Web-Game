@@ -4,6 +4,7 @@ const MAP_HALF = MAP_WORLD_SIZE / 2;
 export class MapSystem {
   constructor(canvasEl, gameApp) {
     this.canvas = canvasEl;
+    this.screen = canvasEl.closest('#map-screen') || document.getElementById('map-screen') || canvasEl.parentElement;
     this.ctx = canvasEl.getContext('2d');
     this.app = gameApp;
     this.scale = 1; // pixels per world unit
@@ -97,17 +98,17 @@ export class MapSystem {
   }
 
   show() {
-    this.canvas.parentElement.classList.remove('hidden');
+    if (this.screen) this.screen.classList.remove('hidden');
     this._fitToBounds();
     this.draw();
   }
 
   hide() {
-    this.canvas.parentElement.classList.add('hidden');
+    if (this.screen) this.screen.classList.add('hidden');
   }
 
   isVisible() {
-    return !this.canvas.parentElement.classList.contains('hidden');
+    return this.screen ? !this.screen.classList.contains('hidden') : false;
   }
 
   _fitToBounds() {
