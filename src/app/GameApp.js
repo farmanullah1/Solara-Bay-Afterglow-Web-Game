@@ -108,7 +108,6 @@ export class GameApp {
     this.pedestrians = [];
     this.pedestrianBodyMesh = null;
     this.pedestrianHeadMesh = null;
-    this.pedestrianAI = new PedestrianAI(this.worldBuilder, this.junctions);
 
     // Mission
     this.mission = new MissionSystem();
@@ -152,6 +151,9 @@ export class GameApp {
 
     // UI refs
     this.ui = ui;
+    this._tempObj = new THREE.Object3D();
+    this._minimapTimer = 0;
+    this._hudTimer = 0;
     this._boundAnimate = this.animate.bind(this);
     this._resizeBound = this.resize.bind(this);
   }
@@ -189,52 +191,61 @@ export class GameApp {
   }
 
   async init() {
-    this._wireUI();
-    this.worldBuilder.build();
-    this.streamer = new WorldStreamer(this.renderer.scene);
-    this.junctions = buildJunctions(252, 30, 16);
-    this.addGarage();
-    this.addParkedVehicles();
-    this.addRegattaBuoys();
-    this.addTraffic();
-    this.addPedestrians();
-    this.safehouseSystem = new SafehouseSystem(this.worldBuilder, this.economy);
-    this.safehouseSystem.init(this.renderer.scene);
-    this.combat = new CombatSystem(this);
-    this.combat.install();
-    this.audioManager = new AudioManager();
-    this.loadGame();
-    this.renderer.cameraYaw = this.playerState.yaw;
+    try {
+      this._wireUI();
+      this.worldBuilder.build();
+      this.streamer = new WorldStreamer(this.renderer.scene);
+      this.junctions = buildJunctions(252, 30, 16);
+      this.pedestrianAI = new PedestrianAI(this.worldBuilder, this.junctions);
+      this.addGarage();
+      this.addParkedVehicles();
+      this.addRegattaBuoys();
+      this.addTraffic();
+      this.addPedestrians();
+      this.safehouseSystem = new SafehouseSystem(this.worldBuilder, this.economy);
+      this.safehouseSystem.init(this.renderer.scene);
+      this.combat = new CombatSystem(this);
+      this.combat.install();
+      this.audioManager = new AudioManager();
+      this.loadGame();
+      this.renderer.cameraYaw = this.playerState.yaw;
 
-    // Find a clear spawn position for the player after buildings are placed
-    const spawnPos = this.findClearSpawnPosition();
-    this.player.position.set(spawnPos.x, 0, spawnPos.z);
-    this.playerState.yaw = 0;
+      // Find a clear spawn position for the player after buildings are placed
+      const spawnPos = this.findClearSpawnPosition();
+      this.player.position.set(spawnPos.x, 0, spawnPos.z);
+      this.playerState.yaw = 0;
 
-    // Place car near player
-    let carSpawn = spawnPos.clone().add(new THREE.Vector3(4, 0, 0));
-    let carAttempts = 0;
-    while (carAttempts < 20 && this.worldBuilder.collidesWithBuildings(carSpawn, 2.0)) {
-      const angle = Math.random() * Math.PI * 2;
-      const dist = 4 + Math.random() * 6;
-      carSpawn.set(spawnPos.x + Math.cos(angle) * dist, 0, spawnPos.z + Math.sin(angle) * dist);
-      carAttempts++;
+      // Place car near player
+      let carSpawn = spawnPos.clone().add(new THREE.Vector3(4, 0, 0));
+      let carAttempts = 0;
+      while (carAttempts < 20 && this.worldBuilder.collidesWithBuildings(carSpawn, 2.0)) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 4 + Math.random() * 6;
+        carSpawn.set(spawnPos.x + Math.cos(angle) * dist, 0, spawnPos.z + Math.sin(angle) * dist);
+        carAttempts++;
+      }
+      this.playerCar.position.copy(carSpawn);
+
+      this.hud.updateMission(this.mission);
+      this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
+      this.hud.setWanted(this.playerState.wanted);
+
+      try { await this.renderer.compileAsync(); } catch (err) { console.warn('Shader warm-up skipped; game will continue:', err); }
+
+      this.ui.loading.style.opacity = '0';
+      window.setTimeout(() => { if (this.ui.loading) this.ui.loading.remove(); }, 550);
+
+      this.input.install();
+      window.addEventListener('resize', this._resizeBound);
+
+      this.renderer.setAnimationLoop(this._boundAnimate);
+    } catch (err) {
+      console.error('Solara Bay failed to initialize:', err);
+      const loading = document.getElementById('loading-screen');
+      if (loading) {
+        loading.innerHTML = '<div class="loading-emblem">!</div><span>GAME INITIALIZATION FAILED</span><small style="letter-spacing:0;color:#b9c2cf">See browser console for details.</small>';
+      }
     }
-    this.playerCar.position.copy(carSpawn);
-
-    this.hud.updateMission(this.mission);
-    this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
-    this.hud.setWanted(this.playerState.wanted);
-
-    try { await this.renderer.compileAsync(); } catch (err) { console.warn('Shader warm-up skipped; game will continue:', err); }
-
-    this.ui.loading.style.opacity = '0';
-    window.setTimeout(() => { if (this.ui.loading) this.ui.loading.remove(); }, 550);
-
-    this.input.install();
-    window.addEventListener('resize', this._resizeBound);
-
-    this.renderer.setAnimationLoop(this._boundAnimate);
   }
 
   resize() { this.renderer.resize(); }
@@ -719,8 +730,13 @@ export class GameApp {
   _wireUI() {
     const { ui } = this;
     ui.startButton.addEventListener('click', () => {
-      audio.start();
-      this.audioManager.start();
+      try {
+        audio.start();
+        this.audioManager.start();
+      } catch (err) {
+        console.error('Audio failed to start:', err);
+        this.hud.toast('Audio failed to start (silent mode)');
+      }
       ui.start.classList.add('hidden'); this.running = true; this.hud.toast('WELCOME TO SOLARA BAY');
     });
     ui.pauseButton.addEventListener('click', () => this.enterPause());
@@ -867,7 +883,7 @@ export class GameApp {
   }
 
   updateTraffic(dt) {
-    const tempObject = new THREE.Object3D();
+    const tempObject = this._tempObj;
     const focus = this.getFocusPosition();
     const inVehicle = this.playerState.inVehicle;
     const playerSpeed = inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
@@ -988,7 +1004,7 @@ export class GameApp {
     const playerSpeed = this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
     this.pedestrianAI.update(dt, this.gameSeconds, focus, playerSpeed);
     const npcs = this.pedestrianAI.getNPCs();
-    const tempObject = new THREE.Object3D();
+    const tempObject = this._tempObj;
     for (let i = 0; i < npcs.length; i++) {
       const npc = npcs[i];
       npc.phase += dt * 5;
@@ -1139,14 +1155,27 @@ export class GameApp {
     // Chunk streaming / LOD based on player position
     if (this.streamer) this.streamer.setPlayerPosition(focus.x, focus.z);
 
-    // Streetlight intensity: dim by day, bright by night
+    // Streetlight intensity pooling: only light the 6 nearest streetlights to the player for GPU perf
     const day = this.day !== undefined ? this.day : 0.5;
     const nightIntensity = 1 - day;
     const streetLights = this.worldBuilder.getStreetlightLights();
-    if (streetLights) {
-      const target = nightIntensity * 0.6;
+    if (streetLights && streetLights.length) {
+      const targetIntensity = nightIntensity * 1.65;
+      // Sort or pick nearest 6 lights using squared distance
+      const nearest = [];
+      for (let i = 0; i < streetLights.length; i++) {
+        const l = streetLights[i];
+        const dx = l.position.x - focus.x;
+        const dz = l.position.z - focus.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < 3600) nearest.push({ l, d2 });
+      }
+      nearest.sort((a, b) => a.d2 - b.d2);
+      const activeSet = new Set(nearest.slice(0, 6).map(x => x.l));
       for (const light of streetLights) {
-        light.intensity = light.intensity + (target - light.intensity) * Math.min(dt * 3, 1);
+        const goal = activeSet.has(light) ? targetIntensity : 0;
+        light.distance = 22;
+        light.intensity = light.intensity + (goal - light.intensity) * Math.min(dt * 4, 1);
       }
     }
 
@@ -1220,7 +1249,11 @@ export class GameApp {
       }
       this.updateTraffic(dt);
       this.updatePedestrians(dt);
-      this.combat.update(dt);
+      if (this.combat) {
+        this.combat.update(dt);
+      } else {
+        console.warn('CombatSystem not initialized yet');
+      }
       this.updateDensity(dt);
       this.dialogue.update(dt);
 
@@ -1279,11 +1312,19 @@ export class GameApp {
     if (this.running && !this.paused && !this.mapSystem.isVisible() && !this.settings.isVisible()) {
       this.updateCamera(dt);
     }
-    this.updateHUD();
+    this._hudTimer += dt;
+    if (this._hudTimer >= 0.05) {
+      this._hudTimer = 0;
+      this.updateHUD();
+    }
     if (this.running && !this.paused && !this.mapSystem.isVisible() && !this.settings.isVisible()) {
       this.updatePrompt();
     }
-    this.drawMinimap();
+    this._minimapTimer += dt;
+    if (this._minimapTimer >= 0.05) {
+      this._minimapTimer = 0;
+      this.drawMinimap();
+    }
           if (this.running && !this.paused) this.updatePerformance(dt);
       if (this.running && !this.paused) this.maybeAdjustAutoQuality(dt);
     this.renderer.render(dt);
@@ -1309,18 +1350,20 @@ export class GameApp {
       return center;
     }
 
-    // Try random positions in the playable area
-    for (let i = 0; i < 100; i++) {
-      const x = rand(-90, 90);
-      const z = rand(-90, 90);
+    // Try random positions in the playable area with multiple radii
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const radius = 40 + Math.random() * 60; // search radius expands over attempts
+      const angle = Math.random() * Math.PI * 2;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
       const pos = v3(x, 0, z);
       if (!this.worldBuilder.collidesWithBuildings(pos, 2.0)) {
         return pos;
       }
     }
 
-    // Fallback: return center (might be inside a building but better than nothing)
-    return new THREE.Vector3(0, 0, 0);
+    // Fallback: return center elevated above ground to avoid building collision
+    return new THREE.Vector3(0, 5, 0);
   }
 }
 

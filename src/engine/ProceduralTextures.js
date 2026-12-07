@@ -60,7 +60,7 @@ export function createAsphaltTextures() {
   roughnessMap.repeat.set(14, 2);
   roughnessMap.anisotropy = 4;
 
-  return { map, roughnessMap };
+  return { map, roughnessMap, bumpMap: roughnessMap };
 }
 
 export function createSidewalkTextures() {
@@ -92,7 +92,7 @@ export function createSidewalkTextures() {
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(36, 1);
   map.anisotropy = 4;
-  return { map };
+  return { map, bumpMap: map };
 }
 
 export function createEnvironmentMap(renderer) {

@@ -19,12 +19,16 @@ const shared = {
     color: 0xffffff,
     map: asphaltTex.map,
     roughnessMap: asphaltTex.roughnessMap,
+    bumpMap: asphaltTex.bumpMap,
+    bumpScale: 0.035,
     roughness: 0.65,
     metalness: 0.12,
   }),
   sidewalk: new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: sidewalkTex.map,
+    bumpMap: sidewalkTex.bumpMap,
+    bumpScale: 0.025,
     roughness: 0.85,
     metalness: 0.05,
   }),
@@ -264,7 +268,13 @@ function addGroundAndCoast(worldGroup, scene) {
 
 function addBuildings(worldGroup, scene) {
   const facadeTex = createFacadeTexture();
-  const buildingMat = new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.88, metalness: 0.06 });
+  const buildingMat = new THREE.MeshStandardMaterial({
+    map: facadeTex,
+    bumpMap: facadeTex,
+    bumpScale: 0.06,
+    roughness: 0.82,
+    metalness: 0.12,
+  });
   const litWindowMat = new THREE.MeshStandardMaterial({ map: windowTexLit, emissive: 0xffd29b, emissiveIntensity: 0.6 });
   const darkWindowMat = new THREE.MeshStandardMaterial({ map: windowTex, emissive: 0x050a10, emissiveIntensity: 0.2 });
 
