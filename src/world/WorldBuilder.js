@@ -226,8 +226,9 @@ function addGroundAndCoast(worldGroup, scene) {
   }
   dashes.count = d; dashes.instanceMatrix.needsUpdate = true; worldGroup.add(dashes);
 
+  const pierMat = mat(0x8a7969);
   for (let i = 0; i < 4; i++) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(10, 0.45, 24 + i * 4), mat(0x8a7969));
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(10, 0.45, 24 + i * 4), pierMat);
     pier.position.set(-104, 0.05, -78 + i * 50); worldGroup.add(pier);
     for (let j = 0; j < 5; j++) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(.22, .27, 2.6, 6), shared.trunk);
@@ -562,7 +563,7 @@ function addStreetlights(worldGroup, scene) {
     lampLights.push(glow);
     
     // Add visible glow sphere around lamp
-    const glowSphere = new THREE.Mesh(lampGlowGeo.clone(), lampGlowMat.clone());
+    const glowSphere = new THREE.Mesh(lampGlowGeo, lampGlowMat);
     glowSphere.position.set(p.x + (p.x > 0 ? 2.9 : -2.9), 5.1, p.z);
     worldGroup.add(glowSphere);
   });
