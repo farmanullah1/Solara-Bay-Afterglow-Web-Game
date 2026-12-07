@@ -15,7 +15,10 @@ import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
 import { DialogueSystem } from '../ui/Dialogue.js';
 import { getMission } from '../data/missions/index.js';
-import { getVehicleDef } from '../data/vehicles/vehicle-catalog.js';
+import { getVehicleDef, vehicleCatalog } from '../data/vehicles/vehicle-catalog.js';
+import { getVehiclePrice, getSafehouses } from '../data/economy/shop-catalog.js';
+import { EconomySystem } from '../gameplay/economy/EconomySystem.js';
+import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
 import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights, junctionAhead, lightAllowsLane, stopLinePos } from '../world/RoadNetwork.js';
 import { audio } from '../audio/AudioSystem.js';
 import { WorldStreamer } from '../world/WorldStreamer.js';
@@ -54,6 +57,10 @@ export class GameApp {
     this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, coupeDef);
     this.vehicle.state = this.carState;
     this.vehicle.setEngine(true);
+
+    // Economy system (cash, vehicle ownership, upgrades, safehouses, reputation)
+    this.economy = new EconomySystem();
+    this.safehouseSystem = null;
 
     this.policeCar = makeCar(0x263c60, true);
     this.policeCar.visible = false;
@@ -99,6 +106,10 @@ export class GameApp {
     this.lastDensityUpdate = 0;
     this._completedMissions = [];
 
+    // Economy system (cash, vehicle ownership, upgrades, safehouses, reputation)
+    this.economy = new EconomySystem();
+    this.safehouseSystem = null;
+
     // Lifecycle flags
     this.running = false;
     this.paused = false;
@@ -117,6 +128,8 @@ export class GameApp {
     this.addParkedVehicles();
     this.addTraffic();
     this.addPedestrians();
+    this.safehouseSystem = new SafehouseSystem(this.worldBuilder, this.economy);
+    this.safehouseSystem.init(this.renderer.scene);
     this.loadGame();
     this.renderer.cameraYaw = this.playerState.yaw;
 
@@ -249,10 +262,17 @@ export class GameApp {
 
   switchVehicle(parked) {
     const def = getVehicleDef(parked.defId);
+    // Only allow switching to owned vehicles
+    if (!this.economy.ownsVehicle(parked.defId)) {
+      const price = getVehiclePrice(parked.defId);
+      this.hud.toast(`NOT OWNED · BUY ${def.name} FOR $${price} AT SHOP`);
+      return;
+    }
     // Park current car if player was in one
     if (this.playerCar && this.playerCar.userData.defId) {
       this.playerCar.userData.playerInCar = false;
       this.playerCar.visible = true;
+      this.economy.setVehicleHealth(this.playerCar.userData.defId, this.carState.health);
       this.parkedVehicles.push({ mesh: this.playerCar, defId: this.playerCar.userData.defId, position: this.playerCar.position.clone(), yaw: this.playerCar.rotation.y });
     }
     // Remove target from parked list and make it the player car
@@ -276,30 +296,91 @@ export class GameApp {
     this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
   }
 
+  openVehicleShop() {
+    const ownedIds = Object.keys(this.economy.ownedVehicles);
+    const shopList = [];
+    for (const [defId, def] of Object.entries(this.getAllVehicleDefs())) {
+      const owned = this.economy.ownsVehicle(defId);
+      const price = this.getVehicleShopPrice(defId);
+      const line = owned
+        ? `OWNED · ${def.name}`
+        : `${def.name} · $${price}`;
+      shopList.push(line);
+    }
+    this.dialogue.say('GARAGE', `Available vehicles:\\n${shopList.join('\\n')}\\n\\nPress F near a parked vehicle to buy/switch.`);
+  }
+
+  getAllVehicleDefs() {
+    return vehicleCatalog;
+  }
+
+  getVehicleShopPrice(vehicleId) {
+    return getVehiclePrice(vehicleId);
+  }
+
+  buyVehicle(vehicleId) {
+    const result = this.economy.buyVehicle(vehicleId);
+    if (result.success) {
+      this.hud.toast(`VEHICLE PURCHASED · ${getVehicleDef(vehicleId).name}`);
+      this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
+    } else {
+      const reasons = { insufficient_funds: 'NOT ENOUGH CASH', already_owned: 'ALREADY OWNED' };
+      this.hud.toast(reasons[result.reason] || 'PURCHASE FAILED');
+    }
+    return result;
+  }
+
   repairVehicle() {
     if (!this.playerState.inVehicle) { this.hud.toast('GET IN A VEHICLE FIRST'); return; }
     if (this.carState.health >= 100) { this.hud.toast('VEHICLE ALREADY IN GOOD ORDER'); return; }
     const cost = Math.ceil((100 - this.carState.health) * 2);
-    if (this.playerState.cash < cost) { this.hud.toast(`NOT ENOUGH CASH · REPAIR COSTS $${cost}`); return; }
-    this.playerState.cash -= cost;
+    if (!this.economy.spendCash(cost)) { this.hud.toast(`NOT ENOUGH CASH · REPAIR COSTS $${cost}`); return; }
     this.carState.health = 100;
     this.carState.damaged = false;
+    this.economy.setVehicleHealth(this.playerCar.userData.defId, 100);
     const paint = this.playerCar.children.find(c => c.geometry && c.geometry.parameters && c.geometry.parameters.width === 2.1);
     if (paint && paint.material) paint.material.color.setHex(0xd94d45);
     this.hud.toast(`VEHICLE REPAIRED · $${cost}`);
     this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
-    this.saveManager.save({
-      cash: this.playerState.cash, health: this.playerState.health,
-      x: this.getFocusPosition().x, z: this.getFocusPosition().z,
-      yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw,
-      completed: this.mission.state.completed,
-    });
+    this.saveGame();
   }
 
   async interact() {
     if (!this.running || this.paused || !this.ui.complete.classList.contains('hidden')) return;
     const pos = this.getFocusPosition();
-    if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) { this.repairVehicle(); return; }
+
+    // Safehouse save point
+    const nearestSafe = this.safehouseSystem ? this.safehouseSystem.getNearestSafehouse(pos, 7.5) : null;
+    if (nearestSafe) {
+      if (nearestSafe.owned || this.economy.hasPerk('save.anywhere')) {
+        this.saveGame();
+        this.hud.toast('PROGRESS SAVED AT SAFEHOUSE');
+        return;
+      } else {
+        const def = nearestSafe.def;
+        this.hud.toast(`SAFEHOUSE · $${def.cost} TO PURCHASE`);
+        // Auto-purchase if can afford
+        if (this.economy.getCash() >= def.cost) {
+          const result = this.economy.buySafehouse(def.id);
+          if (result.success) {
+            this.hud.toast(`SAFEHOUSE PURCHASED · ${def.name}`);
+            this.safehouseSystem.updateMarkers();
+          } else {
+            this.hud.toast(`PURCHASE FAILED · ${result.reason}`);
+          }
+        }
+        return;
+      }
+    }
+
+    // Garage repair / vehicle shop
+    if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) {
+      if (this.playerState.inVehicle) { this.repairVehicle(); return; }
+      // Show vehicle shop when on foot at garage
+      this.openVehicleShop();
+      return;
+    }
+
     const contactPos = this.mission.getContactPosition();
     if (!this.mission.isActive() && contactPos && pos.distanceTo(new THREE.Vector3(...contactPos)) < 7.5) {
       const def = await getMission('mission.marina-relay');
@@ -350,6 +431,9 @@ export class GameApp {
     if (def && !this._completedMissions.includes(def.id)) {
       this._completedMissions.push(def.id);
     }
+    // Reputation gains on mission completion
+    this.economy.changeReputation('faction.street-racers', 5);
+    this.economy.changeReputation('faction.dockworkers', 3);
     // Show completion dialogue
     const speaker = def.contactId === 'character.tessa-ward' ? 'Tessa Ward' : 'Rhea Solis';
     this.dialogue.say(speaker, `Nice work. Here's your $${result.reward.toLocaleString('en-US')}.`);
@@ -379,6 +463,8 @@ export class GameApp {
     const data = this.saveManager.load();
     if (!data) return;
     if (Number.isFinite(data.cash)) this.playerState.cash = clamp(data.cash, 0, 999999999);
+    this.economy.fromSaveData(data);
+    this.playerState.cash = this.economy.getCash();
     if (Number.isFinite(data.health)) this.playerState.health = clamp(data.health, 1, 100);
     if (Number.isFinite(data.x) && Number.isFinite(data.z)) {
       const pos = new THREE.Vector3(clamp(data.x, -115, 115), 0, clamp(data.z, -115, 115));
@@ -391,11 +477,13 @@ export class GameApp {
     } else {
       this._completedMissions = [];
     }
+    // Sync safehouse ownership markers
+    if (this.safehouseSystem) this.safehouseSystem.updateMarkers();
   }
 
   saveGame() {
     const p = this.getFocusPosition();
-    const data = { cash: this.playerState.cash, health: this.playerState.health, x: p.x, z: p.z, yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw, completed: this.mission.state.completed, completedMissions: this._completedMissions };
+    const data = { cash: this.economy.getCash(), health: this.playerState.health, x: p.x, z: p.z, yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw, completed: this.mission.state.completed, completedMissions: this._completedMissions, ...this.economy.toSaveData() };
     this.saveManager.save(data);
     this.hud.toast('LOCAL PROGRESS SAVED');
   }
@@ -451,14 +539,26 @@ export class GameApp {
     if (!this.running || this.paused || !ui.complete.classList.contains('hidden')) { ui.prompt.classList.add('hidden'); return; }
     const pos = this.getFocusPosition();
     let label = '';
-    if (this.playerState.inVehicle) {
+
+    // Safehouse
+    const nearestSafe = this.safehouseSystem ? this.safehouseSystem.getNearestSafehouse(pos, 7.5) : null;
+    if (nearestSafe) {
+      const def = nearestSafe.def;
+      if (nearestSafe.owned || this.economy.hasPerk('save.anywhere')) {
+        label = 'SAVE GAME';
+      } else {
+        label = `BUY SAFEHOUSE · $${def.cost}`;
+      }
+    }
+    // Garage / shop
+    else if (this.playerState.inVehicle) {
       if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) label = 'REPAIR VEHICLE';
       else label = 'EXIT VEHICLE';
     } else if (pos.distanceTo(this.playerCar.position) < 5.5) label = 'ENTER VEHICLE';
-    else if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) label = 'REPAIR VEHICLE';
+    else if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) label = 'VEHICLE SHOP';
     else if (!this.mission.isActive() && pos.distanceTo(this.mission.getContact().position) < 7.5) label = 'START MARINA RELAY';
     if (label) {
-      const key = label === 'EXIT VEHICLE' || label === 'ENTER VEHICLE' || label === 'REPAIR VEHICLE' ? 'F' : 'E';
+      const key = label === 'EXIT VEHICLE' || label === 'ENTER VEHICLE' || label === 'REPAIR VEHICLE' || label === 'VEHICLE SHOP' || label.startsWith('BUY SAFEHOUSE') || label === 'SAVE GAME' ? 'F' : 'E';
       this.hud.showPrompt(label, key);
     } else this.hud.hidePrompt();
   }

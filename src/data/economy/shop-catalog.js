@@ -1,0 +1,134 @@
+export const shopCatalog = {
+  // Vehicle purchase prices (cash required to buy)
+  vehiclePrices: {
+    'vehicle.coupe': 0,        // Starter vehicle, already owned
+    'vehicle.sedan': 4500,
+    'vehicle.compact': 3200,
+    'vehicle.van': 6800,
+  },
+
+  // Vehicle upgrade tiers: handling, engine, brakes, suspension
+  vehicleUpgrades: {
+    'vehicle.coupe': {
+      engine:   [{ level: 1, cost: 800,  maxSpeedBonus: 4,  accelerationBonus: 3 }, { level: 2, cost: 1500, maxSpeedBonus: 7,  accelerationBonus: 5 }],
+      brakes:   [{ level: 1, cost: 500,  brakeForceBonus: 1.0 }, { level: 2, cost: 900,  brakeForceBonus: 1.8 }],
+      suspension: [{ level: 1, cost: 600, steerMultBonus: 0.15 }, { level: 2, cost: 1100, steerMultBonus: 0.28 }],
+    },
+    'vehicle.sedan': {
+      engine:   [{ level: 1, cost: 700,  maxSpeedBonus: 3,  accelerationBonus: 2 }, { level: 2, cost: 1300, maxSpeedBonus: 5,  accelerationBonus: 4 }],
+      brakes:   [{ level: 1, cost: 450,  brakeForceBonus: 0.9 }, { level: 2, cost: 800,  brakeForceBonus: 1.6 }],
+      suspension: [{ level: 1, cost: 550, steerMultBonus: 0.12 }, { level: 2, cost: 950,  steerMultBonus: 0.22 }],
+    },
+    'vehicle.compact': {
+      engine:   [{ level: 1, cost: 600,  maxSpeedBonus: 2,  accelerationBonus: 2 }, { level: 2, cost: 1100, maxSpeedBonus: 4,  accelerationBonus: 3 }],
+      brakes:   [{ level: 1, cost: 400,  brakeForceBonus: 0.8 }, { level: 2, cost: 700,  brakeForceBonus: 1.4 }],
+      suspension: [{ level: 1, cost: 500, steerMultBonus: 0.10 }, { level: 2, cost: 850,  steerMultBonus: 0.20 }],
+    },
+    'vehicle.van': {
+      engine:   [{ level: 1, cost: 900,  maxSpeedBonus: 2,  accelerationBonus: 1 }, { level: 2, cost: 1700, maxSpeedBonus: 3,  accelerationBonus: 2 }],
+      brakes:   [{ level: 1, cost: 600,  brakeForceBonus: 1.2 }, { level: 2, cost: 1000, brakeForceBonus: 2.0 }],
+      suspension: [{ level: 1, cost: 700, steerMultBonus: 0.10 }, { level: 2, cost: 1200, steerMultBonus: 0.18 }],
+    },
+  },
+
+  // Paint colors available for purchase
+  paintColors: {
+    'vehicle.coupe': [
+      { id: 'red',    name: 'Crimson',  color: 0xd94d45, cost: 0,   owned: true },
+      { id: 'blue',   name: 'Midnight', color: 0x263c60, cost: 900, owned: false },
+      { id: 'white',  name: 'Pearl',    color: 0xf5f5f0, cost: 1200, owned: false },
+      { id: 'black',  name: 'Obsidian', color: 0x1a1a1a, cost: 1500, owned: false },
+    ],
+    'vehicle.sedan': [
+      { id: 'blue',   name: 'Steel',    color: 0x7396a6, cost: 0,   owned: true },
+      { id: 'white',  name: 'Alpine',   color: 0xf5f5f0, cost: 800, owned: false },
+      { id: 'black',  name: 'Coal',     color: 0x1a1a1a, cost: 1100, owned: false },
+      { id: 'red',    name: 'Ruby',     color: 0xd94d45, cost: 1000, owned: false },
+    ],
+    'vehicle.compact': [
+      { id: 'yellow', name: 'Sunset',   color: 0xc6a16b, cost: 0,   owned: true },
+      { id: 'white',  name: 'Cream',    color: 0xf5f5f0, cost: 700, owned: false },
+      { id: 'red',    name: 'Berry',    color: 0xd94d45, cost: 900, owned: false },
+      { id: 'blue',   name: 'Navy',     color: 0x263c60, cost: 1000, owned: false },
+    ],
+    'vehicle.van': [
+      { id: 'gray',   name: 'Dock',     color: 0x5f6f87, cost: 0,   owned: true },
+      { id: 'white',  name: 'Fleet',    color: 0xf5f5f0, cost: 600, owned: false },
+      { id: 'black',  name: 'Charcoal', color: 0x1a1a1a, cost: 900, owned: false },
+      { id: 'red',    name: 'Brick',    color: 0xd94d45, cost: 800, owned: false },
+    ],
+  },
+
+  // Safehouse properties available for purchase
+  safehouses: {
+    'safehouse.marina-loft': {
+      id: 'safehouse.marina-loft',
+      name: 'Marina Loft',
+      position: [-110, 0, 30],
+      cost: 5000,
+      description: 'Waterfront loft above the marina shops. Quick access to the docks.',
+      unlocks: ['save.anywhere'],
+    },
+    'safehouse.town-apartment': {
+      id: 'safehouse.town-apartment',
+      name: 'Town Apartment',
+      position: [60, 0, -80],
+      cost: 7500,
+      description: 'Civic plaza apartment near the heart of downtown.',
+      unlocks: ['save.anywhere', 'fast.travel'],
+    },
+    'safehouse.heights-penthouse': {
+      id: 'safehouse.heights-penthouse',
+      name: 'Heights Penthouse',
+      position: [110, 0, 60],
+      cost: 15000,
+      description: 'High-rise penthouse overlooking Neon Heights. Premium save point.',
+      unlocks: ['save.anywhere', 'fast.travel', 'vehicle.storage'],
+    },
+  },
+
+  // Reputation factions
+  factions: {
+    'faction.dockworkers': { name: 'Dock Workers', reputation: 0, max: 100 },
+    'faction.city-council': { name: 'City Council', reputation: 0, max: 100 },
+    'faction.street-racers': { name: 'Street Racers', reputation: 0, max: 100 },
+  },
+};
+
+export function getShopCatalog() {
+  return shopCatalog;
+}
+
+export function getVehiclePrice(vehicleId) {
+  return shopCatalog.vehiclePrices[vehicleId] || 0;
+}
+
+export function getVehicleUpgrade(vehicleId, upgradeType, level) {
+  const upgrades = shopCatalog.vehicleUpgrades[vehicleId];
+  if (!upgrades) return null;
+  const typeUpgrades = upgrades[upgradeType];
+  if (!typeUpgrades) return null;
+  return typeUpgrades.find(u => u.level === level) || null;
+}
+
+export function getPaintColor(vehicleId, paintId) {
+  const colors = shopCatalog.paintColors[vehicleId];
+  if (!colors) return null;
+  return colors.find(c => c.id === paintId) || null;
+}
+
+export function getSafehouse(safehouseId) {
+  return shopCatalog.safehouses[safehouseId] || null;
+}
+
+export function getSafehouses() {
+  return shopCatalog.safehouses;
+}
+
+export function getFaction(factionId) {
+  return shopCatalog.factions[factionId] || null;
+}
+
+export function getFactions() {
+  return shopCatalog.factions;
+}

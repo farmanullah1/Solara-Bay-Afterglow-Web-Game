@@ -43,6 +43,9 @@ Build 0.1 source includes:
 - Dialogue UI system with speaker identity, typewriter subtitle effect, and mission contact intro/completion dialogue.
 - Mission prerequisite tracking and save/load persistence for completed missions.
 - Wanted/police system (heat levels 0-5, witness reports with line-of-sight, pursuit/search/arrest states, escape detection, $500 arrest fine, roadblocks at heat 4+, backup units at heat 3+).
+- Economy system (cash wallet, vehicle purchase/ownership, paint colors, performance upgrades, safehouse purchases, reputation by faction) with versioned save data.
+- Shop catalog at garage: buy vehicles, paint, upgrades; safehouse save points with purchase gating.
+- Reputation factions (Dock Workers, City Council, Street Racers) with mission-completion gains.
 - Procedural Web Audio API audio (engine pitch by speed, siren tones, impact collisions, UI beeps; AudioContext starts on first gesture).
 - HUD, minimap, pause/completion UI and a localStorage save.
 - Adaptive pixel ratio behaviour.
