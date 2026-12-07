@@ -34,6 +34,8 @@ Build 0.1 source includes:
 - Simple on-foot walking/sprinting and third-person camera with damping, shoulder offset, and building collision avoidance.
 - One basic drivable coupe plus three additional catalog vehicles (sedan, compact, van) with distinct handling profiles.
 - Vehicle enter/exit, engine on/off, damage states, garage repair interaction, and vehicle switching at parked cars.
+- Vehicle handling: boost (Shift while driving, depletes/recharges), drift (hard steering at speed), gear shifting (1-5 based on speed), RPM readout, vehicle pitch/roll on acceleration/turns, jump ramps.
+- HUD: boost bar (depletes on boost, recharges), gear readout (G1-G5), boosting visual state.
 - Lane-based traffic AI with wrap-around, player-avoidance slowdown, traffic-light obedience at junctions, yield rules, inter-vehicle obstacle avoidance, and crash recovery.
 - Pedestrian AI with day/night schedules (idle/walk/flee/cross), reckless-driving flee reactions, sidewalk route graph, crosswalk crossings, group walking pairs, and idle points.
 - District chunk streaming (4x4 grid, 64x64 units) with distance-based visibility culling, hysteresis, and LOD levels (near/mid/far).

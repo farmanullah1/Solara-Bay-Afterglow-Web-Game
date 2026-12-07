@@ -38,12 +38,12 @@ export class PostProcessor {
     this.ssaoPass.distance = 0.1;
     this.composer.addPass(this.ssaoPass);
 
-    // Bloom pass: neon/light glow (medium+ only)
+    // Bloom pass: neon/light glow (medium+ only) - tuned for vibrant Vice City nights
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.6,  // strength
-      0.4,  // radius
-      0.85  // threshold
+      0.7,  // strength - slightly stronger for neon pop
+      0.35,  // radius - tighter for crisper light blooms
+      0.75  // threshold - lower to capture more emissive detail
     );
     this.bloomPass.enabled = false;
     this.composer.addPass(this.bloomPass);
