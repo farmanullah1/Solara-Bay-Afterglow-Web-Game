@@ -1,0 +1,449 @@
+SOLARA BAY: AFTERGLOW — Complete Bullet-Point Prompt Pack for a Three.js Open-World Game
+Source material: Consolidated SOLARA BAY: AFTERGLOW V1–V6 documentation. All prompts below are original instructions derived from that bible. They expand each fragmented note into a complete, executable instruction. Technical terms are preserved. Duplicate notes are merged. Additional relevant topics and game rules are added. The target is a desktop-first, browser-based Three.js / WebGL 2 open-world action-driving game with graphics that exceed the 2002-era benchmark, using only original assets and expression.
+
+1. Project Foundation, Stack, and Bootstrap
+Initialize a Vite project with type: "module" and pin exact tested versions: Three.js 0.187.0, Vite 8.4.1, Node.js >=22.12.0; commit package-lock.json and never upgrade engine dependencies mid-feature without rebuilding and re-testing.
+
+Configure vite.config.js with base: './', build.target: 'es2022', sourcemap: true, assetsInlineLimit: 4096, and chunkSizeWarningLimit: 1200 so the production bundle works under subdirectory hosting.
+
+Create a single index.html entry point that loads /src/main.js as an ES module, declares a <canvas id="game-canvas" aria-label="Solara Bay 3D game view">, and includes the start screen, pause screen, mission-complete screen, HUD, and loading screen as sibling DOM layers.
+
+Implement a small src/main.js bootstrap only: import Three.js and ./style.css, construct the renderer, scene, camera, and start the app lifecycle — do not let main.js become a monolith; split modules incrementally as features require.
+
+Define the target modular tree before writing feature code: src/app/ (GameApp, GameState, EventBus, InputManager, SettingsManager), src/engine/ (Renderer, Time, AssetManager, WorldStreamer, EntityRegistry, ObjectPool, PerformanceMonitor), src/world/ (WorldBuilder, DistrictConfig, RoadNetwork, SpawnDirector, WeatherSystem, DayNightSystem), src/actors/ (CharacterController, CharacterAnimator, VehicleController, VehicleCatalog, PedestrianAI, TrafficAI, PoliceAI), src/gameplay/ (InteractionSystem, MissionSystem, WantedSystem, CombatSystem, InventorySystem, EconomySystem, PropertySystem, WorldActivitySystem), src/ui/ (HUD, Minimap, FrontendScreens, MapScreen, MissionScreen), src/persistence/ (SaveManager, SaveSchema), src/audio/ (AudioManager, RadioSystem), and src/data/ (vehicles, districts, items, missions).
+
+Enforce a fixed-timestep simulation loop at 1/60 s with an accumulator and a cap on catch-up steps; render through WebGLRenderer.setAnimationLoop; interpolate rendered transforms between fixed steps; clamp large frame deltas after tab switching, minimize/resume, or long stalls.
+
+Separate input collection, fixed simulation update, presentation update, and rendering into distinct phases; make mission and game-state transitions event-driven through a central EventBus with typed event names and payload contracts.
+
+Add safe lifecycle methods (init, start, pause, resume, dispose) to every system; pause simulation and audio cleanly on pause or visibilitychange; never let a pause or tab hide cause a physics jump.
+
+Treat the existing build 0.1 vertical slice as the baseline: WebGL 2 rendering, procedural city geometry, walk/sprint, one coupe, simple traffic and pedestrians, day/night, stylized water, one three-checkpoint mission, one police chase, HUD/minimap, local save, and adaptive pixel ratio — preserve every working behavior while refactoring.
+
+Write JSDoc for public method arguments and return values; use PascalCase for classes and camelCase for variables/functions; use explicit IDs for missions, characters, districts, and vehicles; never use globals for gameplay state; keep UI strings in one place for future localization.
+
+Fail gracefully if WebGL 2 is unavailable: replace the loading screen with a clear browser/hardware-acceleration message and never leave a silent hang; catch storage errors (private browsing, quota) and keep the game playable with save disabled.
+
+2. Rendering and Graphics
+Use WebGLRenderer with antialias: true, alpha: false, powerPreference: 'high-performance', outputColorSpace = THREE.SRGBColorSpace, toneMapping = THREE.ACESFilmicToneMapping, and a tuned toneMappingExposure (start at ~1.12, profile per scene).
+
+Enable PCFSoftShadowMap and implement a cascaded shadow map (CSM) with 3–4 cascades for long-distance shadows; set shadow.camera.near, far, left/right/top/bottom, and bias deliberately; restrict shadow casting to important near-field objects and use baked or simplified lighting for static district geometry.
+
+Generate a PMREM (prefiltered mipmapped radiance environment map) from an HDR skybox or procedural sky and assign it as scene.environment so car paint, glass, and wet surfaces receive realistic reflections; update the PMREM only when time-of-day or weather changes, not every frame.
+
+Build a post-processing chain in this order: SSAO → Bloom → FXAA or SMAA → slight film grain → subtle chromatic aberration; make every effect individually toggleable in the quality menu and default to a restrained profile so driving readability is never sacrificed to decorative effects.
+
+Add distance fog whose color matches the skybox horizon color for seamless horizon blending; use FogExp2 with density tuned per district and weather; never use fog as the only LOD strategy or to hide broken LOD transitions.
+
+Use InstancedMesh for repeated props — trees, palm trunks, streetlights, traffic cones, window details, benches, bins, and distant crowd silhouettes — and merge static geometry where it measurably reduces draw calls without destroying culling granularity.
+
+Bake ambient occlusion into city buildings using baked lightmaps or vertex AO where possible; reserve real-time SSAO for near-field hero geometry and characters; compare baked vs. real-time cost with frame-time captures before committing.
+
+Add screen-space reflections (SSR) on wet streets and car paint when the quality tier permits, and fall back to cube maps or planar reflections otherwise; gate SSR behind a settings toggle and measure its GPU cost on the reference hardware.
+
+Implement a dynamic skybox with a sun/moon cycle, a day-to-night color gradient, and a star field at night; drive sun direction, color, intensity, fog color, and environment map from a single DayNightSystem state so all visuals stay coherent.
+
+Add a water plane with animated normal maps, fresnel reflection, and shoreline foam for the beach and marina; keep the shader cheap enough for Medium tier and provide a reduced-quality water mode for Low.
+
+Add a distant LOD city silhouette and atmospheric haze to create a sense of scale beyond the playable area; use impostors or simplified meshes for far skyline buildings and never load full geometry for unreachable districts.
+
+Implement quality presets Auto, Low, Medium, High, and Custom with independent controls for render scale, shadow resolution/distance, AO quality, reflection quality, anti-aliasing, texture quality, view distance/LOD thresholds, traffic/pedestrian density, particle count, water quality, and individual post-FX toggles (motion blur, bloom, chromatic aberration, depth of field).
+
+Cap device pixel ratio at Math.min(devicePixelRatio, 2) and adjust internal render resolution dynamically when GPU-bound; measure frame-time distribution (median/p95/p99) rather than average FPS and record the hardware, browser, OS, resolution, graphics preset, and build hash with every measurement.
+
+Handle webglcontextlost and webglcontextrestored gracefully; show a recovery screen if restoration fails; dispose of old GPU resources and render targets explicitly; never leave dangling materials, geometries, or textures after chunk unload.
+
+Add a final attract-mode intro camera flyover of the city before gameplay starts, using a scripted spline camera that shows the waterfront, skyline, and neon strip; skip it on subsequent launches and make it skippable with any input.
+
+3. City Design and World Layout
+Generate a grid-based city with blocks, roads, sidewalks, and alleyways, then layer district-specific identity on top: a beachfront strip (Marina Crescent), a dense older pedestrian district (Old Lantern), a high-rise corporate center (Glassline), residential hills (Palmetto Heights), an industrial port (Breakwater Works), an airstrip (Sunfield), and island keys (Coral Keys).
+
+Use a pastel 80s palette — sunset amber, coral, dusty rose, petrol blue, deep navy, and restrained neon violet — with modern PBR materials and art-directed roughness; avoid making every surface glossy and avoid crushing shadow detail at night.
+
+Add neon signs with emissive materials and bloom on Ocean Drive-style buildings; keep emissive intensity tuned so bloom reads as glow, not as a washed-out screen; provide a settings toggle for neon/bloom intensity.
+
+Scatter palm trees, parked cars, benches, trash bins, street vendor props, bus stops, and phone booths; use instancing and shared materials for repeated props and author a small kit of modular storefronts, façades, and street furniture that can be recombined per district.
+
+Add a dynamic skybox with a sun/moon cycle and a day-to-night color gradient; drive all lighting, fog, emissive signage, and window lights from the same time-of-day state so the city transitions coherently.
+
+Add a water plane with animated normal maps and fresnel reflection for the beach and marina; define shoreline rules for swimming, boat launches, and water damage; keep the water shader cheap on Medium and Low tiers.
+
+Add a distant LOD city silhouette and haze to create a sense of scale; use impostors or simplified meshes beyond the playable streaming ring and never load full geometry for unreachable districts.
+
+Author one high-quality district (Marina Crescent) first with readable landmarks, sidewalks, intersections, shop fronts, waterfront, road signs, lighting, street props, and one mission interior; do not attempt all seven districts before one district passes the vertical-slice gates.
+
+Build a district kit of road segments, intersections, sidewalks, storefronts, signage, streetlights, props, and modular façades; separate collision meshes from render meshes; keep the minimap and road graph consistent with the visible layout.
+
+Define world layout principles: readable landmarks, multiple route choices, clear district silhouettes, short travel times between early-game locations, hidden shortcuts, pedestrian cut-throughs, coastline views, and vehicle variety; place mission-critical locations so the player can learn the city organically.
+
+Implement world streaming with spatial chunks (initially evaluate 256 m × 256 m, final size determined by profiling), a ring of active chunks around the player, asynchronous adjacent-chunk streaming, separate visual/collision/AI simulation LOD, and a small persistent state record for mission-critical and player-owned entities outside the active region.
+
+Make chunk transitions deterministic and avoid visible popping at major roads and skyline edges; add a loading budget so no asset is parsed or decoded synchronously during a frame; cancel or generation-guard every asynchronous load and give every resource an owner and disposal path.
+
+Add interiors for mission-critical buildings (garage, safehouse, shop, mission space) with predictable loading and navigation; keep interior collision and lighting separate from the exterior world and unload interiors cleanly when the player leaves.
+
+4. Player Character, Model, and Animation
+Load an original rigged character GLTF with a clean skeleton, named materials, sensible scale, correct pivots, and animation clips for idle, walk, jog, sprint, jump, crouch, prone, turn, start/stop, stumble, enter/exit vehicle, aim, and hit reaction; never use a copyrighted character or a model with an unknown license.
+
+If no valid original GLB is present, build a temporary original procedural rig and document the Blender export specification — do not fake a rigged asset by linking a still image or a concept-art plane.
+
+Use AnimationMixer with crossfading between locomotion states; drive state transitions from the character controller's velocity, grounded state, crouch state, and input intent; avoid animation state machines that fight the physics controller.
+
+Blend upper-body aiming animation with locomotion using animation masks or layered mixers; keep the lower body walking/running while the upper body aims, and ensure the blend does not break when the player enters or exits a vehicle.
+
+Add a third-person camera with a spring arm and collision avoidance so it does not clip through walls, vehicles, or terrain; use raycasts or sphere casts from the camera target to the desired camera position and pull the camera in when blocked.
+
+Add a shoulder-swap camera (left/right) and a zoom-in aim mode; make the swap and zoom smooth (damped, not instantaneous) and expose camera sensitivity, inversion, and shake intensity in settings.
+
+Build an original player identity — face, outfit variants, and silhouette — that reads clearly at third-person distance; support wardrobe/outfit changes through the property system and persist the selected outfit in the save.
+
+Add facial identity and subtle idle motion (breathing, weight shift, look-at) at Low cost; do not spend frame time on facial animation that is invisible at the gameplay camera distance.
+
+Ensure animation transitions are frame-rate independent: use delta-time-scaled crossfades, clamp catch-up after tab switching, and test movement and animation at 30, 60, and 120 FPS.
+
+5. Player Movement and Locomotion
+Implement WASD movement relative to camera direction, with arrow keys as an alternative; normalize diagonal input so diagonal movement is not faster than cardinal movement.
+
+Add acceleration and deceleration curves instead of instant velocity so movement has weight; tune walk, jog, and sprint speeds separately and make the character controller frame-rate independent.
+
+Add sprint with stamina, walk, crouch, and prone states; define stamina drain/regen rates, crouch speed and camera height, and prone restrictions (no sprinting, slower turning) and expose them as data, not hard-coded constants.
+
+Add jump with coyote time, jump buffering, and variable jump height; use raycast-based ground detection for the grounded state and landing effects; do not allow infinite jumping or air control that breaks the game feel.
+
+Add slope handling that reduces speed on steep inclines and causes sliding on ice or wet surfaces; cap the maximum walkable slope and provide a fall/slide state when the slope is too steep.
+
+Add stair stepping and small-obstacle auto-climb using raycasting; define a maximum step height and a maximum climbable ledge height, and make both data-driven so level design can tune them.
+
+Add vehicle enter/exit with a smooth camera transition and door animation; enter only within range, exit without placing the player inside a wall or car body, and handle the case where the exit side is blocked by trying the other side or a safe offset.
+
+Add fall recovery: detect when the player has fallen out of the world or into an unreachable area and respawn at the last safe ground position with a short fade, never at the mission start unless the mission rules require it.
+
+Add contextual movement interactions: vault low obstacles, climb authored ledges, and open doors where the level design supports them; do not promise universal climbing — only authored affordances.
+
+Provide a movement debug overlay in development that shows velocity, grounded state, slope angle, stamina, and current animation state; keep it out of production builds.
+
+6. Physics and Collision
+Use a maintained WASM-capable physics engine such as Rapier (@dimforge/rapier3d) or Cannon-es for the physics world; evaluate license, worker behavior, browser support, and measured cost before adoption; do not add a physics engine merely for prestige.
+
+Use a capsule collider for the player and a character controller for slopes and steps; define collision layers for player, vehicles, world static geometry, props, NPCs, bullets, and triggers, and ensure every collider has an owner and a disposal path.
+
+Add raycast-based ground detection for the grounded state and landing effects; use multiple rays (feet, center, edges) to avoid false grounded states on ledges and stairs.
+
+Add ragdoll physics on death or high-impact collisions; keep ragdolls pooled and bounded in count, and disable ragdoll collision with gameplay-critical entities after a short settle time.
+
+Add destructible props such as bins, crates, and small street furniture with impulse-based reactions; pool debris, cap active debris count, and clean up debris after a timeout to avoid memory growth.
+
+Add vehicle physics using a raycast vehicle controller with suspension, steering, and drift; tune spring stiffness, damping, friction, and anti-roll bars per vehicle class and keep the simulation frame-rate independent.
+
+Add bullet/tracer physics with raycast hits, impact decals, and sparks; pool decals and sparks, cap the number of visible decals, and fade/remove them over time.
+
+Use a spatial grid or quadtree for nearby actor and collision queries; never test every pedestrian against every object; update distant agents less often and simplify their collision and decision logic.
+
+Make physics deterministic where tests require it: use fixed seeds for traffic, missions, and encounter spawns, and never promise bit-identical physics across all devices — only deterministic within the same build and seed on the same device class.
+
+Clamp large frame deltas and cap catch-up steps so a tab resume or long stall cannot explode the physics simulation or launch vehicles into infinity.
+
+7. Vehicles and Driving
+Build at least three distinct vehicle classes — a sedan, a sports car, and a motorcycle — with a shared VehicleController interface and data-driven handling profiles under src/data/vehicles/; preserve the existing orange coupe as the first reference vehicle.
+
+Add engine state, acceleration curves, reverse, brakes, handbrake, steering response, traction, and collision response; make each vehicle handle distinctly and test a repeatable route at 30, 60, and 120 FPS.
+
+Add wheel rotation, suspension response, headlights, brake lights, and tire smoke/drift particles; keep particle counts pooled and bounded and tie smoke intensity to slip angle.
+
+Add engine sound pitch scaling with RPM, tire screech on drift, and a horn; route vehicle audio through a dedicated vehicle bus and expose volume and mute controls in settings.
+
+Add a GTA-style radio station switcher in the car with 2–3 looping original tracks; use only original, commissioned, or properly licensed music and never recreate, sample, remix, or imitate a recognizable existing game soundtrack or radio identity.
+
+Add a cinematic chase camera that lerps based on speed and drift angle; keep the camera usable after mouse input, avoid clipping through walls, and provide a camera-distance setting.
+
+Add damage states — dents, broken windows, smoke at low health, fire on destruction — and define vehicle destruction rules: the vehicle becomes undrivable, the player is ejected safely, and the vehicle respawns or is repaired according to the rules.
+
+Add vehicle enter/exit alignment and door animation; enter only within range, exit without teleporting into geometry, and handle blocked exit sides by trying the other side or a safe offset.
+
+Add a vehicle garage and repair interaction; define ownership, storage, retrieval, repair cost, paint/customization, and impound rules, and persist all of it in the versioned save.
+
+Define vehicle theft rules: entering an occupied NPC vehicle may trigger a witness report and heat; entering an empty parked vehicle is not automatically a crime unless the district or mission rules say so.
+
+Define traffic-law rules for the player: running red lights, speeding, and collisions may be witnessed and raise heat; make the rules readable through HUD feedback and never punish the player for events they could not perceive.
+
+Add boats after the water system supports buoyancy and shore transitions; add aircraft only after flight controls, camera, and landing assist are independently testable; each transport mode must have its own tuned control model and at least one meaningful activity.
+
+8. AI, NPCs, Traffic, and Police
+Implement a simple AI state machine per agent — idle → patrol → investigate → flee → chase — with clear transition conditions and a perception model based on sight line, distance, and world-state events; do not give NPCs omniscient knowledge of the player's position.
+
+Add pedestrian NPCs that walk on sidewalks with avoidance steering, crossings, idle points, group walking, and district/time schedules; use a pedestrian navigation graph and distance-based simulation LOD so far-away pedestrians are cheap to simulate.
+
+Add traffic cars that follow spline or lane-graph routes, obey traffic lights, yield, detect obstacles, recover from blocked paths, and avoid deadlocking on standard routes; use seeded deterministic behavior for tests.
+
+Add crowd panic on gunfire or car crashes with run-away behavior; make panic bounded in radius and duration, and ensure mission-critical NPCs are protected from ambient panic and culling.
+
+Add police NPCs with wanted-level escalation and pursuit driving; implement witness perception, report delay, heat levels, patrol/investigate/search/pursue/intercept/arrest/cooldown states, last-known-position logic, line-of-sight, and search-radius escape.
+
+Define the wanted system: heat levels 0–5, visual escalation, dispatch profiles per level, search instead of perfect tracking, escape by breaking line of sight and leaving the search radius, changing vehicle, or using authored hiding locations, and clear HUD feedback explaining why heat rose.
+
+Add roadblocks and backup only after performance profiling; make them performance-aware response tiers so low-end hardware does not spawn unmanageable police counts.
+
+Add ambient reactions to the player's driving and nearby events — pedestrians dodging, drivers honking, crowds gathering — but never let ambient reactions break mission states or override mission-critical AI.
+
+Protect mission-critical entities from ambient NPC/traffic culling; keep a persistent state record for them outside the active streaming region and restore them deterministically when the player returns.
+
+Add a developer AI debug view in development that shows agent state, perception cones, last-known position, and path targets; keep it out of production.
+
+9. Weapons and Combat
+Design an original combat system consistent with the game's tone; add responsive melee first, then a small data-driven set of fictional ranged equipment if the story requires it; do not copy recognizable weapon designs, animations, or sound identities from existing games.
+
+Add a weapon system with hitscan raycasting and muzzle flash sprites; pool muzzle flashes and impact effects, cap visible decals, and make hit detection frame-rate independent.
+
+Add a crosshair UI, recoil kick, and camera shake on fire; expose aim sensitivity, camera shake intensity, and reduced-motion options in settings, and ensure recoil does not make the game unreadable.
+
+Add a wanted-level star HUD from 0 to 5 stars that decays over time when the player is hidden; explain through HUD feedback what raises and lowers heat, and never let the HUD lie about the current heat state.
+
+Add interaction prompts such as E to enter a car, pick up an item, or talk to an NPC; every visible prompt must have real behavior or be explicitly marked unavailable, and no prompt may remain visible after its action becomes invalid.
+
+Add simple melee combat with combo animations and hit reactions; define combo windows, damage, stamina cost, and interruption rules, and ensure no input lock remains after an interrupted animation.
+
+Define weapon rules for ammo, reloading, accuracy, recoil, melee combos, and civilian/NPC reactions; persist ammo and equipment in the save, prevent damage duplication, and test save/load of combat state.
+
+Keep violence effects restrained by default; provide options for camera shake and visual intensity, and do not add gore that conflicts with the game's tone or age-rating target.
+
+Add cover interaction where the level design supports it; define cover entry/exit, peek, blind-fire, and suppression rules, and ensure cover does not break navigation or mission state.
+
+10. Audio and Radio
+Build an audio architecture with separate buses — master, music, radio, ambience, world SFX, vehicle, voice, and UI — and allow each bus to be independently adjusted; persist mix settings in the save.
+
+Add positional 3D audio for cars, crowds, gunshots, and footsteps; use distance attenuation, panning, and reverb zones for interiors and tunnels, and duck ambience/music appropriately during dialogue and missions.
+
+Add footstep sounds that vary by surface — concrete, sand, grass, wood, metal — and tie footstep timing to the character's animation and speed.
+
+Add an ambient city loop with traffic hum, distant sirens, seagulls, and waterfront ambience; vary the ambience by district and time of day, and crossfade smoothly between zones.
+
+Add dynamic music that changes intensity during police chases and mission beats; use original, commissioned, or properly licensed music and never imitate a recognizable existing game or film score.
+
+Use only original music, commissioned music, or properly licensed tracks; document every audio asset's source, license, attribution, and modification in ASSET_LICENSES.md; if a sound is missing, label it as pending — never ship a placeholder presented as final.
+
+Add subtitles for important dialogue and radio; support subtitle size, background opacity, and speaker labels in settings, and verify subtitle timing against the audio.
+
+Ensure audio does not clip, respects the user's mix settings, pauses cleanly when the game is paused or the tab is hidden, and does not autoplay before a user gesture where the browser forbids it.
+
+11. UI, HUD, and Frontend
+Build an original GTA-style HUD with a health bar, armor bar, minimap, money counter, wanted-level stars, vehicle speed, district label, clock, and objective panel; every visible element must reflect real game state and update without layout thrashing.
+
+Add a rotating circular minimap with a player arrow and blips for cars, NPCs, mission contacts, checkpoints, and discoverable locations; make the minimap consistent with the road graph and world layout, and support zoom levels.
+
+Add a full map screen with a legend, discovered locations, mission markers, GPS route selection, and district boundaries; make it keyboard navigable and legible at 16:9, ultrawide, and windowed sizes.
+
+Add a pause menu and a mission-start popup card; every button must have real behavior or be explicitly disabled with a reason, and no menu may contain dead navigation.
+
+Add a settings screen for graphics, audio, controls, accessibility, and save management; persist all settings and apply them without requiring a reload where technically possible.
+
+Add mobile touch controls with a virtual joystick and action buttons in a responsive layout only after the desktop input and rendering work is stable; do not claim mobile support without tested touch controls, performance, and layout.
+
+Add a start screen with an original wordmark, a clear "ENTER SOLARA" action, a control legend, and a build/version footnote; never use a fake button or a non-functional menu item on the start screen.
+
+Add a mission summary screen with objectives, rewards, optional conditions, and a clear continue action; make mission state readable and never show a completion screen for an incomplete mission.
+
+Ensure all screens are keyboard navigable, respect focus order, and do not trap focus; test with keyboard-only and gamepad-only input paths.
+
+Provide a local diagnostic export (settings, build hash, save schema version, recent error log) from the settings or pause menu; do not add remote telemetry, accounts, or analytics to the initial release.
+
+12. Performance and Optimization
+Add frustum culling and LOD groups for buildings, cars, and NPCs; define LOD0/LOD1/LOD2 for hero and large environment meshes and use impostors or simplified meshes for distant buildings.
+
+Cap pixel ratio at Math.min(devicePixelRatio, 2) and implement adaptive internal resolution when GPU-bound; measure the frame-time distribution and record the hardware, browser, OS, resolution, preset, and build hash with every capture.
+
+Pool NPCs, cars, particles, bullets, decals, and transient UI objects to avoid garbage-collection stutter; reuse temporary vectors and matrices in hot loops and keep allocations out of per-frame paths.
+
+Add a quality settings menu (Low, Medium, High, Ultra, Auto, Custom) that toggles shadows, post-FX, draw distance, traffic/pedestrian density, particle count, water quality, and reflection quality; never enable every post-processing effect by default.
+
+Profile with Stats.js and Chrome DevTools, targeting 60 FPS on mid-range hardware and stable frame pacing on Low; establish actual budgets with profiling rather than making fixed promises.
+
+Use Web Workers for non-render-critical path searches, data processing, or procedural generation only where a measured win exists; do not move work to a worker if the transfer cost outweighs the benefit.
+
+Implement explicit disposal for GPU assets, materials, geometries, textures, and render targets when chunks, interiors, or vehicles are unloaded; confirm no sustained memory growth during a 20–30 minute session.
+
+Add a performance acceptance gate before merging a performance-sensitive milestone: test a stationary view, fast driving, dense pedestrian area, police chase, mission completion, pause/resume, and a long soak; record average FPS, 1% low, frame-time graph, draw calls, triangles, geometry count, texture count, and memory where available.
+
+Confirm the game recovers from tab blur, resize, pause, and WebGL context loss without large delta-time jumps, stuck input, or permanent black screens.
+
+Never claim "perfectly smooth" or "60 FPS guaranteed" without evidence; report exact tests run, hardware/browser details, and known bottlenecks, and never invent QA or performance results.
+
+13. Game Rules and Core Systems
+13.1 Core Gameplay Loop
+Define the core loop: explore a district → discover a person, location, or activity → accept an objective with clear stakes and a readable destination → choose how to complete it (drive, walk, shortcut, vehicle change, equipment) → react to traffic, pedestrians, police heat, weather, time, and hazards → complete objectives and receive money/reputation/unlocks → use rewards to acquire/customize vehicles, access properties, unlock districts, and discover new activities → return to free roam with persistent progress.
+
+Ensure every activity has a briefing, start trigger, objective, progress state, reward, fail/retry path, and replay record; a feature counts as done only when it has real gameplay, a UI path, save behavior where relevant, error handling, and a test — not merely a menu item.
+
+13.2 Health, Damage, Death, and Respawn
+Define health and armor values, damage sources, damage scaling, regeneration rules (if any), and death conditions; make damage readable through HUD feedback and hit reactions.
+
+Define death and respawn rules: on death, fade out, respawn at the nearest safehouse or hospital, apply a money/penalty rule, restore health/armor according to difficulty, and never respawn the player inside geometry or an active police search without a fair grace period.
+
+Define mission failure rules: timer expiry, arrest, death, protected-entity loss, leaving the mission area, or explicit fail conditions; provide retry from checkpoint where the mission allows it and never duplicate rewards on retry.
+
+Define difficulty settings that affect damage taken, police aggression, aim assist, and economy payouts; persist the difficulty in the save and make it changeable only where the rules allow.
+
+13.3 Wanted Level and Police Response
+Define wanted levels 0–5 with visual escalation, dispatch profiles, response times, and vehicle tiers per level; explain through HUD feedback what event raised heat.
+
+Define heat decay and escape conditions: break line of sight, leave the search radius, change vehicle, use authored hiding locations, or wait out a cooldown; never let police track the player through walls or instantly know every position.
+
+Define arrest and fine rules: what happens on arrest, how much money is lost, whether the vehicle is impounded, and how the player returns to free roam; balance frustration so the player understands why they were caught.
+
+Define witness rules: NPC sight line, distance, report delay, and which events are witnessed (loud disturbance, vehicle theft, restricted-zone entry, attack, mission event); make witness logic fair and testable.
+
+13.4 Economy and Progression
+Define a consistent money ledger with mission payouts, activity rewards, shop prices, repair costs, property prices, vehicle purchases, upgrades, and penalties; all transactions must be atomic from the game-state perspective and written to the save model.
+
+Prevent negative or duplicated cash: validate purchase affordability before committing, make reward commits idempotent, and test retry/duplicate-reward scenarios.
+
+Define progression rules: money, health, equipment, outfits, owned transport, mission ratings, stats, and unlocks; keep all progression data explicit and versioned.
+
+Define shop rules: clothing, vehicle repair/customization, food/health services, equipment, and vehicle purchases; give the player a clear confirmation and result for every transaction and never show a fake purchase button.
+
+13.5 Missions and Activities
+Define a data-driven mission framework with contact triggers, preconditions (story flag, time, owned vehicle, district access, reputation), intro dialogue or short cinematic, objective graphs (reach, follow, collect, deliver, protect, race, escape, search, interact, use vehicle, survive, timed challenge), optional bonus conditions, fail conditions and retry points, reward data (cash, reputation, unlock, story flag, item), and post-mission consequences and world-state updates.
+
+Validate every mission objective graph, failure/retry route, cleanup contract, reward-once key, and reproducible test scenario; do not let mission replay rewrite one-time story outcomes or duplicate rewards.
+
+Define side activities: races, time trials, stunt routes, courier tasks, taxi jobs, cargo runs, hidden finds, and mini-games; each must be repeatable, have a briefing, start trigger, objective, progress state, reward, fail/retry path, and replay record.
+
+Define mission-critical entity protection: mission-critical NPCs, vehicles, and props must be protected from ambient culling, panic, and traffic AI, and must be restorable from a persistent state record.
+
+13.6 Vehicles and Traffic Rules
+Define vehicle theft, entering, exiting, damage, destruction, traffic-law, and respawn rules; entering an occupied NPC vehicle may trigger a witness report, while entering an empty parked vehicle is not automatically a crime unless district or mission rules say so.
+
+Define traffic-law consequences for the player: running red lights, speeding, and collisions may be witnessed and raise heat; make the rules readable through HUD feedback and never punish the player for events they could not perceive.
+
+Define vehicle respawn and impound rules: where destroyed or impounded vehicles go, how the player retrieves them, and what it costs; persist owned vehicles and modifications in the save.
+
+13.7 Weapons and Combat Rules
+Define weapon rules for ammo, reloading, accuracy, recoil, melee combos, and civilian/NPC reactions; persist ammo and equipment, prevent damage duplication, and test save/load of combat state.
+
+Define civilian and NPC reactions to weapons: panic, flee, call authorities, and police response; make reactions bounded and readable and never let them break mission states.
+
+13.8 Interaction Rules
+Define interaction prompts for pickups, vehicles, NPC dialogue, mission triggers, shops, and authored world affordances; every visible prompt must have real behavior or be explicitly marked unavailable, and prompts must disappear when their action becomes invalid.
+
+Define pickup rules: what can be picked up, inventory limits, persistence, and respawn behavior; never let a pickup duplicate or become permanently missable without a documented rule.
+
+13.9 Save, Restart, and Persistence
+Define save/restart rules: manual saves, autosave checkpoints, multiple local slots, schema versioning, migration, corruption handling, and export/import as a user-initiated file operation.
+
+Version every save schema, validate and clamp all values on load, reject malformed structures safely, use IndexedDB for larger state and localStorage only for tiny preferences or migration flags, and use two rotating save slots or an atomic write strategy to reduce corruption risk.
+
+Separate user saves from caches; retain backups and never let a failed update overwrite valid saves; never autosave during a fragile partial mission transition.
+
+Treat save imports and content files as untrusted data: validate IDs, ranges, lengths, references, and schema versions before applying them.
+
+13.10 Controls
+Define desktop controls: WASD/arrow keys for movement and driving, mouse for camera, Shift for sprint, F for vehicle enter/exit, E for interact, Space for brake/handbrake, Esc for pause, P for save, and F3 for FPS toggle; make every control remappable and persist the bindings.
+
+Define mobile controls only after desktop input is stable: virtual joystick for movement, drag area for camera, and action buttons for sprint, interact, enter/exit, and fire; make the layout responsive and test on real devices before claiming support.
+
+Define gamepad support: analog movement, camera stick, triggers for throttle/brake, face buttons for interact/enter/exit, and a pause button; support hot-plug and calibration and test both keyboard and gamepad paths.
+
+14. System Interactions (Start-to-Finish Contracts)
+Rendering ↔ Day/Night ↔ Weather: The DayNightSystem is the single owner of sun direction, color, intensity, fog color, environment map, and emissive signage state; weather modifies fog density, wetness, and particle systems but never overrides the time-of-day owner directly.
+
+Physics ↔ Vehicles ↔ Missions: Vehicle physics reports collision and damage events to the vehicle owner; the mission system observes mission-relevant events (checkpoint reached, protected entity lost, vehicle destroyed) but never mutates vehicle internals; reward commits happen once through an idempotent economy transaction.
+
+AI ↔ Wanted ↔ Missions: Police perception and witness logic raise heat through the WantedSystem; mission-critical AI is protected from ambient culling and panic; the mission system may temporarily suppress or force heat states only through documented contract methods, never by mutating police internals.
+
+Combat ↔ Health ↔ Save: Damage is routed through the health owner; combat state (ammo, equipment, cooldowns) is persisted in the save; no UI element awards health, ammo, money, items, achievements, or story flags — only the owning system may commit those changes.
+
+UI ↔ Game State: UI observes game state and never decides gameplay outcomes; gameplay never queries DOM text to decide what is happening; HUD/map/screens update from typed state snapshots or events.
+
+Audio ↔ Game State ↔ Pause: Audio buses react to game state (chase music, mission stingers, vehicle RPM) but pause cleanly on pause or tab hide; audio settings persist and are applied without requiring a scene reload where possible.
+
+Streaming ↔ Persistence ↔ Missions: Chunk streaming owns visual/collision/AI LOD but the persistence layer owns mission-critical and player-owned entity records; on chunk unload, mission-critical entities are serialized to a persistent record and restored deterministically on return.
+
+Save ↔ Economy ↔ Progression: The save layer validates and migrates economy and progression data; no system may write directly to storage outside the SaveManager, and every persistent domain field has one authoritative system owner.
+
+Input ↔ Character ↔ Vehicle ↔ UI: InputManager collects raw input and dispatches intents; the character or vehicle controller consumes movement intents, the UI consumes menu intents, and no controller reads raw keyboard state directly.
+
+Events ↔ Systems: All cross-system communication uses validated, typed system events/commands on the EventBus; systems expose stable methods and do not mutate each other's internal objects; add event payload validation in development and log contract violations.
+
+15. Asset Production, Licensing, and Originality
+Make all characters, districts, story, missions, dialogue, logos, UI art, vehicle designs, models, sounds, and music original; broad feature breadth may be benchmarked against the genre, but protected expression cannot be copied from GTA: Vice City or any other work.
+
+Record source, license, attribution, and modification information for every asset in ASSET_LICENSES.md; never ship an asset with an unknown license and never load remote assets during core gameplay.
+
+Author characters, vehicles, props, and modular buildings in Blender or an equivalent 3D tool; export glTF 2.0/GLB with clean pivots, sensible scale, named materials, and animation clips; keep original Blender files, source textures, and exports.
+
+Use KTX2/Basis texture compression where supported; evaluate Draco or Meshopt only after measuring load/decode cost and compatibility; keep texture sizes appropriate to projected screen size.
+
+Generate LOD0/LOD1/LOD2 for hero and large environment meshes; use mesh instancing for repeated props, lamps, vegetation, windows, and distant crowds; build material atlases where they measurably reduce draw calls.
+
+Never call concept art or an SVG diagram a production 3D game asset; never claim an asset file was generated unless the file exists, opens, and has been checked in the runtime; if a binary cannot be produced, provide an actual generator script or asset brief and mark it as pending.
+
+Validate included visual assets with the standard-library manifest/hash/SVG validator (python tools/validate_project_assets.py) after changing assets and regenerate manifest hashes after real asset changes.
+
+16. Testing, QA, and Release Gates
+Create a test pyramid: unit tests for pure logic (economy, save validation, mission graph), integration tests for systems (mission + save, police + heat, vehicle + collision), and browser smoke tests for boot, input, mission flow, pause/resume, and save/load.
+
+Define golden scenarios with fixed seeds: a standard mission run, a police chase and escape, a vehicle theft and repair, a save/load cycle, a chunk transition, and a 30-minute soak; make each scenario reproducible and record the seed and build hash.
+
+Run a browser QA checklist for boot, menu, input, character movement, vehicle entry/exit, driving, collision, mission start/progress/fail/retry/complete, police, economy, save/load/migration, settings, pause/resume, resize, offline load, and WebGL recovery.
+
+Define severity levels and release gates: no high-severity defects remain open; build succeeds; core flows work in production output; remaining limitations are documented honestly; never mark a blocked test as passed — report the exact reason.
+
+Test production output under a subdirectory path and on target browsers; verify all assets are local and correctly licensed; check for dead UI, missing textures, console errors, unhandled promise rejections, memory leaks, and save corruption.
+
+Run npm install, npm run build, and any project test/lint commands; if a command cannot run because a dependency is missing or network is unavailable, say so and give the precise command the developer must run — do not invent a successful result.
+
+Deliver release notes, setup instructions, known issues, a performance test report, and a clean project archive; record exact tests run and their results, and report files changed, real tests and results, hardware/browser details, known issues, and the next safe milestone.
+
+17. Scope, Change Control, and Implementation Order
+Treat the current executable build 0.1.0 as a vertical slice, not a finished game; V1–V6 documents and prompts are specifications, not implemented features; never state that a planned feature is implemented because the document or diagram exists.
+
+Preserve existing working behavior and backward-compatible saves; back up or commit before risky changes; add features as small tested vertical slices; do not rewrite the entire project in one pass and do not create empty architecture for show.
+
+Follow the implementation order: Phase 0 baseline audit → Phase 1 modular engine foundation → Phase 2 character/camera/animation → Phase 3 vehicles → Phase 4 city kit and streaming → Phase 5 traffic and pedestrians → Phase 6 mission framework → Phase 7 police/wanted → Phase 8 combat → Phase 9 economy/property/customization → Phase 10 world activities/boats/aircraft → Phase 11 audio → Phase 12 UI/map/accessibility → Phase 13 art quality upgrade → Phase 14 optimization/stability → Phase 15 QA/release.
+
+Do not scale to seven districts before one representative district passes the vertical-slice gates; do not add speculative feature categories by default; new proposals require reproducible evidence, a bounded change request, and a statement of what is delayed or removed.
+
+Keep multiplayer, cloud saves, UGC, mods, VR, live-service, monetization, analytics, accounts, advertising, and mobile parity out of the initial target unless separately approved; core single-player gameplay is local-first and offline after assets are installed.
+
+For every P0/P1 feature, define a stable requirement ID, module owner, test ID, asset/localization references where relevant, and real evidence; every feature status must distinguish design, implementation, and verification.
+
+Audit the repository before editing, state the exact files to change, implement one coherent feature slice with real UI/gameplay, add tests, run syntax checks/build/browser smoke test, inspect the diff for regressions, update BUILD_STATUS.md/README.md/AGENT.md, and report real outcomes.
+
+18. Consolidated Game Rules Summary (One-Page Contract)
+Core loop: explore → accept objective → choose approach → react to world → complete → earn → upgrade/unlock → free roam; every activity has briefing, trigger, objective, progress, reward, fail/retry, and replay record.
+
+Health/death: damage is readable; death fades out, respawns at a safe location with a defined penalty, and never respawns inside geometry or an active search without grace.
+
+Wanted: levels 0–5 with visual and dispatch escalation; heat rises from witnessed events; escape by breaking sight, leaving the search radius, changing vehicle, or hiding; HUD explains why heat rose; police are never omniscient.
+
+Economy: one ledger; atomic transactions; no negative or duplicated cash; rewards commit once; purchases validate affordability; every transaction has confirmation and result.
+
+Vehicles: enter within range, exit safely, distinct handling, damage/destruction/respawn/impound rules, traffic-law consequences that are readable and fair, ownership and modifications persisted.
+
+Weapons: ammo/reload/accuracy/recoil/melee rules, restrained violence by default, NPC panic and police response, combat state persisted, no damage duplication.
+
+Missions: data-driven objective graphs, prerequisites, dialogue, optional conditions, fail/retry, reward-once keys, cleanup contracts, mission-critical entity protection, and save/load of unlock/completion state.
+
+Interactions: every visible prompt has real behavior or is explicitly unavailable; prompts disappear when invalid; pickups have limits and persistence rules.
+
+Save: versioned schema, validation, migration, corruption handling, multiple local slots, atomic writes, user/cache separation, untrusted-import validation.
+
+Controls: desktop keyboard/mouse first, remappable bindings, gamepad support with hot-plug and calibration, mobile touch only after desktop stability and real-device testing.
+
+Performance: fixed-timestep simulation, frame-rate-independent movement and physics, pooled objects, instancing, LOD, streaming, spatial queries, measured quality presets, and honest reporting of frame-time distribution and hardware.
+
+Originality: all characters, story, missions, dialogue, logos, UI, vehicles, sounds, and music are original; no protected expression is copied; all assets are licensed and recorded.
+
+19. Final Instruction to the Implementing Agent
+Read MASTER_BUILD_PLAN.md, README.md, AGENT.md, and the current repository before editing; report the real state first and do not assume the plan describes code that exists.
+
+Work in the requested phase only; state the exact files to add/change and why; implement one coherent slice; run available static checks, tests, npm run build, and a browser smoke test when possible; fix errors caused by your changes before reporting.
+
+Never use dummy data, fake buttons, dead menus, TODO placeholders presented as finished features, or ellipses in place of requested implementation; if an item is not implemented, label it clearly as pending.
+
+Never claim the app builds, runs smoothly, or passes tests unless you actually ran the relevant commands and observed the result; if a command cannot run, say so and give the precise command the developer must run.
+
+Keep frame-rate stability a first-class requirement; measure before and after; do not add expensive visual effects without a quality setting and a performance reason; keep core game readability above decorative effects.
+
+Keep source modular, readable, and documented; avoid a new monolithic file; reuse existing helpers and dependencies where sensible; update all impacted documents after a design or architecture decision.
+
+Report changed files, real tests and results, hardware/browser details where measured, known issues, and the next safe milestone — and never create a V7 for speculative additions; implement and verify the existing plan.
