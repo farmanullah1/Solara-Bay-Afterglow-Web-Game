@@ -39,6 +39,20 @@ export class HUD {
     const speed = (playerState.inVehicle || playerState.inBoat) ? Math.abs(carState.velocity) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
     ui.speed.textContent = String(Math.round(speed)).padStart(2, '0');
     ui.vehicleState.textContent = (playerState.inVehicle || playerState.inBoat) ? (carState.defName || 'COUPE / SPORT') : 'ON FOOT';
+    if (ui.boostFill) {
+      const boostPct = playerState.inVehicle && typeof carState.boost === 'number' ? clamp(carState.boost, 0, 100) : 100;
+      ui.boostFill.style.width = `${boostPct}%`;
+    }
+    if (ui.gearValue) {
+      if (!playerState.inVehicle && !playerState.inBoat) {
+        ui.gearValue.textContent = '-';
+      } else if (carState.velocity < -0.5) {
+        ui.gearValue.textContent = 'R';
+      } else {
+        const kmh = Math.abs(carState.velocity) * 3.6;
+        ui.gearValue.textContent = kmh < 2 ? 'N' : String(Math.min(5, Math.max(1, Math.ceil(kmh / 32))));
+      }
+    }
     ui.district.textContent = district;
     ui.mapDistrict.textContent = district;
     if (missionState.active) {

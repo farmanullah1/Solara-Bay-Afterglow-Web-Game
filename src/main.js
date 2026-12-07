@@ -64,6 +64,8 @@ const ui = {
   combatFeedback: $('combat-feedback'),
   damageNumbers: $('damage-numbers'),
   weaponValue: $('weapon-value'),
+  boostFill: $('boost-fill'),
+  gearValue: $('gear-value'),
 };
 
 const app = createApp(canvas, ui);

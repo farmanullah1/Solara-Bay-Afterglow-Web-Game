@@ -137,22 +137,36 @@ function addGroundAndCoast(worldGroup, scene) {
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.2);
 
-        vec3 deep = mix(vec3(0.015, 0.06, 0.12), vec3(0.02, 0.16, 0.26), uDay);
-        vec3 shallow = mix(vec3(0.06, 0.15, 0.24), vec3(0.12, 0.42, 0.50), uDay);
-        vec3 skyReflect = mix(vec3(0.24, 0.16, 0.38), vec3(0.95, 0.62, 0.52), uDay);
+        // Deep ocean and shallow coastal gradients
+        vec3 deep = mix(vec3(0.012, 0.055, 0.11), vec3(0.022, 0.17, 0.28), uDay);
+        vec3 shallow = mix(vec3(0.07, 0.17, 0.26), vec3(0.15, 0.45, 0.55), uDay);
+        
+        // Enhanced sky reflection with multi-band color
+        vec3 nightSky = vec3(0.08, 0.12, 0.22);
+        vec3 daySky = vec3(0.92, 0.68, 0.55);
+        vec3 horizonSky = mix(vec3(0.18, 0.14, 0.28), vec3(0.98, 0.72, 0.58), uDay);
+        vec3 skyReflect = mix(nightSky, horizonSky, smoothstep(0.0, 0.3, viewDir.y));
+        skyReflect = mix(skyReflect, daySky, smoothstep(0.3, 1.0, viewDir.y));
 
-        float shore = smoothstep(0.0, 0.18, vUv.x);
+        float shore = smoothstep(0.0, 0.22, vUv.x);
         vec3 base = mix(shallow, deep, shore);
-        vec3 col = mix(base, skyReflect, clamp(fresnel * 0.78, 0.0, 0.85));
+        vec3 col = mix(base, skyReflect, clamp(fresnel * 0.85, 0.0, 0.9));
 
-        // Sun specular path
+        // Enhanced sun specular - tighter, brighter highlight
         vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-        float spec = pow(max(dot(n, halfVec), 0.0), 96.0);
-        col += vec3(1.0, 0.78, 0.52) * spec * (0.45 + uDay * 1.35);
+        float spec = pow(max(dot(n, halfVec), 0.0), 128.0);
+        col += vec3(1.0, 0.82, 0.55) * spec * (0.5 + uDay * 1.5);
+        
+        // Secondary broad specular for wet look
+        float specBroad = pow(max(dot(n, halfVec), 0.0), 16.0);
+        col += vec3(0.95, 0.75, 0.5) * specBroad * 0.08 * (0.3 + uDay * 0.7);
 
-        // Subtle shoreline foam near promenade
-        float foam = smoothstep(0.93, 0.995, vUv.x) * (0.55 + 0.45 * sin(vWorldPos.z * 0.8 + uTime * 2.2));
-        col = mix(col, vec3(0.86, 0.92, 0.95), foam * (0.35 + uDay * 0.35));
+        // Enhanced shoreline foam with animated crests
+        float foamBase = smoothstep(0.92, 0.995, vUv.x);
+        float foamWave = 0.55 + 0.45 * sin(vWorldPos.z * 0.7 + uTime * 2.4);
+        float foamDetail = 0.3 + 0.7 * sin(vWorldPos.x * 1.3 + vWorldPos.z * 0.9 + uTime * 1.8);
+        float foam = foamBase * foamWave * foamDetail;
+        col = mix(col, vec3(0.9, 0.94, 0.96), foam * (0.4 + uDay * 0.4));
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -279,16 +293,29 @@ function addBuildings(worldGroup, scene) {
     return Math.max(0, Math.min(3, cz)) * 4 + Math.max(0, Math.min(3, cx));
   }
 
+  // Enhanced neon signage system - more varied colors and placements
   const neonMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xffffff,
-    emissiveIntensity: 2.2,
-    roughness: 0.2,
+    emissiveIntensity: 2.5,
+    roughness: 0.15,
   });
-  const neonGeo = new THREE.BoxGeometry(1, 0.24, 0.24);
-  const neonStrips = new THREE.InstancedMesh(neonGeo, neonMat, 64);
-  const neonPalette = [0x00f0ff, 0xff3fa4, 0xffb347, 0x7b61ff];
+  const neonGeo = new THREE.BoxGeometry(1, 0.2, 0.2);
+  const neonStrips = new THREE.InstancedMesh(neonGeo, neonMat, 96);
+  // Expanded neon palette for richer Vice City nights
+  const neonPalette = [0x00f0ff, 0xff3fa4, 0xffb347, 0x7b61ff, 0x44ff88, 0xffdd44, 0xff66aa];
   let neonCount = 0;
+  
+  // Neon tube sign geometry (vertical signs like real storefronts)
+  const neonSignMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xffffff,
+    emissiveIntensity: 3.0,
+    roughness: 0.1,
+  });
+  const neonSignGeo = new THREE.BoxGeometry(0.15, 1.8, 0.8);
+  const neonSigns = new THREE.InstancedMesh(neonSignGeo, neonSignMat, 32);
+  let neonSignCount = 0;
 
   const crownMat = mat(0x3b4859, 0.72, 0.18);
   const crownGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -331,15 +358,39 @@ function addBuildings(worldGroup, scene) {
       buildingCollision.push({ x, z, hx: width * 0.5 + 1.2, hz: depth * 0.5 + 1.2, h: height });
 
       // Neon rooftop / mid-rise trim on select buildings for Vice City bloom
-      if (neonCount < 64 && (height > 26 || Math.random() < 0.45)) {
+      if (neonCount < 96 && (height > 26 || Math.random() < 0.5)) {
         const neonColor = new THREE.Color(neonPalette[neonCount % neonPalette.length]);
-        tempObject.position.set(x, height - 0.55, z + depth * 0.5 + 0.08);
+        tempObject.position.set(x, height - 0.5, z + depth * 0.5 + 0.06);
         tempObject.rotation.set(0, 0, 0);
-        tempObject.scale.set(width * 0.82, 1, 1);
+        tempObject.scale.set(width * 0.78, 1, 1);
         tempObject.updateMatrix();
         neonStrips.setMatrixAt(neonCount, tempObject.matrix);
         neonStrips.setColorAt(neonCount, neonColor);
         neonCount++;
+        
+        // Sometimes add a second neon strip on different face
+        if (neonCount < 96 && Math.random() < 0.4) {
+          const neonColor2 = new THREE.Color(neonPalette[(neonCount + 2) % neonPalette.length]);
+          tempObject.position.set(x, height - 0.5, z - depth * 0.5 - 0.06);
+          tempObject.rotation.set(0, Math.PI, 0);
+          tempObject.scale.set(width * 0.6, 1, 1);
+          tempObject.updateMatrix();
+          neonStrips.setMatrixAt(neonCount, tempObject.matrix);
+          neonStrips.setColorAt(neonCount, neonColor2);
+          neonCount++;
+        }
+      }
+      
+      // Neon vertical storefront signs on some buildings
+      if (neonSignCount < 32 && height > 18 && Math.random() < 0.35) {
+        const signColor = new THREE.Color(neonPalette[(neonSignCount + 3) % neonPalette.length]);
+        tempObject.position.set(x + width * 0.4, height * 0.6, z + depth * 0.5 + 0.1);
+        tempObject.rotation.set(0, 0, 0);
+        tempObject.scale.set(1, 1, 1);
+        tempObject.updateMatrix();
+        neonSigns.setMatrixAt(neonSignCount, tempObject.matrix);
+        neonSigns.setColorAt(neonSignCount, signColor);
+        neonSignCount++;
       }
 
       // Stepped Art Deco rooftop penthouse / spire on tall towers
@@ -410,6 +461,11 @@ function addBuildings(worldGroup, scene) {
   neonStrips.instanceMatrix.needsUpdate = true;
   if (neonStrips.instanceColor) neonStrips.instanceColor.needsUpdate = true;
   worldGroup.add(neonStrips);
+  
+  neonSigns.count = neonSignCount;
+  neonSigns.instanceMatrix.needsUpdate = true;
+  if (neonSigns.instanceColor) neonSigns.instanceColor.needsUpdate = true;
+  worldGroup.add(neonSigns);
 
   crowns.count = crownCount;
   crowns.instanceMatrix.needsUpdate = true;
@@ -455,7 +511,20 @@ function addStreetlights(worldGroup, scene) {
   const poleMat = mat(0x34414a, .5, .38);
   const armGeo = new THREE.BoxGeometry(1.7, .12, .12);
   const lampGeo = new THREE.SphereGeometry(.24, 8, 6);
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0xffd29b, emissive: 0xff9f63, emissiveIntensity: 1.4 });
+  // Warmer, brighter streetlamp glow for better night ambiance
+  const lampMat = new THREE.MeshStandardMaterial({ 
+    color: 0xffd29b, 
+    emissive: 0xff8c42, 
+    emissiveIntensity: 2.0,
+    roughness: 0.3
+  });
+  const lampGlowMat = new THREE.MeshBasicMaterial({ 
+    color: 0xffaa66, 
+    transparent: true, 
+    opacity: 0.15,
+    side: THREE.DoubleSide
+  });
+  const lampGlowGeo = new THREE.SphereGeometry(0.8, 8, 6);
 
   const positions = [];
   const rand = (min, max) => min + Math.random() * (max - min);
@@ -477,10 +546,16 @@ function addStreetlights(worldGroup, scene) {
 
   const lampLights = [];
   positions.forEach((p) => {
-    const glow = new THREE.PointLight(0xffa66e, 0, 14, 2);
+    // Brighter point light for better night illumination
+    const glow = new THREE.PointLight(0xff9944, 0, 18, 2);
     glow.position.set(p.x + (p.x > 0 ? 2.9 : -2.9), 5.1, p.z);
     worldGroup.add(glow);
     lampLights.push(glow);
+    
+    // Add visible glow sphere around lamp
+    const glowSphere = new THREE.Mesh(lampGlowGeo.clone(), lampGlowMat.clone());
+    glowSphere.position.set(p.x + (p.x > 0 ? 2.9 : -2.9), 5.1, p.z);
+    worldGroup.add(glowSphere);
   });
   worldGroup.userData = worldGroup.userData || {};
   worldGroup.userData.streetlightLights = lampLights;
