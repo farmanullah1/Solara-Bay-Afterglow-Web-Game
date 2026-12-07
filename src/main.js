@@ -70,6 +70,8 @@ const ui = {
   shopItems: $('shop-items'),
   shopCash: $('shop-cash'),
   shopCloseButton: $('shop-close-button'),
+  exportSaveButton: $('export-save-button'),
+  exportDiagButton: $('export-diag-button'),
 };
 
 const app = createApp(canvas, ui);

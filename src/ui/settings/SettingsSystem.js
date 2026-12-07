@@ -18,6 +18,7 @@ export class SettingsSystem {
       highContrast: false,
       reducedMotion: false,
       uiScale: 100,
+      difficulty: 'normal', // 'easy' | 'normal' | 'hard'
     };
 
     this._bindUI();
@@ -72,7 +73,59 @@ export class SettingsSystem {
       this._applyUiScale();
     });
 
+    // Difficulty
+    if (this.ui.selectDifficulty) {
+      this.ui.selectDifficulty.addEventListener('change', (e) => {
+        this.settings.difficulty = e.target.value;
+        this._applyDifficulty();
+      });
+    }
+
     this.closeBtn.addEventListener('click', () => this.hide());
+    if (this.ui.exportSaveButton) {
+      this.ui.exportSaveButton.addEventListener('click', () => this.exportSave());
+    }
+    if (this.ui.exportDiagButton) {
+      this.ui.exportDiagButton.addEventListener('click', () => this.exportDiagnostics());
+    }
+  }
+
+  _downloadJson(filename, obj) {
+    const json = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  exportSave() {
+    if (!this.app || !this.app.saveManager) return;
+    this.app.saveGame();
+    const json = this.app.saveManager.exportJson();
+    if (json) {
+      this._downloadJson('solara-bay-save.json', json);
+      this.app.hud.toast('SAVE EXPORTED');
+    }
+  }
+
+  exportDiagnostics() {
+    const diag = {
+      app: 'Solara Bay: Afterglow',
+      version: '0.1.0',
+      timestamp: new Date().toISOString(),
+      settings: this.settings,
+      saveSchemaVersion: 1,
+      fps: this.app ? this.app.lastFps : null,
+      userAgent: navigator.userAgent,
+      viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio },
+    };
+    this._downloadJson('solara-bay-diagnostics.json', diag);
+    if (this.app && this.app.hud) this.app.hud.toast('DIAGNOSTICS EXPORTED');
   }
 
   _apply() {
@@ -124,6 +177,12 @@ export class SettingsSystem {
     document.documentElement.style.setProperty('--ui-scale', scale.toString());
   }
 
+  _applyDifficulty() {
+    if (this.app && this.app.applyDifficulty) {
+      this.app.applyDifficulty(this.settings.difficulty);
+    }
+  }
+
   show() {
     this.panel.classList.remove('hidden');
     if (this.app) this.app.paused = true;
@@ -162,6 +221,9 @@ export class SettingsSystem {
         this.ui.toggleReducedMotion.checked = this.settings.reducedMotion;
         this.ui.sliderUiScale.value = this.settings.uiScale;
         this.ui.settingUiScale.textContent = `${this.settings.uiScale}%`;
+        if (this.ui.selectDifficulty) {
+          this.ui.selectDifficulty.value = this.settings.difficulty;
+        }
       }
     } catch (e) {
       console.warn('Failed to load settings:', e);

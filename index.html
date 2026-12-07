@@ -195,6 +195,28 @@
                 <span class="setting-label">Pause</span><span class="setting-value" id="ctrl-pause">Esc</span>
               </div>
             </div>
+            <div class="settings-group">
+              <div class="group-title">Difficulty</div>
+              <div class="setting-row">
+                <span class="setting-label">Difficulty</span>
+                <select id="select-difficulty" class="setting-select">
+                  <option value="easy">Easy</option>
+                  <option value="normal" selected>Normal</option>
+                  <option value="hard">Hard</option>
+                </select>
+              </div>
+            </div>
+            <div class="settings-group">
+              <div class="group-title">Save &amp; Diagnostics</div>
+              <div class="setting-row">
+                <span class="setting-label">Local Save Backup</span>
+                <button id="export-save-button" class="shop-btn" type="button">EXPORT SAVE</button>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Diagnostic Snapshot</span>
+                <button id="export-diag-button" class="shop-btn" type="button">EXPORT LOG</button>
+              </div>
+            </div>
           </div>
           <div class="settings-actions">
             <button id="settings-close-button" class="primary-button"><span>DONE</span><b>↗</b></button>
