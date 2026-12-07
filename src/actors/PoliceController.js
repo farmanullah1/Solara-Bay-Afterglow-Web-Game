@@ -36,7 +36,7 @@ export class PoliceUnit {
     this.pursuitAggression = 1.0;
   }
 
-  pursue(dt, targetPos, heatLevel) {
+  pursue(dt, targetPos, heatLevel, worldBuilder = null) {
     this.targetPos = targetPos.clone();
     const toTarget = v3(targetPos.x - this.mesh.position.x, 0, targetPos.z - this.mesh.position.z);
     const distance = toTarget.length();
@@ -46,10 +46,15 @@ export class PoliceUnit {
       this.mesh.rotation.y = lerpAngle(this.mesh.rotation.y, desiredYaw, clamp(dt * 1.4 * this.pursuitAggression * aggMulti, 0, 1));
       const speedMulti = this.app && this.app.difficulty ? this.app.difficulty.policeSpeedMultiplier : 1.0;
       const maxSpeed = (14 + heatLevel * 3) * speedMulti; // faster at higher heat
-      this.velocity = Math.min(this.velocity + dt * 0.6, maxSpeed);
+      this.velocity = Math.min(this.velocity + dt * 6.0, maxSpeed);
       const forward = v3(Math.sin(this.mesh.rotation.y), 0, Math.cos(this.mesh.rotation.y));
       const next = this.mesh.position.clone().addScaledVector(forward, this.velocity * dt);
-      this.mesh.position.copy(next);
+      if (worldBuilder && worldBuilder.collidesWithBuildings(next, 1.35)) {
+        this.mesh.rotation.y += 1.4 * dt;
+        this.velocity *= 0.6;
+      } else {
+        this.mesh.position.copy(next);
+      }
     }
     return distance;
   }
@@ -144,7 +149,7 @@ export class PoliceController {
     return false;
   }
 
-  update(dt, targetPos, heatLevel, playerInVehicle, playerSpeed, playerPos) {
+  update(dt, targetPos, heatLevel, playerInVehicle, playerSpeed, playerPos, worldBuilder = null) {
     const needed = this.getUnitCountForHeat(heatLevel);
     let activeCount = 0;
 
@@ -190,7 +195,7 @@ export class PoliceController {
       activeCount++;
 
       if (unit.state === 'pursue') {
-        const dist = unit.pursue(dt, targetPos, heatLevel);
+        const dist = unit.pursue(dt, targetPos, heatLevel, worldBuilder);
         if (dist !== null && (closestDistance === null || dist < closestDistance)) {
           closestDistance = dist;
         }

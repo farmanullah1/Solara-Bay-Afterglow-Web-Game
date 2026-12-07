@@ -142,6 +142,12 @@ export class GameApp {
     /** @type {PoliceController} Police controller */
     this.police = new PoliceController(this);
     this.police.addUnit(this.policeCar);
+    for (let i = 0; i < 3; i++) {
+      const extraUnit = makeCar(0x263c60, true);
+      extraUnit.visible = false;
+      this.renderer.scene.add(extraUnit);
+      this.police.addUnit(extraUnit);
+    }
 
     // Traffic & pedestrians
     /** @type {Array} Traffic vehicles */
@@ -1434,7 +1440,28 @@ export class GameApp {
     }
 
     // Update police units
-    const result = this.police.update(dt, target, wantedSystem.getLevel(), this.playerState.inVehicle, playerSpeed, target);
+    const result = this.police.update(dt, target, wantedSystem.getLevel(), this.playerState.inVehicle, playerSpeed, target, this.worldBuilder);
+
+    if (this.playerState.inVehicle && this.physics) {
+      const pVel = this._tempPoliceVel || (this._tempPoliceVel = new THREE.Vector3());
+      for (const unit of this.police.getUnits()) {
+        if (unit.state === 'idle') continue;
+        pVel.set(Math.sin(unit.mesh.rotation.y) * unit.velocity, 0, Math.cos(unit.mesh.rotation.y) * unit.velocity);
+        const imp = this.physics.resolveCircleImpulse(
+          this.playerCar.position, this.vehicle.velVec, this.vehicle.def.mass || 1.2, 1.55,
+          unit.mesh.position, pVel, 1.35, 1.55, 0.45
+        );
+        if (imp > 0) {
+          unit.velocity = Math.hypot(pVel.x, pVel.z) * 0.5;
+          if (imp > 4) {
+            this.vehicle.takeDamage(Math.min(18, Math.round(imp * 0.5)));
+            if (this.particles) this.particles.emitSparks(unit.mesh.position);
+            if (this.cameraController) this.cameraController.addShake(Math.min(0.4, imp * 0.025), 0.22);
+            audio.playImpact();
+          }
+        }
+      }
+    }
 
     // Siren audio when police active
     const anyActive = this.police.getUnits().some(u => u.state !== 'idle');
