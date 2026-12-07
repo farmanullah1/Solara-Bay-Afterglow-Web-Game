@@ -5,6 +5,7 @@ import { CameraController } from '../engine/CameraController.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, CharacterController, VehicleController } from '../actors/CharacterController.js';
 import { PoliceController } from '../actors/PoliceController.js';
+import { PedestrianAI } from '../actors/PedestrianAI.js';
 import { MissionSystem, markerAnimate } from '../gameplay/MissionSystem.js';
 import { WantedSystem } from '../gameplay/MissionSystem.js';
 import { SaveManager } from '../persistence/SaveManager.js';
@@ -60,6 +61,7 @@ export class GameApp {
     this.pedestrians = [];
     this.pedestrianBodyMesh = null;
     this.pedestrianHeadMesh = null;
+    this.pedestrianAI = new PedestrianAI(this.worldBuilder);
 
     // Mission
     this.mission = new MissionSystem();
@@ -163,16 +165,12 @@ export class GameApp {
     const clothing = [0xb45e51, 0x476b8b, 0xd0ae74, 0x647c5f, 0x8d75a4, 0x4d5968];
     this.pedestrianBodyMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(.22, .62, 3, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 }), count);
     this.pedestrianHeadMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.17, 8, 6), new THREE.MeshStandardMaterial({ color: 0xd5a47f, roughness: .88 }), count);
-    const rand = (min, max) => min + Math.random() * (max - min);
-    const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+    const npcs = this.pedestrianAI.spawn(count);
     const tempObject = new THREE.Object3D();
-    for (let i = 0; i < count; i++) {
-      let x = 0, z = 0, attempts = 0;
-      do { x = rand(-72, 85); z = rand(-100, 100); attempts++; } while (this.worldBuilder.collidesWithBuildings(v3(x, 0, z), .8) && attempts < 60);
-      const direction = rand(0, Math.PI * 2);
-      this.pedestrians.push({ position: v3(x, 0, z), direction, speed: rand(.35, 1.1), change: rand(1, 5), phase: Math.random() * 6 });
-      tempObject.position.set(x, .53, z); tempObject.rotation.set(0, direction, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); this.pedestrianBodyMesh.setMatrixAt(i, tempObject.matrix);
-      tempObject.position.set(x, 1.17, z); tempObject.updateMatrix(); this.pedestrianHeadMesh.setMatrixAt(i, tempObject.matrix);
+    for (let i = 0; i < npcs.length; i++) {
+      const npc = npcs[i];
+      tempObject.position.set(npc.position.x, .53, npc.position.z); tempObject.rotation.set(0, npc.direction, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); this.pedestrianBodyMesh.setMatrixAt(i, tempObject.matrix);
+      tempObject.position.set(npc.position.x, 1.17, npc.position.z); tempObject.updateMatrix(); this.pedestrianHeadMesh.setMatrixAt(i, tempObject.matrix);
       this.pedestrianBodyMesh.setColorAt(i, new THREE.Color(clothing[i % clothing.length]));
     }
     this.pedestrianBodyMesh.instanceMatrix.needsUpdate = true; this.pedestrianHeadMesh.instanceMatrix.needsUpdate = true;
@@ -464,17 +462,13 @@ export class GameApp {
   }
 
   updatePedestrians(dt) {
-    const rand = (min, max) => min + Math.random() * (max - min);
+    const focus = this.getFocusPosition();
+    const playerSpeed = this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
+    this.pedestrianAI.update(dt, this.gameSeconds, focus, playerSpeed);
+    const npcs = this.pedestrianAI.getNPCs();
     const tempObject = new THREE.Object3D();
-    for (let i = 0; i < this.pedestrians.length; i++) {
-      const npc = this.pedestrians[i];
-      npc.change -= dt;
-      if (npc.change <= 0) { npc.direction += rand(-1.3, 1.3); npc.change = rand(2.5, 6); }
-      const dx = Math.sin(npc.direction) * npc.speed * dt;
-      const dz = Math.cos(npc.direction) * npc.speed * dt;
-      const next = npc.position.clone().add(new THREE.Vector3(dx, 0, dz));
-      if (this.worldBuilder.collidesWithBuildings(next, .45) || Math.abs(next.x) > 112 || Math.abs(next.z) > 112) npc.direction += Math.PI * rand(.65, 1.35);
-      else npc.position.copy(next);
+    for (let i = 0; i < npcs.length; i++) {
+      const npc = npcs[i];
       npc.phase += dt * 5;
       const bob = Math.abs(Math.sin(npc.phase)) * .055;
       tempObject.position.set(npc.position.x, .53 + bob, npc.position.z); tempObject.rotation.set(0, npc.direction, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); this.pedestrianBodyMesh.setMatrixAt(i, tempObject.matrix);
