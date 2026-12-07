@@ -29,7 +29,7 @@ export function makeHumanoid(clothing = 0x315c67, isPlayer = false) {
 
 export function makeCar(color = 0xd54d46, police = false) {
   const group = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({ color, roughness: .3, metalness: .48 });
+  const paint = new THREE.MeshPhysicalMaterial({ color, roughness: 0.22, metalness: 0.45, clearcoat: 0.9, clearcoatRoughness: 0.12 });
   const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, .62, 4.15), paint);
   body.position.y = .76; body.castShadow = true; group.add(body);
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.64, .72, 2.12), mat(police ? 0x2b3540 : 0x7e9ca5, .26, .16, { transparent: true, opacity: .8 }));

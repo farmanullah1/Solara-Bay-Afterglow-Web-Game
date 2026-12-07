@@ -1,0 +1,134 @@
+import * as THREE from 'three';
+import { clamp, lerp } from '../engine/Time.js';
+
+export function makeBoat(color = 0xf2f4f8, accentColor = 0xff4f79) {
+  const group = new THREE.Group();
+
+  const hullMat = new THREE.MeshPhysicalMaterial({
+    color,
+    roughness: 0.24,
+    metalness: 0.15,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.15,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    roughness: 0.35,
+    metalness: 0.25,
+  });
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0x263240, roughness: 0.72, metalness: 0.1 });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x62a8b8,
+    roughness: 0.12,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.75,
+  });
+
+  // Main hull
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.72, 5.4), hullMat);
+  hull.position.set(0, 0.28, 0);
+  hull.castShadow = true;
+  group.add(hull);
+
+  // Tapered bow
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(1.18, 1.8, 4), hullMat);
+  bow.rotation.x = Math.PI / 2;
+  bow.rotation.y = Math.PI / 4;
+  bow.scale.set(1.35, 1.0, 0.45);
+  bow.position.set(0, 0.32, 3.55);
+  bow.castShadow = true;
+  group.add(bow);
+
+  // Racing stripe
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.14, 4.8), accentMat);
+  stripe.position.set(0, 0.48, 0.1);
+  group.add(stripe);
+
+  // Cockpit deck & windshield
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.22, 3.1), deckMat);
+  deck.position.set(0, 0.68, -0.35);
+  group.add(deck);
+
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.46, 0.12), glassMat);
+  windshield.position.set(0, 0.98, 1.05);
+  windshield.rotation.x = -0.45;
+  group.add(windshield);
+
+  // Outboard engine + wake glow
+  const engine = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.68, 0.55), new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.4, metalness: 0.6 }));
+  engine.position.set(0, 0.52, -2.85);
+  group.add(engine);
+
+  const navLight = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 8, 6),
+    new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 2.0 })
+  );
+  navLight.position.set(0, 1.18, 1.05);
+  group.add(navLight);
+
+  return group;
+}
+
+export class BoatController {
+  constructor(mesh) {
+    this.mesh = mesh;
+    this.state = {
+      velocity: 0,
+      yaw: 0,
+      steer: 0,
+      maxSpeed: 32,
+      active: false,
+    };
+    this.waterBounds = { minX: -256, maxX: -130, minZ: -124, maxZ: 124 };
+  }
+
+  update(dt, input, totalTime = 0) {
+    const bob = Math.sin(totalTime * 2.1 + this.mesh.position.z * 0.2) * 0.08;
+    if (!this.state.active) {
+      this.state.velocity = lerp(this.state.velocity, 0, clamp(dt * 1.4, 0, 1));
+      this.mesh.position.y = -0.22 + bob;
+      this.mesh.rotation.z = lerp(this.mesh.rotation.z, Math.sin(totalTime * 1.3) * 0.025, clamp(dt * 3, 0, 1));
+      this.mesh.rotation.x = lerp(this.mesh.rotation.x, 0, clamp(dt * 3, 0, 1));
+      return;
+    }
+
+    const throttle = (input.throttleHeld() ? 1 : 0) - (input.reverseHeld() ? 0.55 : 0);
+    const steerInput = input.steerInput();
+
+    if (throttle !== 0) {
+      this.state.velocity += throttle * 16.5 * dt;
+    } else {
+      // Water drag
+      this.state.velocity = lerp(this.state.velocity, 0, clamp(dt * 0.95, 0, 1));
+    }
+    if (input.brakeHeld()) {
+      this.state.velocity = lerp(this.state.velocity, 0, clamp(dt * 3.5, 0, 1));
+    }
+
+    this.state.velocity = clamp(this.state.velocity, -9, this.state.maxSpeed);
+
+    const speedRatio = Math.min(1, Math.abs(this.state.velocity) / 14);
+    const turnDir = this.state.velocity >= -0.2 ? 1 : -1;
+    this.state.steer = lerp(this.state.steer, -steerInput * 0.85, clamp(dt * 5.0, 0, 1));
+    this.state.yaw += this.state.steer * (0.65 + speedRatio * 1.35) * turnDir * dt;
+
+    const forward = new THREE.Vector3(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
+    const next = this.mesh.position.clone().addScaledVector(forward, this.state.velocity * dt);
+
+    // Keep boat within bay water bounds (shoreline seawall at x = -130)
+    next.x = clamp(next.x, this.waterBounds.minX, this.waterBounds.maxX);
+    next.z = clamp(next.z, this.waterBounds.minZ, this.waterBounds.maxZ);
+    if (next.x === this.waterBounds.maxX || next.x === this.waterBounds.minX) {
+      this.state.velocity *= 0.65;
+    }
+
+    this.mesh.position.x = next.x;
+    this.mesh.position.z = next.z;
+    this.mesh.position.y = -0.20 + bob + Math.abs(this.state.velocity) * 0.004;
+    this.mesh.rotation.y = this.state.yaw;
+    // Planing pitch & turn banking
+    this.mesh.rotation.x = lerp(this.mesh.rotation.x, -Math.max(0, this.state.velocity) * 0.0045, clamp(dt * 4, 0, 1));
+    this.mesh.rotation.z = lerp(this.mesh.rotation.z, -this.state.steer * speedRatio * 0.22, clamp(dt * 5, 0, 1));
+  }
+}

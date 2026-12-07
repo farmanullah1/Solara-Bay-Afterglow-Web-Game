@@ -11,7 +11,7 @@ export class HUD {
     if (ui.weaponValue && weaponName) {
       ui.weaponValue.textContent = weaponName.toUpperCase();
     }
-    if (playerState.inVehicle) {
+    if (playerState.inVehicle || playerState.inBoat) {
       ui.health.style.width = `${carState.health}%`;
       ui.healthValue.textContent = `${Math.round(carState.health)}%`;
       ui.health.style.background = carState.health < 40 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#ffb48a,#be9cff)';
@@ -20,9 +20,9 @@ export class HUD {
       ui.healthValue.textContent = `${Math.round(playerState.health)}%`;
       ui.health.style.background = playerState.health < 30 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#9dd9c8,#d4e5ae)';
     }
-    const speed = playerState.inVehicle ? Math.abs(carState.velocity) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
+    const speed = (playerState.inVehicle || playerState.inBoat) ? Math.abs(carState.velocity) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
     ui.speed.textContent = String(Math.round(speed)).padStart(2, '0');
-    ui.vehicleState.textContent = playerState.inVehicle ? (carState.defName || 'COUPE / SPORT') : 'ON FOOT';
+    ui.vehicleState.textContent = (playerState.inVehicle || playerState.inBoat) ? (carState.defName || 'COUPE / SPORT') : 'ON FOOT';
     ui.district.textContent = district;
     ui.mapDistrict.textContent = district;
     if (missionState.active) {

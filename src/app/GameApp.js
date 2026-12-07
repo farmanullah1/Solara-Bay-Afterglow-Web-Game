@@ -4,6 +4,7 @@ import { Renderer } from '../engine/Renderer.js';
 import { CameraController } from '../engine/CameraController.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, CharacterController, VehicleController } from '../actors/CharacterController.js';
+import { makeBoat, BoatController } from '../actors/BoatController.js';
 import { PoliceController } from '../actors/PoliceController.js';
 import { PedestrianAI } from '../actors/PedestrianAI.js';
 import { MissionSystem, markerAnimate } from '../gameplay/MissionSystem.js';
@@ -23,6 +24,7 @@ import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
 import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights, junctionAhead, lightAllowsLane, stopLinePos } from '../world/RoadNetwork.js';
 import { audio } from '../audio/AudioSystem.js';
+import { AudioManager } from '../audio/AudioManager.js';
 import { WorldStreamer } from '../world/WorldStreamer.js';
 
 let app = null;
@@ -48,7 +50,7 @@ export class GameApp {
     // Entities
     this.player = makeHumanoid(0xc27d55, true);
     this.renderer.scene.add(this.player);
-    this.playerState = { velocity: new THREE.Vector3(), yaw: 0, health: 100, cash: 2450, wanted: 0, inVehicle: false, moving: false };
+    this.playerState = { velocity: new THREE.Vector3(), yaw: 0, health: 100, cash: 2450, wanted: 0, inVehicle: false, inBoat: false, moving: false };
     this.character = new CharacterController(this.player, this.worldBuilder);
     this.character.state = this.playerState;
 
@@ -62,12 +64,24 @@ export class GameApp {
     this.vehicle.state = this.carState;
     this.vehicle.setEngine(true);
 
+    // Speedboat moored at Marina Pier + Coastal Regatta time trial
+    this.boatMesh = makeBoat();
+    this.boatMesh.position.set(-131, -0.2, -28);
+    this.boatMesh.rotation.y = -Math.PI / 2;
+    this.renderer.scene.add(this.boatMesh);
+    this.boat = new BoatController(this.boatMesh);
+    this.boat.state.yaw = -Math.PI / 2;
+    this.regatta = { active: false, index: 0, timer: 0, buoys: [], coords: [[-155, -28], [-185, -70], [-215, -10], [-180, 65], [-145, 25]] };
+
     // Economy system (cash, vehicle ownership, upgrades, safehouses, reputation)
     this.economy = new EconomySystem();
     this.safehouseSystem = null;
 
     // Combat system (melee, damage, health, equipment)
     this.combat = null;
+
+    // Audio manager (buses, music, radio, ambience, spatial, ducking, mix)
+    this.audioManager = null;
 
     this.policeCar = makeCar(0x263c60, true);
     this.policeCar.visible = false;
@@ -133,12 +147,15 @@ export class GameApp {
     this.junctions = buildJunctions(252, 30, 16);
     this.addGarage();
     this.addParkedVehicles();
+    this.addRegattaBuoys();
     this.addTraffic();
     this.addPedestrians();
     this.safehouseSystem = new SafehouseSystem(this.worldBuilder, this.economy);
     this.safehouseSystem.init(this.renderer.scene);
     this.combat = new CombatSystem(this);
     this.combat.install();
+    this.audioManager = new AudioManager();
+    this.audioManager.start();
     this.loadGame();
     this.renderer.cameraYaw = this.playerState.yaw;
 
@@ -160,7 +177,10 @@ export class GameApp {
 
   resize() { this.renderer.resize(); }
 
-  getFocusPosition() { return this.playerState.inVehicle ? this.playerCar.position : this.player.position; }
+  getFocusPosition() {
+    if (this.playerState.inBoat) return this.boatMesh.position;
+    return this.playerState.inVehicle ? this.playerCar.position : this.player.position;
+  }
 
   districtFor(pos) {
     return getDistrictForPos(pos.x, pos.z);
@@ -247,8 +267,91 @@ export class GameApp {
     }
   }
 
+  addRegattaBuoys() {
+    const buoyGeo = new THREE.CylinderGeometry(0.55, 0.75, 2.2, 10);
+    this.regatta.buoys = this.regatta.coords.map(([bx, bz], idx) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color: idx === 0 ? 0x00f0ff : 0xff6a3d,
+        emissive: idx === 0 ? 0x00a8cc : 0xff4010,
+        emissiveIntensity: idx === 0 ? 1.8 : 0.6,
+        roughness: 0.35,
+      });
+      const mesh = new THREE.Mesh(buoyGeo, mat);
+      mesh.position.set(bx, 0.6, bz);
+      this.renderer.scene.add(mesh);
+      return mesh;
+    });
+  }
+
+  updateRegatta(dt) {
+    // Animate buoys
+    for (let i = 0; i < this.regatta.buoys.length; i++) {
+      const b = this.regatta.buoys[i];
+      b.position.y = 0.55 + Math.sin(this.totalTime * 2.4 + i) * 0.16;
+      const isTarget = this.regatta.active ? i === this.regatta.index : i === 0;
+      b.material.emissiveIntensity = isTarget ? 2.1 : 0.35;
+      b.material.color.setHex(isTarget ? 0x00f0ff : 0xff6a3d);
+      b.material.emissive.setHex(isTarget ? 0x00b8d4 : 0x882210);
+    }
+
+    if (!this.playerState.inBoat) return;
+    const pos = this.boatMesh.position;
+
+    if (!this.regatta.active) {
+      const startBuoy = this.regatta.buoys[0];
+      if (startBuoy && Math.hypot(pos.x - startBuoy.position.x, pos.z - startBuoy.position.z) < 7.5) {
+        this.regatta.active = true;
+        this.regatta.index = 1;
+        this.regatta.timer = 45;
+        audio.playBeep(660, 'triangle', 0.15);
+        this.hud.toast('SOLARA BAY REGATTA · HIT ALL 5 BUOYS IN 45S');
+      }
+      return;
+    }
+
+    this.regatta.timer -= dt;
+    if (this.regatta.timer <= 0) {
+      this.regatta.active = false;
+      this.regatta.index = 0;
+      audio.playBeep(180, 'sawtooth', 0.25);
+      this.hud.toast('REGATTA TIME EXPIRED');
+      return;
+    }
+
+    const targetBuoy = this.regatta.buoys[this.regatta.index];
+    if (targetBuoy && Math.hypot(pos.x - targetBuoy.position.x, pos.z - targetBuoy.position.z) < 7.5) {
+      this.regatta.index++;
+      audio.playBeep(720 + this.regatta.index * 60, 'triangle', 0.12);
+      if (this.regatta.index >= this.regatta.buoys.length) {
+        this.regatta.active = false;
+        this.regatta.index = 0;
+        const reward = 650;
+        this.economy.addCash(reward);
+        this.playerState.cash = this.economy.getCash();
+        this.economy.changeReputation('faction.street-racers', 4);
+        this.hud.toast(`REGATTA COMPLETE · +$${reward}`);
+        this.saveGame();
+      } else {
+        this.hud.toast(`BUOY ${this.regatta.index}/${this.regatta.buoys.length} · ${Math.ceil(this.regatta.timer)}S LEFT`);
+      }
+    }
+  }
+
   toggleVehicle() {
     if (!this.running || this.paused || !this.ui.complete.classList.contains('hidden')) return;
+    if (this.playerState.inBoat) {
+      this.playerState.inBoat = false;
+      this.boat.state.active = false;
+      // Disembark onto promenade if close, otherwise nearest shoreline point
+      const safeX = clamp(this.boatMesh.position.x + 12, -118, -104);
+      const safeZ = clamp(this.boatMesh.position.z, -110, 110);
+      this.player.position.set(safeX, 0, safeZ);
+      this.playerState.yaw = this.boat.state.yaw;
+      this.player.visible = true;
+      this.cameraController.setInVehicle(false);
+      this.hud.toast('YOU LEFT THE SPEEDBOAT');
+      return;
+    }
     if (this.playerState.inVehicle) {
       this.playerState.inVehicle = false;
       const side = new THREE.Vector3(Math.cos(this.carState.yaw), 0, -Math.sin(this.carState.yaw));
@@ -262,7 +365,23 @@ export class GameApp {
       this.playerState.inVehicle = true; this.player.visible = false; this.playerCar.userData.playerInCar = true;
       this.carState.velocity = 0; this.cameraController.setInVehicle(true);
       this.vehicle.setEngine(true);
+
+    // Speedboat moored at Marina Pier + Coastal Regatta time trial
+    this.boatMesh = makeBoat();
+    this.boatMesh.position.set(-131, -0.2, -28);
+    this.boatMesh.rotation.y = -Math.PI / 2;
+    this.renderer.scene.add(this.boatMesh);
+    this.boat = new BoatController(this.boatMesh);
+    this.boat.state.yaw = -Math.PI / 2;
+    this.regatta = { active: false, index: 0, timer: 0, buoys: [], coords: [[-155, -28], [-185, -70], [-215, -10], [-180, 65], [-145, 25]] };
       this.hud.toast('VEHICLE ACQUIRED');
+    } else if (this.player.position.distanceTo(this.boatMesh.position) < 15.0) {
+      this.playerState.inBoat = true;
+      this.player.visible = false;
+      this.boat.state.active = true;
+      this.boat.state.velocity = 0;
+      this.cameraController.setInVehicle(true);
+      this.hud.toast('SPEEDBOAT BOARDED · HIT CYAN BUOY TO RACE');
     } else {
       const parked = this.parkedVehicles.find(p => this.player.position.distanceTo(p.position) < 6);
       if (parked) { this.switchVehicle(parked); return; }
@@ -296,6 +415,15 @@ export class GameApp {
     this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, def);
     this.vehicle.state = this.carState;
     this.vehicle.setEngine(true);
+
+    // Speedboat moored at Marina Pier + Coastal Regatta time trial
+    this.boatMesh = makeBoat();
+    this.boatMesh.position.set(-131, -0.2, -28);
+    this.boatMesh.rotation.y = -Math.PI / 2;
+    this.renderer.scene.add(this.boatMesh);
+    this.boat = new BoatController(this.boatMesh);
+    this.boat.state.yaw = -Math.PI / 2;
+    this.regatta = { active: false, index: 0, timer: 0, buoys: [], coords: [[-155, -28], [-185, -70], [-215, -10], [-180, 65], [-145, 25]] };
     this.playerState.inVehicle = true;
     this.player.visible = false;
     this.playerCar.userData.playerInCar = true;
@@ -515,6 +643,7 @@ export class GameApp {
     const { ui } = this;
     ui.startButton.addEventListener('click', () => {
       audio.start();
+      this.audioManager.start();
       ui.start.classList.add('hidden'); this.running = true; this.hud.toast('WELCOME TO SOLARA BAY');
     });
     ui.pauseButton.addEventListener('click', () => this.enterPause());
@@ -524,6 +653,7 @@ export class GameApp {
 
     window.addEventListener('keydown', (e) => {
       audio.start();
+      this.audioManager.start();
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (!this.input.keys[e.code]) {
         if (e.code === 'Escape') { if (this.paused) this.resumeGame(); else this.enterPause(); }
@@ -540,6 +670,7 @@ export class GameApp {
     window.addEventListener('blur', () => { if (this.running && !this.paused) this.enterPause(); });
     this.canvas.addEventListener('click', () => {
       audio.start();
+      this.audioManager.start();
       if (this.running && !this.paused && document.pointerLockElement !== this.canvas && this.canvas.requestPointerLock) {
         try { const p = this.canvas.requestPointerLock(); if (p?.catch) p.catch(() => {}); } catch {}
       }
@@ -563,21 +694,25 @@ export class GameApp {
       }
     }
     // Garage / shop
-    else if (this.playerState.inVehicle) {
+    else if (this.playerState.inBoat) {
+      label = 'EXIT SPEEDBOAT';
+    } else if (this.playerState.inVehicle) {
       if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) label = 'REPAIR VEHICLE';
       else label = 'EXIT VEHICLE';
-    } else if (pos.distanceTo(this.playerCar.position) < 5.5) label = 'ENTER VEHICLE';
+    } else if (pos.distanceTo(this.boatMesh.position) < 15.0) label = 'BOARD SPEEDBOAT';
+    else if (pos.distanceTo(this.playerCar.position) < 5.5) label = 'ENTER VEHICLE';
     else if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) label = 'VEHICLE SHOP';
     else if (!this.mission.isActive() && pos.distanceTo(this.mission.getContact().position) < 7.5) label = 'START MARINA RELAY';
     if (label) {
-      const key = label === 'EXIT VEHICLE' || label === 'ENTER VEHICLE' || label === 'REPAIR VEHICLE' || label === 'VEHICLE SHOP' || label.startsWith('BUY SAFEHOUSE') || label === 'SAVE GAME' ? 'F' : 'E';
+      const key = label === 'EXIT VEHICLE' || label === 'ENTER VEHICLE' || label === 'BOARD SPEEDBOAT' || label === 'EXIT SPEEDBOAT' || label === 'REPAIR VEHICLE' || label === 'VEHICLE SHOP' || label.startsWith('BUY SAFEHOUSE') || label === 'SAVE GAME' ? 'F' : 'E';
       this.hud.showPrompt(label, key);
     } else this.hud.hidePrompt();
   }
 
   updateCamera(dt) {
     const target = this.getFocusPosition().clone();
-    this.cameraController.update(dt, target, this.playerState.yaw);
+    const yaw = this.playerState.inBoat ? this.boat.state.yaw : this.playerState.yaw;
+    this.cameraController.update(dt, target, yaw);
     this.input.cameraYaw = this.cameraController.yaw;
     this.input.cameraPitch = this.cameraController.pitch;
   }
@@ -798,7 +933,8 @@ export class GameApp {
 
   updateHUD() {
     const weaponName = this.combat ? this.combat.getWeapon().name : null;
-    this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()), weaponName);
+    const activeState = this.playerState.inBoat ? { velocity: this.boat.state.velocity, health: 100, defName: 'MARINA SPEEDBOAT' } : this.carState;
+    this.hud.update(this.playerState, activeState, this.mission, this.districtFor(this.getFocusPosition()), weaponName);
     this.hud.setWanted(this.playerState.wanted);
   }
 
@@ -898,12 +1034,19 @@ export class GameApp {
     this.lastTime = now;
     if (!this.paused) this.totalTime += dt;
     if (this.running && !this.paused && !this.mapSystem.isVisible() && !this.settings.isVisible() && this.ui.complete.classList.contains('hidden')) {
-      this.character.update(dt, this.input, this.input.cameraYaw);
-      this.vehicle.update(dt, this.input);
+      if (!this.playerState.inBoat) {
+        this.character.update(dt, this.input, this.input.cameraYaw);
+        this.vehicle.update(dt, this.input);
+      }
+      this.boat.update(dt, this.input, this.totalTime);
+      this.updateRegatta(dt);
       // Engine audio: pitch scales with speed
       if (this.playerState.inVehicle) {
         audio.setEngine(this.carState.velocity, true);
         audio.updateSiren(dt);
+      } else if (this.playerState.inBoat) {
+        audio.setEngine(this.boat.state.velocity * 0.85, true);
+        audio.setSiren(false);
       } else {
         audio.setEngine(0, false);
         audio.setSiren(false);
