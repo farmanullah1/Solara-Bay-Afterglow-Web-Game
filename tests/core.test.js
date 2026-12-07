@@ -13,6 +13,7 @@ globalThis.window = globalThis.window || {
 const { EconomySystem } = await import('../src/gameplay/economy/EconomySystem.js');
 const { WantedSystem } = await import('../src/gameplay/WantedSystem.js');
 const { PhysicsWorld } = await import('../src/engine/PhysicsWorld.js');
+const { SaveManager, validateSaveData } = await import('../src/persistence/SaveManager.js');
 const { CharacterController, VehicleController, makeHumanoid, makeCar } = await import('../src/actors/CharacterController.js');
 
 test('EconomySystem validates cash transactions and save round-trip', () => {
@@ -107,4 +108,23 @@ test('CharacterController handles WASD, sprint stamina, coyote jump, and Vehicle
   for (let i = 0; i < 20; i++) vc.update(1 / 60, driveInput, 0.5);
   assert.ok(vc.velVec.length() > 3);
   assert.ok(Math.abs(vc.state.yaw) > 0.1);
+});
+
+test('validateSaveData clamps untrusted input and rejects malformed saves', () => {
+  assert.equal(validateSaveData(null), null);
+  assert.equal(validateSaveData([]), null);
+  const clean = validateSaveData({
+    cash: -500,
+    health: 9999,
+    x: 999,
+    z: -999,
+    completedMissions: ['mission.marina-relay', 42, null],
+    ownedWeapons: ['weapon.crowbar', 123],
+  });
+  assert.equal(clean.cash, 0);
+  assert.equal(clean.health, 100);
+  assert.equal(clean.x, 120);
+  assert.equal(clean.z, -120);
+  assert.deepEqual(clean.completedMissions, ['mission.marina-relay']);
+  assert.deepEqual(clean.ownedWeapons, ['weapon.crowbar']);
 });
