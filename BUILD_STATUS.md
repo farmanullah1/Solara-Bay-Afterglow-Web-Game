@@ -1,6 +1,6 @@
 # Build and verification status
 
-**Status record date:** 3 December 2026  
+**Status record date:** 7 December 2026  
 **Executable build:** 0.1.0 vertical slice  
 **Planning specification:** V5.0 (includes V1–V4 and V5 remaining-gap closure addenda)  
 **Overall:** expanded design/documentation package; full game is not implemented.
@@ -11,14 +11,14 @@
 |---|---|---|
 | JavaScript syntax | PASS | `node --check src/main.js` completed with exit code 0. |
 | Package JSON parse | PASS | `package.json` parses as JSON. |
-| Asset manifest integrity | PASS | `python tools/validate_project_assets.py` confirms all 9 listed visual assets exist, byte sizes and SHA-256 values match, and SVG XML parses. |
+| Asset manifest integrity | PASS | `python tools/validate_project_assets.py` confirms all 11 listed visual assets exist, byte sizes and SHA-256 values match, and SVG XML parses. |
 | SVG XML | PASS | All included SVG assets are parsed by the asset validator. |
 | Markdown local links | PASS for checked top-level set | Local links in the top-level project Markdown were checked. Repeat after edits; this is not a semantic review. |
 | ZIP integrity | PASS | `unzip -t SOLARA_BAY_WEB_GAME_STARTER_V4.zip` reported no errors. |
 | npm dependency install | VERIFIED | `npm install` completed successfully; 17 packages, 0 vulnerabilities. `node_modules/` present. |
 | npm lockfile | PRESENT | `package-lock.json` exists at repo root. |
-| Vite production build | VERIFIED | `npm run build` succeeds; 31 modules transformed, output in `dist/`. |
-| Live browser gameplay | VERIFIED | Dev server runs at `http://localhost:5173/`; zero console errors/warnings; all controls and mission flows tested in browser. |
+| Vite production build | VERIFIED | `npm run build` succeeds; 65 modules transformed, output in `dist/`. |
+| Live browser gameplay | BLOCKED (latest pass) | Dev server already running at `http://localhost:5173/`; Chrome DevTools MCP could not attach because `DevToolsActivePort` was not present. |
 | Controller and display testing | NOT RUN | Requires actual input devices and display configurations. |
 | Performance profiling | NOT RUN | No hardware-specific p50/p95/p99 frame-time or soak-test evidence. |
 | Accessibility / localization | NOT RUN | Requirements are documented; gameplay-level verification remains future work. |
@@ -37,7 +37,8 @@ Build 0.1 source includes:
 - District chunk streaming (4x4 grid, 64x64 units) with distance-based visibility culling, hysteresis, and LOD levels (near/mid/far).
 - Day/night streetlight dimming and traffic light state cycling.
 - Density scheduler: pedestrian instance count and traffic speed scale by time of day and live FPS (distance LOD).
-- Day/night lighting and stylized animated water.
+- Day/night lighting, atmospheric sky dome shader (sunset/night gradient + solar disc + stars), procedural PMREM environment reflections, `PCFSoftShadowMap` (2048px), procedural PBR asphalt/sidewalk textures, neon rooftop bloom strips, clearcoat car paint, and Fresnel/specular animated ocean water.
+- Marina Speedboat (`BoatController`) moored off the Marina pier with tuned water hydrodynamics, wave bobbing, and the Solara Bay Regatta 5-buoy coastal time trial ($650 reward).
 - Data-driven mission system (Marina Relay + Coastal Courier + Downtown Collect + Harbor Deliver + Escort Protect + City Race + Heat Escape) with checkpoints, timers, rewards, and completion/failure states.
 - Multi-objective mission framework supporting reach/follow/collect/deliver/protect/race/escape/search types, optional objectives, prerequisites, and unlock gating.
 - Dialogue UI system with speaker identity, typewriter subtitle effect, and mission contact intro/completion dialogue.
@@ -47,15 +48,17 @@ Build 0.1 source includes:
 - Shop catalog at garage: buy vehicles, paint, upgrades; safehouse save points with purchase gating.
 - Reputation factions (Dock Workers, City Council, Street Racers) with mission-completion gains.
 - Combat system (melee attacks with hit detection, damage/health for player and pedestrians/police, health regeneration, invulnerability frames, respawn) with equipment catalog (bare hands, crowbar, baseball bat) and purchase system.
-- Combat UI feedback (hit/miss indicators, floating damage numbers, low-health warning on health bar).
+- Combat UI feedback (hit/miss indicators, floating damage numbers, low-health warning on health bar, weapon HUD readout, `Q` weapon cycling, police on-foot retaliation).
 - Full map screen (M key): GPS route line to active objective, player heading, safehouse/contact/garage markers, zoom/pan, discovered locations.
 - Settings panel (/ key): graphics (pixel ratio, shadows, post-processing low/medium/high), audio (master/SFX), accessibility (subtitles, high contrast, reduced motion, UI scale), control display. Settings persist to localStorage.
 - Post-processing pipeline (EffectComposer): UnrealBloomPass for neon/light glow, SSAOPass for ambient occlusion/contact shading, FXAAPass for anti-aliasing, OutputPass for ACES tone mapping. Quality presets: Low (off), Medium (SSAO+Bloom), High (SSAO+Bloom+FXAA).
 - Procedural Web Audio API audio (engine pitch by speed, siren tones, impact collisions, UI beeps; AudioContext starts on first gesture).
+- Audio system (AudioManager): audio buses (music/radio/ambience/sfx/vehicle/ui) with independent volume/mute, original procedural music and radio stations, spatial ambience zones with distance attenuation, ducking for SFX, mix settings persisted to localStorage.
+- Radio/music track selection in settings panel.
 - HUD, minimap, pause/completion UI and a localStorage save.
 - Adaptive pixel ratio behaviour.
 
-All listed runtime systems verified in a live browser session at `http://localhost:5173/` with zero console errors.
+All updated modules pass `node --check` and `npm run build` (65 modules). Live browser DevTools re-verification is pending Chrome remote debugging setup.
 
 ## 3. Designed but not yet implemented
 

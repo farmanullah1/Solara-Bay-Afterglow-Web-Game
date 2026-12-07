@@ -93,6 +93,9 @@ export class CombatSystem {
     // Play swing sound
     audio.playBeep(400, 'sine', 0.08);
 
+    // Duck music/radio for attack SFX
+    if (this.app.audioManager) this.app.audioManager.duckForSfx();
+
     // Perform hit detection
     const focus = this.app.getFocusPosition();
     const yaw = this.app.playerState.yaw;
