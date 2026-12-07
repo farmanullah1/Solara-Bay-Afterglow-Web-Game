@@ -24,6 +24,7 @@ import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
 import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights, junctionAhead, lightAllowsLane, stopLinePos } from '../world/RoadNetwork.js';
 import { audio } from '../audio/AudioSystem.js';
+import { audioManager } from '../audio/AudioManager.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { WorldStreamer } from '../world/WorldStreamer.js';
 
@@ -650,6 +651,20 @@ export class GameApp {
     ui.resumeButton.addEventListener('click', () => this.resumeGame());
     ui.saveButton.addEventListener('click', () => this.saveGame());
     ui.continueButton.addEventListener('click', () => { ui.complete.classList.add('hidden'); });
+    if (ui.selectMusicTrack) {
+      ui.selectMusicTrack.addEventListener('change', (e) => {
+        const val = e.target.value;
+        if (val === 'none') audioManager.stopMusic();
+        else audioManager.playMusic(val);
+      });
+    }
+    if (ui.selectRadioStation) {
+      ui.selectRadioStation.addEventListener('change', (e) => {
+        const val = e.target.value;
+        if (val === 'none') audioManager.stopRadio();
+        else audioManager.setRadioStation(val);
+      });
+    }
 
     window.addEventListener('keydown', (e) => {
       audio.start();
@@ -1089,6 +1104,12 @@ export class GameApp {
     markerAnimate(this.mission.getCheckpointMarker(), this.totalTime, 1.7);
     this.updateWorldLighting(this.paused ? 0 : dt);
     this.updateStreamingAndLights(dt);
+    // Update audio listener position for spatial ambience
+    if (this.audioManager) {
+      const focus = this.getFocusPosition();
+      this.audioManager.setListenerPosition(focus.x, focus.z);
+      this.audioManager.updateDucking(dt);
+    }
     if (this.running && !this.paused && !this.mapSystem.isVisible() && !this.settings.isVisible()) {
       this.updateCamera(dt);
     }
