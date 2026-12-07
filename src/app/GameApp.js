@@ -935,7 +935,7 @@ export class GameApp {
     }
     this.drawMinimap();
     if (this.running && !this.paused) this.updatePerformance(dt);
-    this.renderer.render();
+    this.renderer.render(dt);
   }
 
   dispose() {

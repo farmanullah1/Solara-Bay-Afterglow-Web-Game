@@ -47,7 +47,8 @@ Build 0.1 source includes:
 - Shop catalog at garage: buy vehicles, paint, upgrades; safehouse save points with purchase gating.
 - Reputation factions (Dock Workers, City Council, Street Racers) with mission-completion gains.
 - Full map screen (M key): GPS route line to active objective, player heading, safehouse/contact/garage markers, zoom/pan, discovered locations.
-- Settings panel (/ key): graphics (pixel ratio, shadows), audio (master/SFX), accessibility (subtitles, high contrast, reduced motion, UI scale), control display. Settings persist to localStorage.
+- Settings panel (/ key): graphics (pixel ratio, shadows, post-processing low/medium/high), audio (master/SFX), accessibility (subtitles, high contrast, reduced motion, UI scale), control display. Settings persist to localStorage.
+- Post-processing pipeline (EffectComposer): UnrealBloomPass for neon/light glow, SSAOPass for ambient occlusion/contact shading, FXAAPass for anti-aliasing, OutputPass for ACES tone mapping. Quality presets: Low (off), Medium (SSAO+Bloom), High (SSAO+Bloom+FXAA).
 - Procedural Web Audio API audio (engine pitch by speed, siren tones, impact collisions, UI beeps; AudioContext starts on first gesture).
 - HUD, minimap, pause/completion UI and a localStorage save.
 - Adaptive pixel ratio behaviour.

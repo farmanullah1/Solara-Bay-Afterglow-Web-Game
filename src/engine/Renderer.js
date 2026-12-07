@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PostProcessor } from './PostProcessor.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -62,11 +63,15 @@ export class Renderer {
     this.scene.add(this.worldGroup);
 
     this.tempObject = new THREE.Object3D();
+
+    // Post-processing pipeline
+    this.postProcessor = new PostProcessor(this.renderer, this.scene, this.camera);
   }
 
   setPixelRatio(scale) {
     this.adaptiveScale = scale;
     this.renderer.setPixelRatio(scale);
+    if (this.postProcessor) this.postProcessor.setPixelRatio(scale);
   }
 
   resize() {
@@ -77,10 +82,15 @@ export class Renderer {
     this.renderer.setSize(w, h, false);
     this.adaptiveScale = Math.min(this.adaptiveScale, Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setPixelRatio(this.adaptiveScale);
+    if (this.postProcessor) this.postProcessor.resize(w, h);
   }
 
-  render() {
-    this.renderer.render(this.scene, this.camera);
+  render(deltaTime) {
+    if (this.postProcessor) {
+      this.postProcessor.render(deltaTime);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   async compileAsync() {
@@ -92,6 +102,10 @@ export class Renderer {
   }
 
   dispose() {
+    if (this.postProcessor) {
+      this.postProcessor.dispose();
+      this.postProcessor = null;
+    }
     if (this.renderer) {
       this.renderer.dispose();
       this.renderer = null;

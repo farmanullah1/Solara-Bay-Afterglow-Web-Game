@@ -49,6 +49,7 @@ const ui = {
   sliderPixelRatio: $('slider-pixel-ratio'),
   settingPixelRatio: $('setting-pixel-ratio'),
   toggleShadows: $('toggle-shadows'),
+  selectPostProcessing: $('select-post-processing'),
   sliderVolumeMaster: $('slider-volume-master'),
   settingVolumeMaster: $('setting-volume-master'),
   sliderVolumeSfx: $('slider-volume-sfx'),

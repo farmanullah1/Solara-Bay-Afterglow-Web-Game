@@ -11,6 +11,7 @@ export class SettingsSystem {
     this.settings = {
       pixelRatio: 100,
       shadows: true,
+      postProcessing: 'medium', // 'low' | 'medium' | 'high'
       volumeMaster: 100,
       volumeSfx: 100,
       subtitles: true,
@@ -34,6 +35,10 @@ export class SettingsSystem {
     this.ui.toggleShadows.addEventListener('change', (e) => {
       this.settings.shadows = e.target.checked;
       this._applyShadows();
+    });
+    this.ui.selectPostProcessing.addEventListener('change', (e) => {
+      this.settings.postProcessing = e.target.value;
+      this._applyPostProcessing();
     });
 
     // Audio
@@ -73,6 +78,7 @@ export class SettingsSystem {
   _apply() {
     this._applyPixelRatio();
     this._applyShadows();
+    this._applyPostProcessing();
     this._applyAudio();
     this._applyAccessibility();
     this._applyUiScale();
@@ -88,6 +94,12 @@ export class SettingsSystem {
   _applyShadows() {
     if (this.renderer.renderer) {
       this.renderer.renderer.shadowMap.enabled = this.settings.shadows;
+    }
+  }
+
+  _applyPostProcessing() {
+    if (this.renderer.postProcessor) {
+      this.renderer.postProcessor.setQuality(this.settings.postProcessing);
     }
   }
 
@@ -141,6 +153,7 @@ export class SettingsSystem {
         this.ui.sliderPixelRatio.value = this.settings.pixelRatio;
         this.ui.settingPixelRatio.textContent = `${this.settings.pixelRatio}%`;
         this.ui.toggleShadows.checked = this.settings.shadows;
+        this.ui.selectPostProcessing.value = this.settings.postProcessing;
         this.ui.sliderVolumeMaster.value = this.settings.volumeMaster;
         this.ui.settingVolumeMaster.textContent = `${this.settings.volumeMaster}%`;
         this.ui.sliderVolumeSfx.value = this.settings.volumeSfx;
