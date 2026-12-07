@@ -42,6 +42,7 @@ Build 0.1 source includes:
 - Day/night streetlight dimming and traffic light state cycling.
 - Density scheduler: pedestrian instance count and traffic speed scale by time of day and live FPS (distance LOD).
 - Day/night lighting, atmospheric sky dome shader (sunset/night gradient + solar disc + stars), procedural PMREM environment reflections, `PCFSoftShadowMap` (2048px), procedural PBR asphalt/sidewalk textures, neon rooftop bloom strips, clearcoat car paint, and Fresnel/specular animated ocean water.
+- **Graphics enhancements (Dec 2026):** Improved water shader with richer color gradients, enhanced sky reflections, tighter sun specular, and animated shoreline foam; expanded neon signage system with 7-color palette, 96 rooftop strips, and 32 vertical storefront signs; brighter warmer street lighting with glow spheres; richer sunset/twilight sky colors; enhanced vehicle paint (lower roughness, higher clearcoat); tuned bloom for more vibrant neon; improved glass building reflections.
 - Marina Speedboat (`BoatController`) moored off the Marina pier with tuned water hydrodynamics, wave bobbing, and the Solara Bay Regatta 5-buoy coastal time trial ($650 reward).
 - Data-driven mission system (Marina Relay + Coastal Courier + Downtown Collect + Harbor Deliver + Escort Protect + City Race + Heat Escape) with checkpoints, timers, rewards, and completion/failure states.
 - Multi-objective mission framework supporting reach/follow/collect/deliver/protect/race/escape/search types, optional objectives, prerequisites, and unlock gating.
@@ -192,4 +193,4 @@ V5 adds specifications and planning diagrams only. It does not implement V5 game
 Static checks are recorded in `V5_HANDOFF_VALIDATION.md`: JavaScript syntax, package JSON, 11-asset manifest/SHA-256/XML validation, 35 Markdown files with local links, 73 contiguous prompts and ZIP integrity passed. npm installation, production build, live browser/WebGL gameplay, hardware performance, controller/device tests and public-release review remain unverified.
 
 
-**Current planning version:** V5.0. **Current executable build:** 0.1.0. V5 additions are specifications and diagrams only.
+**Current planning version:** V5.0. **Current executable build:** 0.1.0 (with graphics quality enhancements from Dec 2026). V5 additions are specifications and diagrams only.
