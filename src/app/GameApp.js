@@ -133,6 +133,9 @@ export class GameApp {
     this.highFpsTime = 0;
     this.adaptiveScale = Math.min(window.devicePixelRatio || 1, 1.5);
 
+    // Automatic post-processing quality fallback (reversible; manual settings win)
+    this.autoQuality = null; // null = use manual settings; otherwise 'low' | 'medium' | 'high'
+
     // Density scheduler (time-of-day + distance LOD)
     this.trafficDensity = 1.0;
     this.pedestrianDensity = 1.0;
@@ -151,6 +154,38 @@ export class GameApp {
     this.ui = ui;
     this._boundAnimate = this.animate.bind(this);
     this._resizeBound = this.resize.bind(this);
+  }
+
+  // Automatic adaptive post-processing quality (decorative effects only).
+  // Manual settings always win; this only steps in under sustained low FPS.
+  maybeAdjustAutoQuality(dt) {
+    const pp = this.renderer && this.renderer.postProcessor;
+    if (!pp) return;
+    const currentManual = (this.settings && this.settings.postProcessing) || 'medium';
+
+    // If the user has the settings panel open, stop any automatic overrides.
+    const settingsOpen = this.settings && this.settings.isVisible ? this.settings.isVisible() : false;
+    if (settingsOpen) {
+      if (this.autoQuality !== null) {
+        this.autoQuality = null;
+        pp.setQuality(currentManual);
+      }
+      return;
+    }
+
+    // If currently using a manual quality chosen by the player, only override downward
+    // when sustained low FPS; never downgrade below 'medium' automatically.
+    const effective = this.autoQuality !== null ? this.autoQuality : currentManual;
+    if (this.running && this.lastFps > 0 && this.lastFps < 38 && effective === 'high' && !settingsOpen) {
+      this.autoQuality = 'medium';
+      pp.setQuality('medium');
+      return;
+    }
+    if (this.running && this.lastFps > 0 && this.lastFps > 55 && this.autoQuality === 'medium' && !settingsOpen) {
+      this.autoQuality = 'high';
+      pp.setQuality('high');
+      return;
+    }
   }
 
   async init() {
@@ -1228,7 +1263,8 @@ export class GameApp {
       this.updatePrompt();
     }
     this.drawMinimap();
-    if (this.running && !this.paused) this.updatePerformance(dt);
+          if (this.running && !this.paused) this.updatePerformance(dt);
+      if (this.running && !this.paused) this.maybeAdjustAutoQuality(dt);
     this.renderer.render(dt);
   }
 
