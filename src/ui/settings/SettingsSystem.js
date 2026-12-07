@@ -12,6 +12,8 @@ export class SettingsSystem {
       pixelRatio: 100,
       shadows: true,
       postProcessing: 'medium', // 'low' | 'medium' | 'high'
+      bloomEnabled: true,
+      ssaoEnabled: true,
       volumeMaster: 100,
       volumeSfx: 100,
       subtitles: true,
@@ -40,7 +42,22 @@ export class SettingsSystem {
     this.ui.selectPostProcessing.addEventListener('change', (e) => {
       this.settings.postProcessing = e.target.value;
       this._applyPostProcessing();
+      this.save();
     });
+    if (this.ui.toggleBloom) {
+      this.ui.toggleBloom.addEventListener('change', (e) => {
+        this.settings.bloomEnabled = e.target.checked;
+        this._applyPostProcessing();
+        this.save();
+      });
+    }
+    if (this.ui.toggleSsao) {
+      this.ui.toggleSsao.addEventListener('change', (e) => {
+        this.settings.ssaoEnabled = e.target.checked;
+        this._applyPostProcessing();
+        this.save();
+      });
+    }
 
     // Audio
     this.ui.sliderVolumeMaster.addEventListener('input', (e) => {
@@ -153,6 +170,12 @@ export class SettingsSystem {
   _applyPostProcessing() {
     if (this.renderer.postProcessor) {
       this.renderer.postProcessor.setQuality(this.settings.postProcessing);
+      if (this.renderer.postProcessor.bloomPass) {
+        this.renderer.postProcessor.bloomPass.enabled = this.settings.postProcessing !== 'low' && this.settings.bloomEnabled;
+      }
+      if (this.renderer.postProcessor.ssaoPass) {
+        this.renderer.postProcessor.ssaoPass.enabled = this.settings.postProcessing !== 'low' && this.settings.ssaoEnabled;
+      }
     }
   }
 
@@ -212,6 +235,8 @@ export class SettingsSystem {
         this.ui.settingPixelRatio.textContent = `${this.settings.pixelRatio}%`;
         this.ui.toggleShadows.checked = this.settings.shadows;
         this.ui.selectPostProcessing.value = this.settings.postProcessing;
+        if (this.ui.toggleBloom) this.ui.toggleBloom.checked = this.settings.bloomEnabled;
+        if (this.ui.toggleSsao) this.ui.toggleSsao.checked = this.settings.ssaoEnabled;
         this.ui.sliderVolumeMaster.value = this.settings.volumeMaster;
         this.ui.settingVolumeMaster.textContent = `${this.settings.volumeMaster}%`;
         this.ui.sliderVolumeSfx.value = this.settings.volumeSfx;
