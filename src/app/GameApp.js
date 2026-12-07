@@ -1025,6 +1025,7 @@ export class GameApp {
       completedMissions: this._completedMissions,
       ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
       equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
+      pistolAmmo: this.combat ? this.combat.getAmmoState() : null,
       ...this.collectibles.toSaveData(),
       ...this.economy.toSaveData(),
     });
@@ -1076,6 +1077,7 @@ export class GameApp {
     }
     if (this.combat) {
       this.combat.restoreOwnedWeapons(data.ownedWeapons, data.equippedWeapon);
+      this.combat.restoreAmmoState(data.pistolAmmo);
     }
     if (this.collectibles) {
       this.collectibles.fromSaveData(data);
@@ -1099,6 +1101,7 @@ export class GameApp {
       completedMissions: this._completedMissions,
       ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
       equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
+      pistolAmmo: this.combat ? this.combat.getAmmoState() : null,
       ...this.collectibles.toSaveData(),
       ...this.economy.toSaveData(),
     };
@@ -1613,7 +1616,8 @@ export class GameApp {
    * Update the HUD with current game state.
    */
   updateHUD() {
-    const weaponName = this.combat ? this.combat.getWeapon().name : null;
+    const w = this.combat ? this.combat.getWeapon() : null;
+    const weaponName = w ? (w.displayName || w.name) : null;
     const activeState = this.playerState.inBoat ? { velocity: this.boat.state.velocity, health: 100, defName: 'MARINA SPEEDBOAT' } : this.carState;
     if (this.playerState.inVehicle) {
       this.carState.boost = this.vehicle.getBoost();

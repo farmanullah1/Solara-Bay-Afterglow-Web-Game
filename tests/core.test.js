@@ -20,6 +20,7 @@ const { WantedSystem } = await import('../src/gameplay/WantedSystem.js');
 const { PhysicsWorld } = await import('../src/engine/PhysicsWorld.js');
 const { SaveManager, validateSaveData } = await import('../src/persistence/SaveManager.js');
 const { CollectiblesSystem } = await import('../src/gameplay/CollectiblesSystem.js');
+const { getWeapon } = await import('../src/data/combat/equipment-catalog.js');
 const { CharacterController, VehicleController, makeHumanoid, makeCar } = await import('../src/actors/CharacterController.js');
 
 test('EconomySystem validates cash transactions and save round-trip', () => {
@@ -142,4 +143,11 @@ test('CollectiblesSystem tracks unique vinyl pickups and awards set bonus once',
   assert.equal(cs.collect('vinyl.marina-pier', (r) => { totalCash += r.cash; }), false);
   assert.equal(totalCash, 250);
   assert.equal(cs.getCount(), 1);
+});
+
+test('Service Pistol has magazine, reserve ammo, and reload config', () => {
+  const pistol = getWeapon('weapon.service-pistol');
+  assert.equal(pistol.type, 'ranged');
+  assert.equal(pistol.magSize, 12);
+  assert.ok(pistol.reserveAmmo >= 12);
 });

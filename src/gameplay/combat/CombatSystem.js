@@ -20,6 +20,7 @@ export class CombatSystem {
     this.policeAttackTimer = 0;
     this.inCombat = false;
     this.combatTimer = 0;
+    this.reloadTimer = 0;
     this.muzzleFlashTimer = 0;
     this.muzzleLight = new THREE.PointLight(0xffcf7a, 0, 14, 2);
     if (this.app.renderer && this.app.renderer.scene) {
@@ -65,9 +66,23 @@ export class CombatSystem {
     }
     if (this.app.playerState.inVehicle) return;
     if (e.code === 'KeyR' && !e.repeat) {
-      // 'R' key also attacks
-      this.attemptAttack();
+      const weapon = getWeapon(this.weaponId);
+      if (weapon.type === 'ranged') {
+        this.startReload();
+      } else {
+        this.attemptAttack();
+      }
     }
+  }
+
+  startReload() {
+    const weapon = getWeapon(this.weaponId);
+    if (weapon.type !== 'ranged' || this.reloadTimer > 0) return false;
+    if (weapon.ammoInMag >= weapon.magSize || weapon.reserveAmmo <= 0) return false;
+    this.reloadTimer = weapon.reloadTime || 1.4;
+    audio.playBeep(320, 'triangle', 0.1);
+    this.app.hud.toast('RELOADING...');
+    return true;
   }
 
   cycleWeapon() {
@@ -85,9 +100,22 @@ export class CombatSystem {
 
   attemptAttack() {
     const weapon = getWeapon(this.weaponId);
+    if (weapon.type === 'ranged') {
+      if (this.reloadTimer > 0) return;
+      if (weapon.ammoInMag <= 0) {
+        if (!this.startReload()) {
+          audio.playBeep(180, 'sine', 0.06);
+          this.app.hud.toast('OUT OF AMMO');
+        }
+        return;
+      }
+    }
     const now = performance.now() * 0.001;
     if (now - this.lastAttackTime < weapon.attackSpeed) return;
     this.lastAttackTime = now;
+    if (weapon.type === 'ranged') {
+      weapon.ammoInMag = Math.max(0, weapon.ammoInMag - 1);
+    }
 
     this.isAttacking = true;
     this.attackTimer = 0.4; // attack animation duration
@@ -107,6 +135,17 @@ export class CombatSystem {
         this.app.player.position.z + Math.cos(this.app.playerState.yaw) * 0.8
       );
       if (this.app.cameraController) this.app.cameraController.addShake(0.18, 0.14);
+      // Bounded crowd panic on gunfire (22m radius)
+      const npcs = this.app.pedestrianAI ? this.app.pedestrianAI.getNPCs() : [];
+      for (const npc of npcs) {
+        const dx = npc.position.x - this.app.player.position.x;
+        const dz = npc.position.z - this.app.player.position.z;
+        if (dx * dx + dz * dz < 484) {
+          npc.state = 'flee';
+          npc.stateTimer = 4.5;
+          npc.fleeFrom = this.app.player.position.clone();
+        }
+      }
     } else {
       audio.playBeep(400, 'sine', 0.08);
     }
@@ -292,6 +331,22 @@ export class CombatSystem {
       }
     }
 
+    // Reload completion
+    if (this.reloadTimer > 0) {
+      this.reloadTimer -= dt;
+      if (this.reloadTimer <= 0) {
+        this.reloadTimer = 0;
+        const w = getWeapon(this.weaponId);
+        if (w.type === 'ranged' && w.reserveAmmo > 0) {
+          const needed = w.magSize - w.ammoInMag;
+          const loaded = Math.min(needed, w.reserveAmmo);
+          w.ammoInMag += loaded;
+          w.reserveAmmo -= loaded;
+          audio.playBeep(540, 'triangle', 0.08);
+        }
+      }
+    }
+
     // Muzzle flash decay
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer -= dt;
@@ -357,8 +412,28 @@ export class CombatSystem {
     }
   }
 
-  getWeapon() { return getWeapon(this.weaponId); }
+  getWeapon() {
+    const w = getWeapon(this.weaponId);
+    if (w.type === 'ranged') {
+      const label = this.reloadTimer > 0 ? `${w.name} (RELOAD)` : `${w.name} ${w.ammoInMag}/${w.reserveAmmo}`;
+      return { ...w, displayName: label };
+    }
+    return { ...w, displayName: w.name };
+  }
   getWeaponId() { return this.weaponId; }
+
+  getAmmoState() {
+    const p = equipmentCatalog.weapons['weapon.service-pistol'];
+    return p ? { ammoInMag: p.ammoInMag, reserveAmmo: p.reserveAmmo } : null;
+  }
+
+  restoreAmmoState(ammo) {
+    const p = equipmentCatalog.weapons['weapon.service-pistol'];
+    if (p && ammo && typeof ammo === 'object') {
+      if (Number.isFinite(ammo.ammoInMag)) p.ammoInMag = Math.max(0, Math.min(p.magSize, ammo.ammoInMag));
+      if (Number.isFinite(ammo.reserveAmmo)) p.reserveAmmo = Math.max(0, Math.min(999, ammo.reserveAmmo));
+    }
+  }
 
   setWeapon(weaponId) {
     const weapon = getWeapon(weaponId);
