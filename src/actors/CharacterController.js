@@ -72,10 +72,14 @@ export class CharacterController {
     this.mesh = mesh;
     this.worldBuilder = worldBuilder;
     this.physics = physics;
-    this.state = { velocity: v3(), yaw: 0, health: 100, cash: 2450, wanted: 0, inVehicle: false, moving: false };
+    this.state = { velocity: v3(), yaw: 0, health: 100, stamina: 100, cash: 2450, wanted: 0, inVehicle: false, moving: false };
     this.mesh.position.set(0, 0, 53);
     this.verticalVel = 0;
     this.grounded = true;
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
+    this._prevJumpHeld = false;
+    this.sprintExhausted = false;
     this.anim = new AnimationGraph(this.mesh.userData);
   }
 
@@ -90,7 +94,16 @@ export class CharacterController {
     if (input.isPressed('KeyA') || input.isPressed('ArrowLeft')) move.sub(right);
     this.state.moving = move.lengthSq() > .001;
     if (this.state.moving) move.normalize();
-    const sprint = input.sprintHeld();
+    const wantSprint = input.sprintHeld() && this.state.moving;
+    if (this.state.stamina === undefined) this.state.stamina = 100;
+    if (wantSprint && !this.sprintExhausted && this.state.stamina > 0) {
+      this.state.stamina = Math.max(0, this.state.stamina - 22 * dt);
+      if (this.state.stamina === 0) this.sprintExhausted = true;
+    } else {
+      this.state.stamina = Math.min(100, this.state.stamina + 18 * dt);
+      if (this.state.stamina >= 15) this.sprintExhausted = false;
+    }
+    const sprint = wantSprint && !this.sprintExhausted;
     const targetSpeed = sprint ? 11.2 : 7.2;
     const desired = move.multiplyScalar(targetSpeed);
     const accel = this.state.moving ? 13 : 18;
@@ -109,10 +122,26 @@ export class CharacterController {
       }
     }
 
-    // Jump & gravity
-    if (this.grounded && input.brakeHeld()) {
+    // Jump with coyote time (0.12s) & jump buffering (0.12s)
+    const jumpHeld = input.brakeHeld();
+    if (jumpHeld && !this._prevJumpHeld) {
+      this.jumpBufferTimer = 0.12;
+    } else {
+      this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+    }
+    this._prevJumpHeld = jumpHeld;
+
+    if (this.grounded) {
+      this.coyoteTimer = 0.12;
+    } else {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+    }
+
+    if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
       this.verticalVel = 8.4;
       this.grounded = false;
+      this.coyoteTimer = 0;
+      this.jumpBufferTimer = 0;
     }
     this.verticalVel -= 22 * dt;
     this.mesh.position.y += this.verticalVel * dt;
@@ -130,6 +159,8 @@ export class CharacterController {
       this.mesh.position.y = groundY;
       this.verticalVel = 0;
       this.grounded = true;
+    } else {
+      this.grounded = false;
     }
     this.state.yaw = this.state.moving ? Math.atan2(this.state.velocity.x, this.state.velocity.z) : cameraYaw;
     this.mesh.rotation.y = this.state.yaw;
