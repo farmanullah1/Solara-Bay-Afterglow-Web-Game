@@ -1,6 +1,9 @@
 import './style.css';
 import { createApp } from './app/GameApp.js';
 import { DialogueSystem } from './ui/Dialogue.js';
+import { MapSystem } from './ui/map/MapSystem.js';
+import { SettingsSystem } from './ui/settings/SettingsSystem.js';
+import { audio } from './audio/AudioSystem.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game-canvas');
@@ -38,11 +41,30 @@ const ui = {
   dialogueSpeaker: $('dialogue-speaker'),
   dialogueText: $('dialogue-text'),
   dialogueContinue: $('dialogue-continue'),
+  mapScreen: $('map-screen'),
+  mapCanvas: $('map-canvas'),
+  mapCloseButton: $('map-close-button'),
+  settingsScreen: $('settings-screen'),
+  settingsCloseButton: $('settings-close-button'),
+  sliderPixelRatio: $('slider-pixel-ratio'),
+  settingPixelRatio: $('setting-pixel-ratio'),
+  toggleShadows: $('toggle-shadows'),
+  sliderVolumeMaster: $('slider-volume-master'),
+  settingVolumeMaster: $('setting-volume-master'),
+  sliderVolumeSfx: $('slider-volume-sfx'),
+  settingVolumeSfx: $('setting-volume-sfx'),
+  toggleSubtitles: $('toggle-subtitles'),
+  toggleHighContrast: $('toggle-high-contrast'),
+  toggleReducedMotion: $('toggle-reduced-motion'),
+  sliderUiScale: $('slider-ui-scale'),
+  settingUiScale: $('setting-ui-scale'),
 };
 
 const app = createApp(canvas, ui);
 const dialogue = new DialogueSystem(ui);
 dialogue.install();
+const mapSystem = new MapSystem(ui.mapCanvas, app);
+const settings = new SettingsSystem(ui, audio, app.renderer, app);
 
 app.init().catch((err) => {
   console.error('Solara Bay failed to initialize:', err);
@@ -52,5 +74,7 @@ app.init().catch((err) => {
   }
 });
 
-// Expose dialogue for GameApp to use
+// Expose systems for GameApp to use
 window.__solaraDialogue = dialogue;
+window.__solaraMap = mapSystem;
+window.__solaraSettings = settings;

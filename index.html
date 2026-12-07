@@ -56,6 +56,107 @@
         </div>
       </section>
 
+      <!-- Full map screen -->
+      <section id="map-screen" class="screen-layer hidden">
+        <div class="map-card">
+          <div class="map-header">
+            <div class="map-title">CITY MAP</div>
+            <div class="map-subtitle">SOLARA BAY · MARINA CRESCENT</div>
+          </div>
+          <div class="map-canvas-wrap">
+            <canvas id="map-canvas" width="600" height="500"></canvas>
+            <div class="map-legend">
+              <div class="legend-item"><span class="legend-dot player"></span><span>You</span></div>
+              <div class="legend-item"><span class="legend-dot checkpoint"></span><span>Objective</span></div>
+              <div class="legend-item"><span class="legend-dot contact"></span><span>Contact</span></div>
+              <div class="legend-item"><span class="legend-dot safehouse"></span><span>Safehouse</span></div>
+              <div class="legend-item"><span class="legend-dot garage"></span><span>Garage</span></div>
+            </div>
+          </div>
+          <div class="map-actions">
+            <button id="map-close-button" class="primary-button"><span>CLOSE MAP</span><b>↗</b></button>
+          </div>
+          <div class="map-hint">PAN: drag · ZOOM: scroll · CLOSE: M or ESC</div>
+        </div>
+      </section>
+
+      <!-- Settings panel -->
+      <section id="settings-screen" class="screen-layer hidden">
+        <div class="settings-card">
+          <div class="settings-header">
+            <div class="settings-title">SETTINGS</div>
+          </div>
+          <div class="settings-scroll">
+            <div class="settings-group">
+              <div class="group-title">Graphics</div>
+              <div class="setting-row">
+                <span class="setting-label">Pixel ratio</span>
+                <div class="setting-value" id="setting-pixel-ratio">100%</div>
+                <input type="range" id="slider-pixel-ratio" min="50" max="100" step="10" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Shadows</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-shadows" /><span class="toggle-slider"></span></label>
+              </div>
+            </div>
+            <div class="settings-group">
+              <div class="group-title">Audio</div>
+              <div class="setting-row">
+                <span class="setting-label">Master volume</span>
+                <div class="setting-value" id="setting-volume-master">100%</div>
+                <input type="range" id="slider-volume-master" min="0" max="100" step="5" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">SFX volume</span>
+                <div class="setting-value" id="setting-volume-sfx">100%</div>
+                <input type="range" id="slider-volume-sfx" min="0" max="100" step="5" />
+              </div>
+            </div>
+            <div class="settings-group">
+              <div class="group-title">Accessibility</div>
+              <div class="setting-row">
+                <span class="setting-label">Subtitles</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-subtitles" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">High contrast</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-high-contrast" /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Reduced motion</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-reduced-motion" /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">UI scale</span>
+                <div class="setting-value" id="setting-ui-scale">100%</div>
+                <input type="range" id="slider-ui-scale" min="75" max="150" step="5" />
+              </div>
+            </div>
+            <div class="settings-group">
+              <div class="group-title">Controls</div>
+              <div class="setting-row">
+                <span class="setting-label">Move / Drive</span><span class="setting-value" id="ctrl-move">WASD</span>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Vehicle</span><span class="setting-value" id="ctrl-vehicle">F</span>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Interact</span><span class="setting-value" id="ctrl-interact">E</span>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Sprint</span><span class="setting-value" id="ctrl-sprint">Shift</span>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Pause</span><span class="setting-value" id="ctrl-pause">Esc</span>
+              </div>
+            </div>
+          </div>
+          <div class="settings-actions">
+            <button id="settings-close-button" class="primary-button"><span>DONE</span><b>↗</b></button>
+          </div>
+        </div>
+      </section>
+
       <section id="start-screen" class="screen-layer">
         <div class="start-backdrop"></div>
         <div class="start-content">

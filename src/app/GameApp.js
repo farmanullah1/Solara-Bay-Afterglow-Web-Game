@@ -26,9 +26,11 @@ import { WorldStreamer } from '../world/WorldStreamer.js';
 let app = null;
 
 export class GameApp {
-  constructor(canvas, ui) {
+  constructor(canvas, ui, mapSystem, settings) {
     this.canvas = canvas;
     this.ui = ui;
+    this.mapSystem = mapSystem;
+    this.settings = settings;
     this.renderer = new Renderer(canvas);
     this.worldBuilder = new WorldBuilder(this.renderer.worldGroup, this.renderer.scene);
     this.timer = new FixedTimer(60, 5);
@@ -519,6 +521,8 @@ export class GameApp {
         if (e.code === 'Escape') { if (this.paused) this.resumeGame(); else this.enterPause(); }
         if (e.code === 'KeyF') this.toggleVehicle();
         if (e.code === 'KeyE') this.interact();
+        if (e.code === 'KeyM') { this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show(); }
+        if (e.code === 'Slash') { this.settings.toggle(); }
         if (e.code === 'F3') { ui.fps.style.display = ui.fps.style.display === 'block' ? 'none' : 'block'; }
         if (e.code === 'KeyP' && this.running) this.saveGame();
       }
@@ -874,7 +878,7 @@ export class GameApp {
     const dt = this.lastTime === 0 ? 0 : Math.min(.05, Math.max(.001, now - this.lastTime));
     this.lastTime = now;
     if (!this.paused) this.totalTime += dt;
-    if (this.running && !this.paused && this.ui.complete.classList.contains('hidden')) {
+    if (this.running && !this.paused && !this.mapSystem.isVisible() && !this.settings.isVisible() && this.ui.complete.classList.contains('hidden')) {
       this.character.update(dt, this.input, this.input.cameraYaw);
       this.vehicle.update(dt, this.input);
       // Engine audio: pitch scales with speed
@@ -922,7 +926,13 @@ export class GameApp {
     markerAnimate(this.mission.getCheckpointMarker(), this.totalTime, 1.7);
     this.updateWorldLighting(this.paused ? 0 : dt);
     this.updateStreamingAndLights(dt);
-    if (this.running && !this.paused) { this.updateCamera(dt); this.updateHUD(); this.updatePrompt(); }
+    if (this.running && !this.paused && !this.mapSystem.isVisible() && !this.settings.isVisible()) {
+      this.updateCamera(dt);
+    }
+    this.updateHUD();
+    if (this.running && !this.paused && !this.mapSystem.isVisible() && !this.settings.isVisible()) {
+      this.updatePrompt();
+    }
     this.drawMinimap();
     if (this.running && !this.paused) this.updatePerformance(dt);
     this.renderer.render();
@@ -935,8 +945,8 @@ export class GameApp {
   }
 }
 
-export function createApp(canvas, ui) {
-  app = new GameApp(canvas, ui);
+export function createApp(canvas, ui, mapSystem, settings) {
+  app = new GameApp(canvas, ui, mapSystem, settings);
   return app;
 }
 
