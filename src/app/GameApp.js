@@ -20,7 +20,7 @@ import { Minimap } from '../ui/Minimap.js';
 import { DialogueSystem } from '../ui/Dialogue.js';
 import { getMission, getMissionIds, isMissionUnlocked } from '../data/missions/index.js';
 import { getVehicleDef, vehicleCatalog } from '../data/vehicles/vehicle-catalog.js';
-import { getVehiclePrice, getSafehouses } from '../data/economy/shop-catalog.js';
+import { getVehiclePrice, getSafehouses, shopCatalog } from '../data/economy/shop-catalog.js';
 import { getWeapon, getTargetHealth, equipmentCatalog } from '../data/combat/equipment-catalog.js';
 import { EconomySystem } from '../gameplay/economy/EconomySystem.js';
 import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
@@ -755,6 +755,103 @@ export class GameApp {
       }
       row.appendChild(btn);
       ui.shopItems.appendChild(row);
+    }
+
+    addSection('Vehicle Customization');
+    for (const [defId, def] of Object.entries(this.getAllVehicleDefs())) {
+      if (!this.economy.ownsVehicle(defId)) continue;
+      const row = document.createElement('div');
+      row.className = 'shop-item';
+      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${def.name}</span><span class="shop-item-desc">Current Paint · ${this.economy.getVehiclePaint(defId) || 'Default'}</span></div>`;
+      row.appendChild(this._makePaintSwatches(defId, cash));
+      row.appendChild(this._makeUpgradeTiers(defId, cash));
+      ui.shopItems.appendChild(row);
+    }
+  }
+
+  /**
+   * Build paint color swatches for a vehicle.
+   * @private
+   */
+  _makePaintSwatches(vehicleId, cash) {
+    const colors = shopCatalog.paintColors[vehicleId];
+    if (!colors) return document.createDocumentFragment();
+    const wrap = document.createElement('div');
+    wrap.className = 'customization-sub';
+    const label = document.createElement('div');
+    label.className = 'shop-item-desc';
+    label.textContent = 'PAINT';
+    wrap.appendChild(label);
+    for (const c of colors) {
+      const owned = this.economy.ownsPaint(vehicleId, c.id);
+      const btn = document.createElement('button');
+      btn.className = 'shop-btn';
+      btn.textContent = owned ? c.name : `BUY $${c.cost}`;
+      btn.disabled = owned || cash < c.cost;
+      if (!owned && c.cost === 0) btn.disabled = false;
+      btn.addEventListener('click', () => {
+        const res = this.economy.buyPaint(vehicleId, c.id);
+        if (res.success) {
+          this._applyVehiclePaint(vehicleId, c.color);
+          this.hud.toast(`PAINT · ${c.name.toUpperCase()}`);
+          this.saveGame();
+          this._renderShop();
+        } else {
+          const reasons = { insufficient_funds: 'NOT ENOUGH CASH', already_owned: 'ALREADY OWNED' };
+          this.hud.toast(reasons[res.reason] || 'PURCHASE FAILED');
+        }
+      });
+      wrap.appendChild(btn);
+    }
+    return wrap;
+  }
+
+  /**
+   * Build upgrade tier buttons for a vehicle.
+   * @private
+   */
+  _makeUpgradeTiers(vehicleId, cash) {
+    const upgrades = shopCatalog.vehicleUpgrades[vehicleId];
+    if (!upgrades) return document.createDocumentFragment();
+    const wrap = document.createElement('div');
+    wrap.className = 'customization-sub';
+    const label = document.createElement('div');
+    label.className = 'shop-item-desc';
+    label.textContent = 'UPGRADES';
+    wrap.appendChild(label);
+    for (const [type, tiers] of Object.entries(upgrades)) {
+      const current = this.economy.getUpgradeLevel(vehicleId, type);
+      for (const tier of tiers) {
+        const owned = current >= tier.level;
+        const btn = document.createElement('button');
+        btn.className = 'shop-btn';
+        btn.textContent = owned ? `${type.toUpperCase()} L${tier.level} · OWNED` : `BUY ${type.toUpperCase()} L${tier.level} · $${tier.cost}`;
+        btn.disabled = owned || cash < tier.cost;
+        btn.addEventListener('click', () => {
+          const res = this.economy.buyUpgrade(vehicleId, type, tier.level);
+          if (res.success) {
+            this.hud.toast(`UPGRADE · ${type.toUpperCase()} LEVEL ${tier.level}`);
+            this.saveGame();
+            this._renderShop();
+          } else {
+            const reasons = { insufficient_funds: 'NOT ENOUGH CASH', already_owned: 'ALREADY OWNED', missing_prerequisite: 'MISSING PREREQUISITE' };
+            this.hud.toast(reasons[res.reason] || 'PURCHASE FAILED');
+          }
+        });
+        wrap.appendChild(btn);
+      }
+    }
+    return wrap;
+  }
+
+  /**
+   * Apply a paint color to the current vehicle if it matches the given vehicle ID.
+   * @private
+   */
+  _applyVehiclePaint(vehicleId, color) {
+    if (this.playerState.inVehicle && this.playerCar.userData.defId === vehicleId) {
+      const paintMesh = this.playerCar.children.find(c => c.geometry && c.geometry.parameters && c.geometry.parameters.width === 2.1);
+      if (paintMesh && paintMesh.material) paintMesh.material.color.setHex(color);
     }
   }
 
