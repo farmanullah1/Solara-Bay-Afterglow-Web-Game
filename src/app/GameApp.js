@@ -558,6 +558,9 @@ export class GameApp {
     }
   }
 
+  /**
+   * Toggle vehicle entry/exit state.
+   */
   toggleVehicle() {
     if (!this.running || this.paused || !this.ui.complete.classList.contains('hidden')) return;
     if (this.playerState.inBoat) {
@@ -608,6 +611,10 @@ export class GameApp {
     }
   }
 
+  /**
+   * Switch the player's vehicle to a parked vehicle.
+   * @param {Object} parked - The parked vehicle object to switch to
+   */
   switchVehicle(parked) {
     const def = getVehicleDef(parked.defId);
     // Only allow switching to owned vehicles
@@ -645,6 +652,9 @@ export class GameApp {
     this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
   }
 
+  /**
+   * Open the vehicle shop screen.
+   */
   openVehicleShop() {
     if (!this.ui.shopScreen || !this.ui.shopItems) return;
     if (document.pointerLockElement) document.exitPointerLock();
@@ -653,11 +663,18 @@ export class GameApp {
     this._renderShop();
   }
 
+  /**
+   * Close the vehicle shop screen.
+   */
   closeShop() {
     if (this.ui.shopScreen) this.ui.shopScreen.classList.add('hidden');
     this.paused = false;
   }
 
+  /**
+   * Render the vehicle shop UI.
+   * @private
+   */
   _renderShop() {
     const { ui } = this;
     if (!ui.shopItems) return;
@@ -728,14 +745,28 @@ export class GameApp {
     }
   }
 
+  /**
+   * Get all vehicle definitions.
+   * @returns {Object} Vehicle catalog definitions
+   */
   getAllVehicleDefs() {
     return vehicleCatalog;
   }
 
+  /**
+   * Get the shop price for a vehicle.
+   * @param {string} vehicleId - Vehicle definition ID
+   * @returns {number} Price in dollars
+   */
   getVehicleShopPrice(vehicleId) {
     return getVehiclePrice(vehicleId);
   }
 
+  /**
+   * Buy a vehicle from the shop.
+   * @param {string} vehicleId - Vehicle definition ID to buy
+   * @returns {Object} Purchase result {success, reason}
+   */
   buyVehicle(vehicleId) {
     const result = this.economy.buyVehicle(vehicleId);
     if (result.success) {
@@ -748,6 +779,9 @@ export class GameApp {
     return result;
   }
 
+  /**
+   * Repair the player's current vehicle.
+   */
   repairVehicle() {
     if (!this.playerState.inVehicle) { this.hud.toast('GET IN A VEHICLE FIRST'); return; }
     if (this.carState.health >= 100) { this.hud.toast('VEHICLE ALREADY IN GOOD ORDER'); return; }
@@ -763,6 +797,10 @@ export class GameApp {
     this.saveGame();
   }
 
+  /**
+   * Interact with objects in the world (safehouses, garage, missions).
+   * @async
+   */
   async interact() {
     if (!this.running || this.paused || !this.ui.complete.classList.contains('hidden')) return;
     const pos = this.getFocusPosition();
