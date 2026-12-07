@@ -42,7 +42,7 @@ Build 0.1 source includes:
 - Multi-objective mission framework supporting reach/follow/collect/deliver/protect/race/escape/search types, optional objectives, prerequisites, and unlock gating.
 - Dialogue UI system with speaker identity, typewriter subtitle effect, and mission contact intro/completion dialogue.
 - Mission prerequisite tracking and save/load persistence for completed missions.
-- Wanted/police system (heat levels 0-5, witness reports, pursuit/search/arrest states, escape detection, $500 arrest fine).
+- Wanted/police system (heat levels 0-5, witness reports with line-of-sight, pursuit/search/arrest states, escape detection, $500 arrest fine, roadblocks at heat 4+, backup units at heat 3+).
 - Procedural Web Audio API audio (engine pitch by speed, siren tones, impact collisions, UI beeps; AudioContext starts on first gesture).
 - HUD, minimap, pause/completion UI and a localStorage save.
 - Adaptive pixel ratio behaviour.

@@ -623,7 +623,7 @@ export class GameApp {
     }
 
     // Update police units
-    const result = this.police.update(dt, target, wantedSystem.getLevel(), this.playerState.inVehicle, playerSpeed);
+    const result = this.police.update(dt, target, wantedSystem.getLevel(), this.playerState.inVehicle, playerSpeed, target);
 
     // Siren audio when police active
     const anyActive = this.police.getUnits().some(u => u.state !== 'idle');
@@ -790,13 +790,26 @@ export class GameApp {
       this.updateDensity(dt);
       this.dialogue.update(dt);
 
-      // Witness reports: pedestrians report reckless driving (fast + close)
+      // Witness reports: pedestrians report crimes (reckless driving, collisions)
+      const focus = this.getFocusPosition();
+      const npcs = this.pedestrianAI.getNPCs();
+      const playerSpeed = this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
+
+      // Reckless driving: pedestrians within 10m report when player is fast
       if (this.playerState.inVehicle && Math.abs(this.carState.velocity) > 7) {
-        const focus = this.getFocusPosition();
-        const npcs = this.pedestrianAI.getNPCs();
         for (const npc of npcs) {
           if (npc.position.distanceTo(focus) < 10) {
             wantedSystem.reportEvent('reckless_driving', npc.position, 0.3, 3.0);
+            break; // one report per frame
+          }
+        }
+      }
+
+      // Traffic collisions: nearby pedestrians witness player crashes
+      if (this.carState.damaged) {
+        for (const npc of npcs) {
+          if (npc.position.distanceTo(focus) < 8) {
+            wantedSystem.reportEvent('collision_witnessed', npc.position, 0.2, 2.5);
             break;
           }
         }

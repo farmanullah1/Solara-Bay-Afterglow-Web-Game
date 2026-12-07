@@ -12,12 +12,14 @@ export class PoliceUnit {
   constructor(mesh) {
     this.mesh = mesh;
     this.mesh.visible = false;
-    this.state = 'idle'; // idle | pursue | search | arrest
+    this.state = 'idle'; // idle | pursue | search | roadblock | arrest
     this.velocity = 0;
     this.lastSiren = 0;
     this.targetPos = null;
     this.searchTimer = 0;
     this.arrestTimer = 0;
+    this.roadblockTimer = 0;
+    this.pursuitAggression = 1.0;
   }
 
   spawnNear(pos, dir) {
@@ -29,16 +31,19 @@ export class PoliceUnit {
     this.targetPos = pos.clone();
     this.searchTimer = 0;
     this.arrestTimer = 0;
+    this.roadblockTimer = 0;
+    this.pursuitAggression = 1.0;
   }
 
-  pursue(dt, targetPos) {
+  pursue(dt, targetPos, heatLevel) {
     this.targetPos = targetPos.clone();
     const toTarget = v3(targetPos.x - this.mesh.position.x, 0, targetPos.z - this.mesh.position.z);
     const distance = toTarget.length();
     if (distance > 1) {
       const desiredYaw = Math.atan2(toTarget.x, toTarget.z);
-      this.mesh.rotation.y = lerpAngle(this.mesh.rotation.y, desiredYaw, clamp(dt * 1.4, 0, 1));
-      this.velocity = Math.min(this.velocity + dt * 0.5, 17);
+      this.mesh.rotation.y = lerpAngle(this.mesh.rotation.y, desiredYaw, clamp(dt * 1.4 * this.pursuitAggression, 0, 1));
+      const maxSpeed = 14 + heatLevel * 3; // faster at higher heat
+      this.velocity = Math.min(this.velocity + dt * 0.6, maxSpeed);
       const forward = v3(Math.sin(this.mesh.rotation.y), 0, Math.cos(this.mesh.rotation.y));
       const next = this.mesh.position.clone().addScaledVector(forward, this.velocity * dt);
       this.mesh.position.copy(next);
@@ -53,8 +58,8 @@ export class PoliceUnit {
     this.searchTimer += dt;
     if (distance > 1) {
       const desiredYaw = Math.atan2(toTarget.x, toTarget.z);
-      this.mesh.rotation.y = lerpAngle(this.mesh.rotation.y, desiredYaw, clamp(dt * 0.8, 0, 1));
-      this.velocity = Math.min(this.velocity + dt * 0.4, 12);
+      this.mesh.rotation.y = lerpAngle(this.mesh.rotation.y, desiredYaw, clamp(dt * 0.6, 0, 1));
+      this.velocity = Math.min(this.velocity + dt * 0.3, 10);
       const forward = v3(Math.sin(this.mesh.rotation.y), 0, Math.cos(this.mesh.rotation.y));
       const next = this.mesh.position.clone().addScaledVector(forward, this.velocity * dt);
       this.mesh.position.copy(next);
@@ -63,9 +68,15 @@ export class PoliceUnit {
     }
   }
 
+  roadblock(dt) {
+    // Roadblock units hold position and flash sirens
+    this.roadblockTimer += dt;
+    this.velocity = 0;
+  }
+
   updateSiren(dt) {
     this.lastSiren += dt;
-    if (this.lastSiren > 0.22) {
+    if (this.lastSiren > 0.20) {
       this.lastSiren = 0;
       const [red, blue] = this.mesh.userData.siren || [];
       if (red && blue) {
@@ -82,6 +93,8 @@ export class PoliceUnit {
     this.targetPos = null;
     this.searchTimer = 0;
     this.arrestTimer = 0;
+    this.roadblockTimer = 0;
+    this.pursuitAggression = 1.0;
     const [red, blue] = this.mesh.userData.siren || [];
     if (red) red.visible = false;
     if (blue) blue.visible = false;
@@ -91,7 +104,9 @@ export class PoliceUnit {
 export class PoliceController {
   constructor() {
     this.units = [];
-    this.maxUnitsByHeat = { 1: 1, 2: 2, 3: 2, 4: 3, 5: 4 };
+    this.maxUnitsByHeat = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 6 };
+    this.roadblockUnits = 0;
+    this.backupTimer = 0;
   }
 
   addUnit(mesh) {
@@ -113,7 +128,19 @@ export class PoliceController {
     return spawned;
   }
 
-  update(dt, targetPos, heatLevel, playerInVehicle, playerSpeed) {
+  spawnRoadblock(pos, dir) {
+    for (const unit of this.units) {
+      if (unit.state === 'idle') {
+        unit.spawnNear(pos, dir);
+        unit.state = 'roadblock';
+        this.roadblockUnits++;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  update(dt, targetPos, heatLevel, playerInVehicle, playerSpeed, playerPos) {
     const needed = this.getUnitCountForHeat(heatLevel);
     let activeCount = 0;
 
@@ -122,15 +149,33 @@ export class PoliceController {
       if (unit.state !== 'idle') activeCount++;
     }
 
-    if (heatLevel > 0 && activeCount < needed && targetPos) {
-      const dir = new THREE.Vector3(-1, 0, 1).normalize();
-      this.spawnUnits(needed - activeCount, targetPos, dir);
+    // Backup spawn timer: at heat 3+, spawn additional backup periodically
+    if (heatLevel >= 3 && activeCount < needed) {
+      this.backupTimer += dt;
+      if (this.backupTimer > 8.0) {
+        this.backupTimer = 0;
+        const dir = new THREE.Vector3(-1, 0, 1).normalize();
+        this.spawnUnits(needed - activeCount, targetPos || playerPos, dir);
+      }
+    } else {
+      this.backupTimer = 0;
+    }
+
+    // Spawn roadblocks at heat 4+
+    if (heatLevel >= 4 && this.roadblockUnits < 2) {
+      this.backupTimer += dt;
+      if (this.backupTimer > 12.0 && targetPos) {
+        this.backupTimer = 0;
+        const dir = new THREE.Vector3(0, 0, -1).normalize();
+        this.spawnRoadblock(targetPos, dir);
+      }
     }
 
     // Deactivate if heat is 0
     if (heatLevel === 0) {
       for (const unit of this.units) unit.deactivate();
-      return { pursuitDistance: null, arrest: false };
+      this.roadblockUnits = 0;
+      return { pursuitDistance: null, arrest: false, roadblocks: 0 };
     }
 
     // Update active units
@@ -141,14 +186,14 @@ export class PoliceController {
       activeCount++;
 
       if (unit.state === 'pursue') {
-        const dist = unit.pursue(dt, targetPos);
-        if (dist !== null && dist < closestDistance || closestDistance === null) {
+        const dist = unit.pursue(dt, targetPos, heatLevel);
+        if (dist !== null && (closestDistance === null || dist < closestDistance)) {
           closestDistance = dist;
         }
         if (dist < 4.5 && playerInVehicle) {
           // Attempt arrest
           unit.arrestTimer += dt;
-          if (unit.arrestTimer > 3.0) {
+          if (unit.arrestTimer > 2.5) {
             arrest = true;
             unit.state = 'arrest';
           }
@@ -161,12 +206,18 @@ export class PoliceController {
         if (dist !== null && (closestDistance === null || dist < closestDistance)) {
           closestDistance = dist;
         }
+      } else if (unit.state === 'roadblock') {
+        unit.roadblock(dt);
+        const dist = playerPos ? playerPos.distanceTo(unit.mesh.position) : 999;
+        if (dist !== null && (closestDistance === null || dist < closestDistance)) {
+          closestDistance = dist;
+        }
       }
 
       unit.updateSiren(dt);
     }
 
-    return { pursuitDistance: closestDistance, arrest };
+    return { pursuitDistance: closestDistance, arrest, roadblocks: this.roadblockUnits };
   }
 
   setSearch(pos, radius) {
@@ -182,6 +233,8 @@ export class PoliceController {
 
   deactivateAll() {
     for (const unit of this.units) unit.deactivate();
+    this.roadblockUnits = 0;
+    this.backupTimer = 0;
   }
 
   getUnits() { return this.units; }
