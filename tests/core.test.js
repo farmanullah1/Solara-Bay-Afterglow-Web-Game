@@ -21,6 +21,7 @@ test('EconomySystem validates cash transactions and save round-trip', () => {
   assert.throws(() => econ.spendCash(-10));
   assert.equal(econ.spendCash(99999), false);
 
+  econ.addCash(10000);
   const res = econ.buyVehicle('vehicle.sedan');
   assert.equal(res.success, true);
   assert.equal(econ.ownsVehicle('vehicle.sedan'), true);
