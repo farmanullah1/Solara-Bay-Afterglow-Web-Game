@@ -95,6 +95,14 @@ export class GameApp {
     this.traffic = [];
     this.trafficBodyMesh = null;
     this.trafficCabinMesh = null;
+    this.trafficHeadlightMesh = null;
+    this.trafficTaillightMesh = null;
+    this.headlightsManual = null; // null = auto by dusk/rain, boolean = manual override
+
+    this.carHeadlight = new THREE.SpotLight(0xfff0cc, 0, 38, Math.PI / 5, 0.55, 1.5);
+    this.carHeadlightTarget = new THREE.Object3D();
+    this.renderer.scene.add(this.carHeadlight, this.carHeadlightTarget);
+    this.carHeadlight.target = this.carHeadlightTarget;
     this.pedestrians = [];
     this.pedestrianBodyMesh = null;
     this.pedestrianHeadMesh = null;
@@ -194,6 +202,10 @@ export class GameApp {
     const cabinMat = new THREE.MeshStandardMaterial({ color: 0x638795, roughness: .28, metalness: .12, transparent: true, opacity: .78 });
     this.trafficBodyMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9, .58, 3.8), bodyMat, count);
     this.trafficCabinMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.48, .62, 1.9), cabinMat, count);
+    const headGlowMat = new THREE.MeshStandardMaterial({ color: 0xfff1c9, emissive: 0xffd480, emissiveIntensity: 2.2 });
+    const tailGlowMat = new THREE.MeshStandardMaterial({ color: 0xff554d, emissive: 0xff2222, emissiveIntensity: 2.0 });
+    this.trafficHeadlightMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.45, .14, .12), headGlowMat, count);
+    this.trafficTaillightMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.45, .14, .12), tailGlowMat, count);
     const bodyColors = [0x7396a6, 0xc6a16b, 0x5f6f87, 0xb9bab1, 0x3e796f];
     const rand = (min, max) => min + Math.random() * (max - min);
     const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -213,7 +225,7 @@ export class GameApp {
     }
     this.trafficBodyMesh.instanceMatrix.needsUpdate = true; this.trafficCabinMesh.instanceMatrix.needsUpdate = true;
     if (this.trafficBodyMesh.instanceColor) this.trafficBodyMesh.instanceColor.needsUpdate = true;
-    this.renderer.scene.add(this.trafficBodyMesh, this.trafficCabinMesh);
+    this.renderer.scene.add(this.trafficBodyMesh, this.trafficCabinMesh, this.trafficHeadlightMesh, this.trafficTaillightMesh);
   }
 
   addPedestrians() {
@@ -681,6 +693,10 @@ export class GameApp {
           const w = this.weather.cycleWeather();
           this.hud.toast(`WEATHER · ${w.toUpperCase()}`);
         }
+        if (e.code === 'KeyL' && this.running && this.playerState.inVehicle) {
+          this.headlightsManual = this.headlightsManual === null ? !(this.day < 0.45) : !this.headlightsManual;
+          this.hud.toast(`HEADLIGHTS · ${this.headlightsManual ? 'ON' : 'OFF'}`);
+        }
         if (e.code === 'F3') { ui.fps.style.display = ui.fps.style.display === 'block' ? 'none' : 'block'; }
         if (e.code === 'KeyP' && this.running) this.saveGame();
       }
@@ -867,9 +883,20 @@ export class GameApp {
       tempObject.position.set(t.position.x, .91, t.position.z - .12);
       tempObject.updateMatrix();
       this.trafficCabinMesh.setMatrixAt(i, tempObject.matrix);
+
+      const fx = Math.sin(t.yaw) * 1.92;
+      const fz = Math.cos(t.yaw) * 1.92;
+      tempObject.position.set(t.position.x + fx, .44, t.position.z + fz);
+      tempObject.updateMatrix();
+      this.trafficHeadlightMesh.setMatrixAt(i, tempObject.matrix);
+      tempObject.position.set(t.position.x - fx, .44, t.position.z - fz);
+      tempObject.updateMatrix();
+      this.trafficTaillightMesh.setMatrixAt(i, tempObject.matrix);
     }
     this.trafficBodyMesh.instanceMatrix.needsUpdate = true;
     this.trafficCabinMesh.instanceMatrix.needsUpdate = true;
+    this.trafficHeadlightMesh.instanceMatrix.needsUpdate = true;
+    this.trafficTaillightMesh.instanceMatrix.needsUpdate = true;
   }
 
   updatePedestrians(dt) {
@@ -1111,6 +1138,18 @@ export class GameApp {
     markerAnimate(this.mission.getCheckpointMarker(), this.totalTime, 1.7);
     this.updateWorldLighting(this.paused ? 0 : dt);
     if (this.weather) this.weather.update(this.paused ? 0 : dt, this.getFocusPosition());
+    // Update player car headlight beam
+    if (this.carHeadlight && this.playerCar) {
+      const lightsOn = this.playerState.inVehicle && (this.headlightsManual !== null ? this.headlightsManual : (this.day < 0.45 || (this.weather && this.weather.getWeather() === 'rain')));
+      this.carHeadlight.intensity = lightsOn ? 18 : 0;
+      if (lightsOn) {
+        const cyaw = this.carState.yaw;
+        const fx = Math.sin(cyaw);
+        const fz = Math.cos(cyaw);
+        this.carHeadlight.position.set(this.playerCar.position.x + fx * 2.1, 0.9, this.playerCar.position.z + fz * 2.1);
+        this.carHeadlightTarget.position.set(this.playerCar.position.x + fx * 22, 0.1, this.playerCar.position.z + fz * 22);
+      }
+    }
     this.updateStreamingAndLights(dt);
     // Update audio listener position for spatial ambience
     if (this.audioManager) {
