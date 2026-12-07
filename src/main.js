@@ -52,6 +52,8 @@ const ui = {
   selectPostProcessing: $('select-post-processing'),
   toggleBloom: $('toggle-bloom'),
   toggleSsao: $('toggle-ssao'),
+  toggleFilmGrain: $('toggle-film-grain'),
+  toggleChroma: $('toggle-chroma'),
   sliderVolumeMaster: $('slider-volume-master'),
   settingVolumeMaster: $('setting-volume-master'),
   sliderVolumeSfx: $('slider-volume-sfx'),

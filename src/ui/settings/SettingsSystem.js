@@ -14,6 +14,9 @@ export class SettingsSystem {
       postProcessing: 'medium', // 'low' | 'medium' | 'high'
       bloomEnabled: true,
       ssaoEnabled: true,
+      filmGrainEnabled: false,
+      chromaEnabled: false,
+      filmGrainEnabled: true,
       volumeMaster: 100,
       volumeSfx: 100,
       subtitles: true,
@@ -54,6 +57,27 @@ export class SettingsSystem {
     if (this.ui.toggleSsao) {
       this.ui.toggleSsao.addEventListener('change', (e) => {
         this.settings.ssaoEnabled = e.target.checked;
+        this._applyPostProcessing();
+        this.save();
+      });
+    }
+    if (this.ui.toggleFilmGrain) {
+      this.ui.toggleFilmGrain.addEventListener('change', (e) => {
+        this.settings.filmGrainEnabled = e.target.checked;
+        this._applyPostProcessing();
+        this.save();
+      });
+    }
+    if (this.ui.toggleChroma) {
+      this.ui.toggleChroma.addEventListener('change', (e) => {
+        this.settings.chromaEnabled = e.target.checked;
+        this._applyPostProcessing();
+        this.save();
+      });
+    }
+    if (this.ui.toggleFilmGrain) {
+      this.ui.toggleFilmGrain.addEventListener('change', (e) => {
+        this.settings.filmGrainEnabled = e.target.checked;
         this._applyPostProcessing();
         this.save();
       });
@@ -176,6 +200,15 @@ export class SettingsSystem {
       if (this.renderer.postProcessor.ssaoPass) {
         this.renderer.postProcessor.ssaoPass.enabled = this.settings.postProcessing !== 'low' && this.settings.ssaoEnabled;
       }
+      if (this.renderer.postProcessor.filmPass) {
+        this.renderer.postProcessor.filmPass.enabled = this.settings.postProcessing !== 'low' && this.settings.filmGrainEnabled;
+      }
+      if (this.renderer.postProcessor.chromaPass) {
+        this.renderer.postProcessor.chromaPass.enabled = this.settings.postProcessing !== 'low' && this.settings.chromaEnabled;
+      }
+      if (this.renderer.postProcessor.filmPass) {
+        this.renderer.postProcessor.filmPass.enabled = this.settings.postProcessing !== 'low' && this.settings.filmGrainEnabled;
+      }
     }
   }
 
@@ -237,6 +270,8 @@ export class SettingsSystem {
         this.ui.selectPostProcessing.value = this.settings.postProcessing;
         if (this.ui.toggleBloom) this.ui.toggleBloom.checked = this.settings.bloomEnabled;
         if (this.ui.toggleSsao) this.ui.toggleSsao.checked = this.settings.ssaoEnabled;
+        if (this.ui.toggleFilmGrain) this.ui.toggleFilmGrain.checked = this.settings.filmGrainEnabled;
+        if (this.ui.toggleChroma) this.ui.toggleChroma.checked = this.settings.chromaEnabled;
         this.ui.sliderVolumeMaster.value = this.settings.volumeMaster;
         this.ui.settingVolumeMaster.textContent = `${this.settings.volumeMaster}%`;
         this.ui.sliderVolumeSfx.value = this.settings.volumeSfx;
