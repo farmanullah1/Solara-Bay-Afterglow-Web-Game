@@ -195,6 +195,7 @@ export class CombatSystem {
     // Police retaliate
     unit.state = 'pursue';
     unit.arrestTimer = 0;
+    if (this.app.particles) this.app.particles.emitSparks(unit.mesh.position);
 
     if (newHealth <= 0) {
       unit.deactivate();

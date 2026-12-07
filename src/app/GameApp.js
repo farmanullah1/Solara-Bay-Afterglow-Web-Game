@@ -3,6 +3,7 @@ import { FixedTimer, clamp, lerp } from '../engine/Time.js';
 import { Renderer } from '../engine/Renderer.js';
 import { CameraController } from '../engine/CameraController.js';
 import { WeatherSystem } from '../engine/WeatherSystem.js';
+import { ParticleEffects } from '../engine/ParticleEffects.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, CharacterController, VehicleController } from '../actors/CharacterController.js';
 import { makeBoat, BoatController } from '../actors/BoatController.js';
@@ -39,6 +40,7 @@ export class GameApp {
     this.renderer = new Renderer(canvas);
     this.worldBuilder = new WorldBuilder(this.renderer.worldGroup, this.renderer.scene);
     this.weather = new WeatherSystem(this.renderer.scene, this.worldBuilder, this.renderer);
+    this.particles = new ParticleEffects(this.renderer.scene);
     this.timer = new FixedTimer(60, 5);
     this.input = new InputManager(canvas);
     this.cameraController = new CameraController(this.renderer.camera, this.input, this.worldBuilder);
@@ -1121,9 +1123,15 @@ export class GameApp {
       if (this.playerState.inVehicle) {
         audio.setEngine(this.carState.velocity, true);
         audio.updateSiren(dt);
+        if (this.particles && Math.abs(this.carState.velocity) > 8 && (this.input.brakeHeld() || Math.abs(this.carState.steer) > 0.35)) {
+          if (Math.random() < 0.65) this.particles.emitTireSmoke(this.playerCar.position, this.carState.yaw);
+        }
       } else if (this.playerState.inBoat) {
         audio.setEngine(this.boat.state.velocity * 0.85, true);
         audio.setSiren(false);
+        if (this.particles && Math.abs(this.boat.state.velocity) > 4 && Math.random() < 0.8) {
+          this.particles.emitWaterWake(this.boatMesh.position, this.boat.state.yaw);
+        }
       } else {
         audio.setEngine(0, false);
         audio.setSiren(false);
@@ -1166,6 +1174,7 @@ export class GameApp {
     markerAnimate(this.mission.getCheckpointMarker(), this.totalTime, 1.7);
     this.updateWorldLighting(this.paused ? 0 : dt);
     if (this.weather) this.weather.update(this.paused ? 0 : dt, this.getFocusPosition());
+    if (this.particles) this.particles.update(this.paused ? 0 : dt);
     // Update player car headlight beam
     if (this.carHeadlight && this.playerCar) {
       const lightsOn = this.playerState.inVehicle && (this.headlightsManual !== null ? this.headlightsManual : (this.day < 0.45 || (this.weather && this.weather.getWeather() === 'rain')));
@@ -1201,6 +1210,7 @@ export class GameApp {
     this.input.uninstall();
     if (this.combat) this.combat.uninstall();
     if (this.weather) this.weather.dispose();
+    if (this.particles) this.particles.dispose();
     window.removeEventListener('resize', this._resizeBound);
     this.renderer.dispose();
   }
