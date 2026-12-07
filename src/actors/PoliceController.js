@@ -21,6 +21,10 @@ export class PoliceUnit {
     this.arrestTimer = 0;
     this.roadblockTimer = 0;
     this.pursuitAggression = 1.0;
+    // Startup art, light, and brake behavior
+    this.startupTimer = 0;
+    this.lightBarOn = false;
+    this.brakePitch = 0;
   }
 
   spawnNear(pos, dir) {
@@ -34,6 +38,13 @@ export class PoliceUnit {
     this.arrestTimer = 0;
     this.roadblockTimer = 0;
     this.pursuitAggression = 1.0;
+    // Startup sequence: light bar off for a short beat after arrival
+    this.startupTimer = 0.35;
+    this.lightBarOn = false;
+    this.brakePitch = 0;
+    const [red, blue] = this.mesh.userData.siren || [];
+    if (red) red.visible = false;
+    if (blue) blue.visible = false;
   }
 
   pursue(dt, targetPos, heatLevel, worldBuilder = null) {
@@ -82,16 +93,40 @@ export class PoliceUnit {
     this.velocity = 0;
   }
 
-  updateSiren(dt) {
+  updateSiren(dt, velocity) {
+    const [red, blue] = this.mesh.userData.siren || [];
+
+    // Startup sequence: light bar off for a short beat after arrival
+    if (this.startupTimer > 0) {
+      this.startupTimer -= dt;
+      if (this.startupTimer <= 0) {
+        this.lightBarOn = true;
+        if (red) red.visible = true;
+        if (blue) blue.visible = true;
+      }
+      return;
+    }
+
+    // Strong siren pulse once idle (stopped)
+    const isStopped = velocity < 0.5;
+    const interval = isStopped ? 0.10 : 0.20;
     this.lastSiren += dt;
-    if (this.lastSiren > 0.20) {
+    if (this.lastSiren >= interval && this.lightBarOn) {
       this.lastSiren = 0;
-      const [red, blue] = this.mesh.userData.siren || [];
       if (red && blue) {
         red.visible = Math.floor(Date.now() * 0.008) % 2 === 0;
         blue.visible = !red.visible;
       }
     }
+
+    // Brake/neutral behavior for stopped units: slight nose-down pitch when halted
+    if (isStopped && this.lightBarOn) {
+      this.brakePitch = Math.min(1, this.brakePitch + dt * 2.2);
+    } else {
+      this.brakePitch = Math.max(0, this.brakePitch - dt * 2.2);
+    }
+    const pitch = -this.brakePitch * 0.02;
+    this.mesh.rotation.x = lerpAngle(this.mesh.rotation.x, pitch, clamp(dt * 4, 0, 1));
   }
 
   deactivate() {
@@ -106,6 +141,10 @@ export class PoliceUnit {
     const [red, blue] = this.mesh.userData.siren || [];
     if (red) red.visible = false;
     if (blue) blue.visible = false;
+    this.startupTimer = 0;
+    this.lightBarOn = false;
+    this.brakePitch = 0;
+    this.mesh.rotation.x = 0;
   }
 }
 
@@ -223,7 +262,7 @@ export class PoliceController {
         }
       }
 
-      unit.updateSiren(dt);
+      unit.updateSiren(dt, unit.velocity);
     }
 
     return { pursuitDistance: closestDistance, arrest, roadblocks: this.roadblockUnits };
