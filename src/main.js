@@ -73,6 +73,8 @@ const dialogue = new DialogueSystem(ui);
 dialogue.install();
 const mapSystem = new MapSystem(ui.mapCanvas, app);
 const settings = new SettingsSystem(ui, audio, app.renderer, app);
+app.mapSystem = mapSystem;
+app.settings = settings;
 
 app.init().catch((err) => {
   console.error('Solara Bay failed to initialize:', err);

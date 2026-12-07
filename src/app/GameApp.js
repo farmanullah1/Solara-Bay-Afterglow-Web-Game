@@ -154,6 +154,7 @@ export class GameApp {
   }
 
   async init() {
+    this._wireUI();
     this.worldBuilder.build();
     this.streamer = new WorldStreamer(this.renderer.scene);
     this.junctions = buildJunctions(252, 30, 16);
@@ -167,7 +168,6 @@ export class GameApp {
     this.combat = new CombatSystem(this);
     this.combat.install();
     this.audioManager = new AudioManager();
-    this.audioManager.start();
     this.loadGame();
     this.renderer.cameraYaw = this.playerState.yaw;
 
@@ -181,7 +181,6 @@ export class GameApp {
     window.setTimeout(() => { if (this.ui.loading) this.ui.loading.remove(); }, 550);
 
     this.input.install();
-    this._wireUI();
     window.addEventListener('resize', this._resizeBound);
 
     this.renderer.setAnimationLoop(this._boundAnimate);
@@ -677,6 +676,9 @@ export class GameApp {
     ui.resumeButton.addEventListener('click', () => this.resumeGame());
     ui.saveButton.addEventListener('click', () => this.saveGame());
     ui.continueButton.addEventListener('click', () => { ui.complete.classList.add('hidden'); });
+    if (ui.mapCloseButton) {
+      ui.mapCloseButton.addEventListener('click', () => { if (this.mapSystem) this.mapSystem.hide(); });
+    }
     if (ui.selectMusicTrack) {
       ui.selectMusicTrack.addEventListener('change', (e) => {
         const val = e.target.value;

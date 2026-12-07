@@ -104,14 +104,13 @@ export class SettingsSystem {
   }
 
   _applyAudio() {
-    if (this.audio) {
-      // Master and SFX volume via gain nodes if available
-      const master = this.settings.volumeMaster / 100;
-      const sfx = this.settings.volumeSfx / 100;
-      // Apply to AudioContext destination
-      if (this.audio.ctx) {
-        this.audio.ctx.destination.gain.value = master;
-      }
+    const master = this.settings.volumeMaster / 100;
+    const sfx = this.settings.volumeSfx / 100;
+    if (this.audio && this.audio.master && this.audio.master.gain) {
+      this.audio.master.gain.value = master * 0.45;
+    }
+    if (this.app && this.app.audioManager) {
+      this.app.audioManager.setBusVolume('sfx', sfx);
     }
   }
 
