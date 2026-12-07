@@ -1218,6 +1218,16 @@ export class GameApp {
     window.addEventListener('keydown', (e) => {
       audio.start();
       this.audioManager.start();
+
+      // Skip attract mode with any key press
+      if (!this.running && this.attractCurve && !this.attractShown) {
+        this.attractShown = true;
+        try { localStorage.setItem('solara-bay-attract-shown', 'true'); } catch {}
+        this.running = true;
+        this.hud.toast('WELCOME TO SOLARA BAY');
+        return;
+      }
+
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (!this.input.keys[e.code]) {
         if (e.code === 'Escape') {
