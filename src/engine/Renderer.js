@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PostProcessor } from './PostProcessor.js';
 import { createEnvironmentMap, createSkyDome } from './ProceduralTextures.js';
+import { CSM } from 'three/examples/jsm/csm/CSM.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -11,6 +12,7 @@ export class Renderer {
     this.hemi = null;
     this.sun = null;
     this.adaptiveScale = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.csm = null;
     this._init();
   }
 
@@ -66,6 +68,19 @@ export class Renderer {
     this.sun.shadow.camera.far = 260;
     this.sun.shadow.bias = -0.00025;
     this.scene.add(this.sun);
+
+    // Cascaded Shadow Maps (CSM) - 4 cascades for long-distance shadows
+    this.csm = new CSM({
+      camera: this.camera,
+      parent: this.scene,
+      cascades: 4,
+      maxFar: 260,
+      mode: 'practical',
+      shadowMapSize: 2048,
+      shadowBias: -0.00025,
+      shadowNearCap: 0.1,
+    });
+    this.csm.setupMatrices();
 
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);

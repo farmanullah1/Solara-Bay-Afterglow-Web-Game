@@ -1988,8 +1988,10 @@ export class GameApp {
       this._minimapTimer = 0;
       this.drawMinimap();
     }
-          if (this.running && !this.paused) this.updatePerformance(dt);
-      if (this.running && !this.paused) this.maybeAdjustAutoQuality(dt);
+    if (this.running && !this.paused) this.updatePerformance(dt);
+    if (this.running && !this.paused) this.maybeAdjustAutoQuality(dt);
+    // Update cascaded shadow maps each frame
+    if (this.csm) this.csm.update();
     this.renderer.render(dt);
   }
 
