@@ -206,6 +206,22 @@ export class GameApp {
     this.loadGame();
     this.renderer.cameraYaw = this.playerState.yaw;
 
+    // Find a clear spawn position for the player after buildings are placed
+    const spawnPos = this.findClearSpawnPosition();
+    this.player.position.set(spawnPos.x, 0, spawnPos.z);
+    this.playerState.yaw = 0;
+
+    // Place car near player
+    let carSpawn = spawnPos.clone().add(new THREE.Vector3(4, 0, 0));
+    let carAttempts = 0;
+    while (carAttempts < 20 && this.worldBuilder.collidesWithBuildings(carSpawn, 2.0)) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 4 + Math.random() * 6;
+      carSpawn.set(spawnPos.x + Math.cos(angle) * dist, 0, spawnPos.z + Math.sin(angle) * dist);
+      carAttempts++;
+    }
+    this.playerCar.position.copy(carSpawn);
+
     this.hud.updateMission(this.mission);
     this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
     this.hud.setWanted(this.playerState.wanted);
@@ -1280,6 +1296,31 @@ export class GameApp {
     if (this.particles) this.particles.dispose();
     window.removeEventListener('resize', this._resizeBound);
     this.renderer.dispose();
+  }
+
+  // Find a clear spawn position for the player after buildings are placed
+  findClearSpawnPosition() {
+    const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+    const rand = (min, max) => min + Math.random() * (max - min);
+
+    // Try the center plaza first (always clear of buildings)
+    const center = new THREE.Vector3(0, 0, 0);
+    if (!this.worldBuilder.collidesWithBuildings(center, 2.0)) {
+      return center;
+    }
+
+    // Try random positions in the playable area
+    for (let i = 0; i < 100; i++) {
+      const x = rand(-90, 90);
+      const z = rand(-90, 90);
+      const pos = v3(x, 0, z);
+      if (!this.worldBuilder.collidesWithBuildings(pos, 2.0)) {
+        return pos;
+      }
+    }
+
+    // Fallback: return center (might be inside a building but better than nothing)
+    return new THREE.Vector3(0, 0, 0);
   }
 }
 
