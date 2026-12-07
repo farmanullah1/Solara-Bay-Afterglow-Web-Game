@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PostProcessor } from './PostProcessor.js';
+import { createEnvironmentMap, createSkyDome } from './ProceduralTextures.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -32,15 +33,22 @@ export class Renderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setPixelRatio(this.adaptiveScale);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xf5a789);
-    this.scene.fog = new THREE.FogExp2(0x9d7180, 0.0032);
+    this.scene.fog = new THREE.FogExp2(0x9d7180, 0.0028);
 
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 420);
+    this.envMapRT = createEnvironmentMap(this.renderer);
+    this.scene.environment = this.envMapRT.texture;
+    this.scene.environmentIntensity = 0.85;
+
+    this.skyDome = createSkyDome();
+    this.scene.add(this.skyDome.mesh);
+
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 460);
     this.camera.position.set(0, 7, 64);
 
     this.hemi = new THREE.HemisphereLight(0xffd9c0, 0x233247, 1.65);
@@ -49,7 +57,7 @@ export class Renderer {
     this.sun = new THREE.DirectionalLight(0xffc59b, 3.1);
     this.sun.position.set(-75, 115, 55);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.camera.left = -115;
     this.sun.shadow.camera.right = 115;
     this.sun.shadow.camera.top = 115;
@@ -102,6 +110,15 @@ export class Renderer {
   }
 
   dispose() {
+    if (this.envMapRT) {
+      this.envMapRT.dispose();
+      this.envMapRT = null;
+    }
+    if (this.skyDome) {
+      this.skyDome.mesh.geometry.dispose();
+      this.skyDome.mesh.material.dispose();
+      this.skyDome = null;
+    }
     if (this.postProcessor) {
       this.postProcessor.dispose();
       this.postProcessor = null;

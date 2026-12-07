@@ -592,8 +592,18 @@ export class GameApp {
     this.renderer.hemi.intensity = .62 + day * 1.14;
     this.renderer.sun.intensity = .35 + day * 3.0;
     this.renderer.sun.position.set(-70 + Math.cos(this.gameSeconds / 86400 * Math.PI * 2) * 40, 28 + day * 95, 45);
+    if (this.renderer.skyDome) {
+      const su = this.renderer.skyDome.uniforms;
+      su.uDay.value = day;
+      su.uTime.value = this.totalTime;
+      su.uSunDir.value.copy(this.renderer.sun.position).normalize();
+    }
     const waterUniforms = this.worldBuilder.getWaterUniforms();
-    if (waterUniforms) waterUniforms.uTime.value = this.totalTime;
+    if (waterUniforms) {
+      waterUniforms.uTime.value = this.totalTime;
+      waterUniforms.uDay.value = day;
+      waterUniforms.uSunDir.value.copy(this.renderer.sun.position).normalize();
+    }
     this.gameSeconds = (this.gameSeconds + dt * 6.5) % 86400;
     const hours = Math.floor(this.gameSeconds / 3600), minutes = Math.floor((this.gameSeconds % 3600) / 60);
     this.ui.clock.textContent = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;

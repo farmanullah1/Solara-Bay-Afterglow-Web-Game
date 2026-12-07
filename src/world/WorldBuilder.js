@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp } from '../engine/Time.js';
 import { DISTRICTS, getDistrictForPos } from './RoadNetwork.js';
+import { createAsphaltTextures, createSidewalkTextures } from '../engine/ProceduralTextures.js';
 
 const WORLD_SIZE = 252;
 const ROAD_GAP = 30;
@@ -9,10 +10,24 @@ const SIDEWALK_WIDTH = 5;
 
 const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 
+const asphaltTex = createAsphaltTextures();
+const sidewalkTex = createSidewalkTextures();
+
 const shared = {
-  ground: mat(0x777d7d),
-  road: mat(0x202833, 0.96),
-  sidewalk: mat(0xa0a2a0),
+  ground: mat(0x636c70, 0.94),
+  road: new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: asphaltTex.map,
+    roughnessMap: asphaltTex.roughnessMap,
+    roughness: 0.68,
+    metalness: 0.1,
+  }),
+  sidewalk: new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: sidewalkTex.map,
+    roughness: 0.88,
+    metalness: 0.04,
+  }),
   lane: mat(0xf5d3a6, 0.7, 0.05),
   white: mat(0xe9e9e4, 0.5),
   dark: mat(0x111722, 0.7),
@@ -88,11 +103,59 @@ function addGroundAndCoast(worldGroup, scene) {
   const promenade = new THREE.Mesh(new THREE.PlaneGeometry(40, WORLD_SIZE), mat(0xb5a89b, 0.95));
   promenade.rotation.x = -Math.PI / 2; promenade.position.set(-116, -0.105, 0); worldGroup.add(promenade);
 
-  const waterUniforms = { uTime: { value: 0 } };
+  const waterUniforms = {
+    uTime: { value: 0 },
+    uDay: { value: 0.5 },
+    uSunDir: { value: new THREE.Vector3(-0.6, 0.3, 0.5).normalize() },
+  };
   const waterMat = new THREE.ShaderMaterial({
     uniforms: waterUniforms,
-    vertexShader: `varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader: `uniform float uTime; varying vec2 vUv; void main(){float a=sin(vUv.x*42.0+uTime*0.55)*0.035+sin(vUv.y*65.0-uTime*0.7)*0.025;float glint=pow(max(0.0,sin((vUv.x+vUv.y)*72.0+uTime)),18.0)*0.11;vec3 deep=vec3(0.025,0.15,0.23);vec3 light=vec3(0.16,0.38,0.46);vec3 col=mix(deep,light,clamp(vUv.y*0.6+0.2+a+glint,0.0,1.0));gl_FragColor=vec4(col,1.0);}`
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uDay;
+      uniform vec3 uSunDir;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      void main() {
+        vec2 p = vWorldPos.xz * 0.14;
+        float w1 = sin(p.x * 1.9 + uTime * 1.1) * cos(p.y * 1.4 - uTime * 0.8);
+        float w2 = sin(p.x * 3.7 - uTime * 1.7 + p.y * 2.6) * 0.5;
+        float w3 = cos(p.x * 7.2 + uTime * 2.3 - p.y * 5.8) * 0.25;
+        vec3 n = normalize(vec3((w1 + w2 + w3) * 0.12, 1.0, (w2 - w1 + w3) * 0.12));
+
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.2);
+
+        vec3 deep = mix(vec3(0.015, 0.06, 0.12), vec3(0.02, 0.16, 0.26), uDay);
+        vec3 shallow = mix(vec3(0.06, 0.15, 0.24), vec3(0.12, 0.42, 0.50), uDay);
+        vec3 skyReflect = mix(vec3(0.24, 0.16, 0.38), vec3(0.95, 0.62, 0.52), uDay);
+
+        float shore = smoothstep(0.0, 0.18, vUv.x);
+        vec3 base = mix(shallow, deep, shore);
+        vec3 col = mix(base, skyReflect, clamp(fresnel * 0.78, 0.0, 0.85));
+
+        // Sun specular path
+        vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
+        float spec = pow(max(dot(n, halfVec), 0.0), 96.0);
+        col += vec3(1.0, 0.78, 0.52) * spec * (0.45 + uDay * 1.35);
+
+        // Subtle shoreline foam near promenade
+        float foam = smoothstep(0.93, 0.995, vUv.x) * (0.55 + 0.45 * sin(vWorldPos.z * 0.8 + uTime * 2.2));
+        col = mix(col, vec3(0.86, 0.92, 0.95), foam * (0.35 + uDay * 0.35));
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
   });
   const water = new THREE.Mesh(new THREE.PlaneGeometry(140, WORLD_SIZE + 25, 1, 1), waterMat);
   water.rotation.x = -Math.PI / 2; water.position.set(-198, -0.24, 0); worldGroup.add(water);
@@ -106,7 +169,9 @@ function addGroundAndCoast(worldGroup, scene) {
     tempObject.position.set(0, -0.095, i * ROAD_GAP); tempObject.rotation.set(-Math.PI / 2, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); roadsX.setMatrixAt(i + 3, tempObject.matrix);
     tempObject.position.set(i * ROAD_GAP, -0.094, 0); tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); roadsZ.setMatrixAt(i + 3, tempObject.matrix);
   }
-  roadsX.instanceMatrix.needsUpdate = true; roadsZ.instanceMatrix.needsUpdate = true; worldGroup.add(roadsX, roadsZ);
+  roadsX.instanceMatrix.needsUpdate = true; roadsZ.instanceMatrix.needsUpdate = true;
+  roadsX.receiveShadow = true; roadsZ.receiveShadow = true;
+  worldGroup.add(roadsX, roadsZ);
 
   const sidewalkGeo = new THREE.PlaneGeometry(WORLD_SIZE, SIDEWALK_WIDTH);
   const swX = new THREE.InstancedMesh(sidewalkGeo, shared.sidewalk, 14);
@@ -121,7 +186,9 @@ function addGroundAndCoast(worldGroup, scene) {
     tempObject.position.set(x - ROAD_WIDTH / 2 - SIDEWALK_WIDTH / 2, -0.083, 0); tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); swZ.setMatrixAt(swi + 1, tempObject.matrix);
     swi += 2;
   }
-  swX.instanceMatrix.needsUpdate = true; swZ.instanceMatrix.needsUpdate = true; worldGroup.add(swX, swZ);
+  swX.instanceMatrix.needsUpdate = true; swZ.instanceMatrix.needsUpdate = true;
+  swX.receiveShadow = true; swZ.receiveShadow = true;
+  worldGroup.add(swX, swZ);
 
   const dashGeo = new THREE.BoxGeometry(3.2, 0.035, 0.16);
   const dashCount = 7 * 16 * 2;
@@ -211,6 +278,17 @@ function addBuildings(worldGroup, scene) {
     return Math.max(0, Math.min(3, cz)) * 4 + Math.max(0, Math.min(3, cx));
   }
 
+  const neonMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xffffff,
+    emissiveIntensity: 2.2,
+    roughness: 0.2,
+  });
+  const neonGeo = new THREE.BoxGeometry(1, 0.24, 0.24);
+  const neonStrips = new THREE.InstancedMesh(neonGeo, neonMat, 64);
+  const neonPalette = [0x00f0ff, 0xff3fa4, 0xffb347, 0x7b61ff];
+  let neonCount = 0;
+
   let bCount = 0;
 
   for (let bx = -3; bx <= 3; bx++) {
@@ -244,6 +322,18 @@ function addBuildings(worldGroup, scene) {
       cb.count++;
 
       buildingCollision.push({ x, z, hx: width * 0.5 + 1.2, hz: depth * 0.5 + 1.2, h: height });
+
+      // Neon rooftop / mid-rise trim on select buildings for Vice City bloom
+      if (neonCount < 64 && (height > 26 || Math.random() < 0.45)) {
+        const neonColor = new THREE.Color(neonPalette[neonCount % neonPalette.length]);
+        tempObject.position.set(x, height - 0.55, z + depth * 0.5 + 0.08);
+        tempObject.rotation.set(0, 0, 0);
+        tempObject.scale.set(width * 0.82, 1, 1);
+        tempObject.updateMatrix();
+        neonStrips.setMatrixAt(neonCount, tempObject.matrix);
+        neonStrips.setColorAt(neonCount, neonColor);
+        neonCount++;
+      }
 
       const faces = [
         { nx: 1, nz: 0, ox: width / 2, oz: 0, rotY: 0 },
@@ -297,9 +387,15 @@ function addBuildings(worldGroup, scene) {
     cdw.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  neonStrips.count = neonCount;
+  neonStrips.instanceMatrix.needsUpdate = true;
+  if (neonStrips.instanceColor) neonStrips.instanceColor.needsUpdate = true;
+  worldGroup.add(neonStrips);
+
   worldGroup.userData = worldGroup.userData || {};
   worldGroup.userData.chunkBuildings = chunkBuildings;
   worldGroup.userData.chunkGroups = chunkGroups;
+  worldGroup.userData.neonStrips = neonStrips;
 }
 
 function addPalm(x, z, scale = 1) {
