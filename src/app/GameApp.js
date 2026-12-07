@@ -7,7 +7,7 @@ import { makeHumanoid, makeCar, CharacterController, VehicleController } from '.
 import { PoliceController } from '../actors/PoliceController.js';
 import { PedestrianAI } from '../actors/PedestrianAI.js';
 import { MissionSystem, markerAnimate } from '../gameplay/MissionSystem.js';
-import { WantedSystem } from '../gameplay/MissionSystem.js';
+import { wantedSystem } from '../gameplay/WantedSystem.js';
 import { SaveManager } from '../persistence/SaveManager.js';
 import { InputManager } from './InputManager.js';
 import { eventBus } from './EventBus.js';
@@ -51,8 +51,8 @@ export class GameApp {
     this.policeCar = makeCar(0x263c60, true);
     this.policeCar.visible = false;
     this.renderer.scene.add(this.policeCar);
-    this.police = new PoliceController(this.policeCar);
-    this.policeState = { active: false, velocity: 0, lastSiren: 0 };
+    this.police = new PoliceController();
+    this.police.addUnit(this.policeCar);
 
     // Traffic & pedestrians
     this.traffic = [];
@@ -65,7 +65,6 @@ export class GameApp {
 
     // Mission
     this.mission = new MissionSystem();
-    this.wanted = new WantedSystem();
     this.renderer.scene.add(this.mission.getContact());
     this.renderer.scene.add(this.mission.getCheckpointMarker());
 
@@ -300,9 +299,9 @@ export class GameApp {
     if (!def) { this.hud.toast('MISSION DATA UNAVAILABLE'); return; }
     this.mission.loadDefinition(def);
     this.mission.start();
-    this.wanted.set(def.heatOnStart || 1);
-    this.policeState.active = true;
-    this.police.spawnNear(this.getFocusPosition(), new THREE.Vector3(-1, 0, 1).normalize());
+    wantedSystem.setWanted(def.heatOnStart || 1);
+    this.hud.setWanted(wantedSystem.getLevel());
+    this.police.spawnUnits(1, this.getFocusPosition(), new THREE.Vector3(-1, 0, 1).normalize());
     this.hud.toast(`JOB ACCEPTED · ${def.title}`);
     this.hud.updateMission(this.mission);
   }
@@ -310,9 +309,9 @@ export class GameApp {
   finishMission() {
     const result = this.mission.finish();
     this.playerState.cash += result.reward;
-    this.wanted.set(0);
-    this.police.deactivate();
-    this.hud.setWanted(0);
+    wantedSystem.setWanted(0);
+    this.police.deactivateAll();
+    this.hud.setWanted(wantedSystem.getLevel());
     this.hud.updateMission(this.mission);
     const def = this.mission.getDefinition();
     const copy = (def && def.completionCopy) ? def.completionCopy.replace('${cash}', result.reward.toLocaleString('en-US')) : `You cleared the mission and earned $${result.reward.toLocaleString('en-US')}.`;
@@ -329,9 +328,9 @@ export class GameApp {
 
   failMission() {
     this.mission.fail();
-    this.wanted.set(0);
-    this.police.deactivate();
-    this.hud.setWanted(0);
+    wantedSystem.setWanted(0);
+    this.police.deactivateAll();
+    this.hud.setWanted(wantedSystem.getLevel());
     this.hud.updateMission(this.mission);
     this.hud.toast('JOB FAILED · TIME EXPIRED');
   }
@@ -478,19 +477,44 @@ export class GameApp {
   }
 
   updatePolice(dt) {
-    if (!this.policeState.active || !this.mission.isActive()) return;
     const target = this.getFocusPosition();
-    this.police.update(dt, target, this.playerState.inVehicle);
-    const distance = target.distanceTo(this.policeCar.position);
-    this.policeState.lastSiren += dt;
-    if (this.policeState.lastSiren > .22) {
-      this.policeState.lastSiren = 0;
-      const [red, blue] = this.policeCar.userData.siren || [];
-      if (red && blue) { red.visible = Math.floor(this.totalTime * 8) % 2 === 0; blue.visible = !red.visible; }
+    const playerSpeed = this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
+
+    // Update wanted/heat system
+    wantedSystem.update(dt, target, this.playerState.inVehicle, playerSpeed, this.police);
+
+    // Spawn police based on heat when a witness reports or mission is active
+    if (wantedSystem.isActive() && this.police.getUnits().every(u => u.state === 'idle')) {
+      const pos = target.clone();
+      this.police.spawnUnits(wantedSystem.getLevel(), pos, new THREE.Vector3(-1, 0, 1).normalize());
     }
-    if (distance < 4.5 && this.playerState.inVehicle) {
-      this.carState.velocity *= .988;
+
+    // Update police units
+    const result = this.police.update(dt, target, wantedSystem.getLevel(), this.playerState.inVehicle, playerSpeed);
+
+    // Arrest consequence
+    if (result.arrest) {
+      this.playerState.cash = Math.max(0, this.playerState.cash - 500);
+      wantedSystem.setWanted(0);
+      this.police.deactivateAll();
+      this.hud.setWanted(0);
+      this.hud.toast('ARRESTED · $500 FINE');
+      this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(target));
+      this.saveManager.save({
+        cash: this.playerState.cash, health: this.playerState.health,
+        x: target.x, z: target.z,
+        yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw,
+        completed: this.mission.state.completed,
+      });
     }
+
+    // Slow player when police very close
+    if (result.pursuitDistance !== null && result.pursuitDistance < 4.5 && this.playerState.inVehicle) {
+      this.carState.velocity *= 0.988;
+    }
+
+    // Set wanted stars on HUD
+    this.hud.setWanted(wantedSystem.getLevel());
   }
 
   updateMission(dt) {
@@ -527,7 +551,7 @@ export class GameApp {
       this.mission.getContact().position,
       checkpoints,
       this.policeCar.position,
-      this.policeState.active,
+      wantedSystem.isActive(),
       this.getFocusPosition(),
       this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw,
       this.playerState.inVehicle
@@ -556,6 +580,19 @@ export class GameApp {
       this.vehicle.update(dt, this.input);
       this.updateTraffic(dt);
       this.updatePedestrians(dt);
+
+      // Witness reports: pedestrians report reckless driving (fast + close)
+      if (this.playerState.inVehicle && Math.abs(this.carState.velocity) > 7) {
+        const focus = this.getFocusPosition();
+        const npcs = this.pedestrianAI.getNPCs();
+        for (const npc of npcs) {
+          if (npc.position.distanceTo(focus) < 10) {
+            wantedSystem.reportEvent('reckless_driving', npc.position, 0.3, 3.0);
+            break;
+          }
+        }
+      }
+
       this.updatePolice(dt);
       this.updateMission(dt);
     }

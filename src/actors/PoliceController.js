@@ -8,46 +8,181 @@ const lerpAngle = (a, b, t) => {
   return a + d * t;
 };
 
-export class PoliceController {
+export class PoliceUnit {
   constructor(mesh) {
     this.mesh = mesh;
     this.mesh.visible = false;
-    this.state = { active: false, velocity: 0, lastSiren: 0 };
-  }
-
-  update(dt, targetPos, inVehicle) {
-    if (!this.state.active) return;
-    const toTarget = v3(targetPos.x - this.mesh.position.x, 0, targetPos.z - this.mesh.position.z);
-    const distance = toTarget.length();
-    if (distance > 1) {
-      const desiredYaw = Math.atan2(toTarget.x, toTarget.z);
-      this.mesh.rotation.y = lerpAngle(this.mesh.rotation.y, desiredYaw, clamp(dt * 1.4, 0, 1));
-      this.state.velocity = lerp(this.state.velocity, 17, dt * .42);
-      const forward = v3(Math.sin(this.mesh.rotation.y), 0, Math.cos(this.mesh.rotation.y));
-      const next = this.mesh.position.clone().addScaledVector(forward, this.state.velocity * dt);
-      this.mesh.position.copy(next);
-    }
-    this.state.lastSiren += dt;
-    if (this.state.lastSiren > .22) {
-      this.state.lastSiren = 0;
-      const [red, blue] = this.mesh.userData.siren || [];
-      if (red && blue) { red.visible = Math.floor(Date.now() * 0.008) % 2 === 0; blue.visible = !red.visible; }
-    }
-    if (distance < 4.5 && inVehicle) {
-      // slow player slightly
-    }
+    this.state = 'idle'; // idle | pursue | search | arrest
+    this.velocity = 0;
+    this.lastSiren = 0;
+    this.targetPos = null;
+    this.searchTimer = 0;
+    this.arrestTimer = 0;
   }
 
   spawnNear(pos, dir) {
     this.mesh.position.copy(pos).addScaledVector(dir, -42);
     this.mesh.position.y = 0;
     this.mesh.visible = true;
-    this.state.active = true;
-    this.state.velocity = 0;
+    this.state = 'pursue';
+    this.velocity = 0;
+    this.targetPos = pos.clone();
+    this.searchTimer = 0;
+    this.arrestTimer = 0;
+  }
+
+  pursue(dt, targetPos) {
+    this.targetPos = targetPos.clone();
+    const toTarget = v3(targetPos.x - this.mesh.position.x, 0, targetPos.z - this.mesh.position.z);
+    const distance = toTarget.length();
+    if (distance > 1) {
+      const desiredYaw = Math.atan2(toTarget.x, toTarget.z);
+      this.mesh.rotation.y = lerpAngle(this.mesh.rotation.y, desiredYaw, clamp(dt * 1.4, 0, 1));
+      this.velocity = Math.min(this.velocity + dt * 0.5, 17);
+      const forward = v3(Math.sin(this.mesh.rotation.y), 0, Math.cos(this.mesh.rotation.y));
+      const next = this.mesh.position.clone().addScaledVector(forward, this.velocity * dt);
+      this.mesh.position.copy(next);
+    }
+    return distance;
+  }
+
+  search(dt) {
+    if (!this.targetPos) return;
+    const toTarget = v3(this.targetPos.x - this.mesh.position.x, 0, this.targetPos.z - this.mesh.position.z);
+    const distance = toTarget.length();
+    this.searchTimer += dt;
+    if (distance > 1) {
+      const desiredYaw = Math.atan2(toTarget.x, toTarget.z);
+      this.mesh.rotation.y = lerpAngle(this.mesh.rotation.y, desiredYaw, clamp(dt * 0.8, 0, 1));
+      this.velocity = Math.min(this.velocity + dt * 0.4, 12);
+      const forward = v3(Math.sin(this.mesh.rotation.y), 0, Math.cos(this.mesh.rotation.y));
+      const next = this.mesh.position.clone().addScaledVector(forward, this.velocity * dt);
+      this.mesh.position.copy(next);
+    } else {
+      this.velocity = 0;
+    }
+  }
+
+  updateSiren(dt) {
+    this.lastSiren += dt;
+    if (this.lastSiren > 0.22) {
+      this.lastSiren = 0;
+      const [red, blue] = this.mesh.userData.siren || [];
+      if (red && blue) {
+        red.visible = Math.floor(Date.now() * 0.008) % 2 === 0;
+        blue.visible = !red.visible;
+      }
+    }
   }
 
   deactivate() {
-    this.state.active = false;
+    this.state = 'idle';
     this.mesh.visible = false;
+    this.velocity = 0;
+    this.targetPos = null;
+    this.searchTimer = 0;
+    this.arrestTimer = 0;
+    const [red, blue] = this.mesh.userData.siren || [];
+    if (red) red.visible = false;
+    if (blue) blue.visible = false;
   }
+}
+
+export class PoliceController {
+  constructor() {
+    this.units = [];
+    this.maxUnitsByHeat = { 1: 1, 2: 2, 3: 2, 4: 3, 5: 4 };
+  }
+
+  addUnit(mesh) {
+    this.units.push(new PoliceUnit(mesh));
+  }
+
+  getUnitCountForHeat(heatLevel) {
+    return this.maxUnitsByHeat[heatLevel] || 1;
+  }
+
+  spawnUnits(count, pos, dir) {
+    let spawned = 0;
+    for (const unit of this.units) {
+      if (unit.state === 'idle' && spawned < count) {
+        unit.spawnNear(pos, dir);
+        spawned++;
+      }
+    }
+    return spawned;
+  }
+
+  update(dt, targetPos, heatLevel, playerInVehicle, playerSpeed) {
+    const needed = this.getUnitCountForHeat(heatLevel);
+    let activeCount = 0;
+
+    // Spawn/activate units based on heat
+    for (const unit of this.units) {
+      if (unit.state !== 'idle') activeCount++;
+    }
+
+    if (heatLevel > 0 && activeCount < needed && targetPos) {
+      const dir = new THREE.Vector3(-1, 0, 1).normalize();
+      this.spawnUnits(needed - activeCount, targetPos, dir);
+    }
+
+    // Deactivate if heat is 0
+    if (heatLevel === 0) {
+      for (const unit of this.units) unit.deactivate();
+      return { pursuitDistance: null, arrest: false };
+    }
+
+    // Update active units
+    let closestDistance = null;
+    let arrest = false;
+    for (const unit of this.units) {
+      if (unit.state === 'idle') continue;
+      activeCount++;
+
+      if (unit.state === 'pursue') {
+        const dist = unit.pursue(dt, targetPos);
+        if (dist !== null && dist < closestDistance || closestDistance === null) {
+          closestDistance = dist;
+        }
+        if (dist < 4.5 && playerInVehicle) {
+          // Attempt arrest
+          unit.arrestTimer += dt;
+          if (unit.arrestTimer > 3.0) {
+            arrest = true;
+            unit.state = 'arrest';
+          }
+        } else {
+          unit.arrestTimer = 0;
+        }
+      } else if (unit.state === 'search') {
+        unit.search(dt);
+        const dist = targetPos ? targetPos.distanceTo(unit.mesh.position) : 999;
+        if (dist !== null && (closestDistance === null || dist < closestDistance)) {
+          closestDistance = dist;
+        }
+      }
+
+      unit.updateSiren(dt);
+    }
+
+    return { pursuitDistance: closestDistance, arrest };
+  }
+
+  setSearch(pos, radius) {
+    for (const unit of this.units) {
+      if (unit.state !== 'idle') {
+        unit.state = 'search';
+        unit.targetPos = pos ? pos.clone() : null;
+        unit.searchTimer = 0;
+        unit.velocity = 0;
+      }
+    }
+  }
+
+  deactivateAll() {
+    for (const unit of this.units) unit.deactivate();
+  }
+
+  getUnits() { return this.units; }
 }
