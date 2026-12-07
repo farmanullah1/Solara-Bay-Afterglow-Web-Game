@@ -4,6 +4,7 @@ import { Renderer } from '../engine/Renderer.js';
 import { CameraController } from '../engine/CameraController.js';
 import { WeatherSystem } from '../engine/WeatherSystem.js';
 import { ParticleEffects } from '../engine/ParticleEffects.js';
+import { DebrisPool } from '../engine/DebrisPool.js';
 import { PhysicsWorld } from '../engine/PhysicsWorld.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, CharacterController, VehicleController } from '../actors/CharacterController.js';
@@ -68,6 +69,8 @@ export class GameApp {
     this.weather = new WeatherSystem(this.renderer.scene, this.worldBuilder, this.renderer);
     /** @type {ParticleEffects} Particle effects system */
     this.particles = new ParticleEffects(this.renderer.scene);
+    /** @type {DebrisPool} Pooled debris for destructible prop reactions */
+    this.debrisPool = new DebrisPool(this.renderer.scene);
     /** @type {PhysicsWorld} Physics simulation world */
     this.physics = new PhysicsWorld(this.worldBuilder, this.renderer.scene);
     /** @type {FixedTimer} Fixed timestep manager */
@@ -231,6 +234,10 @@ export class GameApp {
     /** @type {boolean} Whether the game is paused */
     this.paused = false;
 
+    // Attract mode tracking
+    /** @type {boolean} Whether attract mode has been shown before */
+    this.attractShown = false;
+
     // Difficulty multipliers (from SettingsSystem)
     /** @type {Object} Difficulty settings and multipliers */
     this.difficulty = {
@@ -335,6 +342,15 @@ export class GameApp {
       this.combat.install();
       this.audioManager = new AudioManager();
       this.loadGame();
+
+      // Load attract mode flag
+      try {
+        const saved = localStorage.getItem('solara-bay-attract-shown');
+        this.attractShown = saved === 'true';
+      } catch (e) {
+        this.attractShown = false;
+      }
+
       this.renderer.cameraYaw = this.playerState.yaw;
 
       // Find a clear spawn position for the player after buildings are placed
@@ -1941,7 +1957,7 @@ export class GameApp {
     }
     if (this.running && !this.paused && !this.mapSystem.isVisible() && !this.settings.isVisible()) {
       this.updateCamera(dt);
-    } else if (!this.running && this.attractCurve) {
+    } else if (!this.running && this.attractCurve && !this.attractShown) {
       const t = (this.totalTime * 0.028) % 1;
       const pos = this.attractCurve.getPointAt(t);
       const look = this.attractCurve.getPointAt((t + 0.06) % 1);

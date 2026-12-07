@@ -589,6 +589,8 @@ function addStreetlights(worldGroup, scene) {
   worldGroup.userData.streetlightLights = lampLights;
 }
 
+const destructiblePropMeshes = [];
+
 function addStreetFurniture(worldGroup) {
   const rand = (min, max) => min + Math.random() * (max - min);
 
@@ -608,6 +610,55 @@ function addStreetFurniture(worldGroup) {
   });
   benches.instanceMatrix.needsUpdate = true; worldGroup.add(benches);
 
+  // Destructible street props: bins and crates placed along sidewalks
+  const propRecords = [];
+  const trashBinMat = mat(0x3a3a3a, 0.85, 0.08);
+  const crateMat = mat(0x7a5a3a, 0.92, 0.02);
+  for (let i = -3; i <= 3; i++) {
+    const z = i * ROAD_GAP;
+    // Bins near intersections/sidewalks
+    if (Math.random() < 0.55) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const x = side * (ROAD_WIDTH / 2 + SIDEWALK_WIDTH / 2 + 1.2);
+      const off = (Math.random() - 0.5) * 6;
+      propRecords.push({ kind: 'bin', x: x + off, z: z + off, rot: Math.random() * Math.PI * 2, mat: trashBinMat });
+    }
+    // Crates near sidewalks
+    if (Math.random() < 0.45) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const x = side * (ROAD_WIDTH / 2 + SIDEWALK_WIDTH / 2 + 2.4);
+      const off = (Math.random() - 0.5) * 8;
+      propRecords.push({ kind: 'crate', x: x + off, z: z + off + (Math.random() - 0.5) * 4, rot: Math.random() * Math.PI * 2, mat: crateMat });
+    }
+  }
+  // Some extra props near the marina edge and downtown
+  for (let i = 0; i < 10; i++) {
+    const x = -112 + Math.random() * 24;
+    const z = -112 + i * 10 + rand(-3, 3);
+    if (Math.random() < 0.5) {
+      propRecords.push({ kind: 'bin', x, z, rot: Math.random() * Math.PI * 2, mat: trashBinMat });
+    } else {
+      propRecords.push({ kind: 'crate', x, z, rot: Math.random() * Math.PI * 2, mat: crateMat });
+    }
+  }
+
+  const binGeo = new THREE.CylinderGeometry(0.55, 0.62, 0.75, 9);
+  const crateGeo = new THREE.BoxGeometry(0.9, 0.7, 0.9);
+  for (const p of propRecords) {
+    const geo = p.kind === 'bin' ? binGeo : crateGeo;
+    const mesh = new THREE.Mesh(geo, p.mat);
+    mesh.position.set(p.x, 0.375, p.z);
+    mesh.rotation.y = p.rot;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.isDestructible = true;
+    mesh.userData.propKind = p.kind;
+    mesh.userData.propMaxHealth = 100;
+    mesh.userData.propHealth = 100;
+    worldGroup.add(mesh);
+    destructiblePropMeshes.push(mesh);
+  }
+
   for (let i = 0; i < 26; i++) {
     const x = -112 + Math.random() * 24;
     const z = -112 + i * 10 + rand(-3, 3);
@@ -619,6 +670,7 @@ function addStreetFurniture(worldGroup) {
     addPalm(x, z, rand(0.7, 0.95));
   }
   buildPalmInstances(worldGroup);
+  return propRecords;
 }
 
 function addMarinaSign(worldGroup) {
@@ -723,15 +775,18 @@ export class WorldBuilder {
   constructor(worldGroup, scene) {
     this.worldGroup = worldGroup;
     this.scene = scene;
+    this.destructibleProps = destructiblePropMeshes;
   }
 
   build() {
+    destructiblePropMeshes.length = 0;
     addGroundAndCoast(this.worldGroup, this.scene);
     addBuildings(this.worldGroup, this.scene);
     addStreetlights(this.worldGroup, this.scene);
     addStreetFurniture(this.worldGroup);
     addDistantSkyline(this.worldGroup);
     addMarinaSign(this.worldGroup);
+    this.destructibleProps = destructiblePropMeshes.slice();
   }
 
   getBuildingCollision() { return buildingCollision; }
@@ -741,5 +796,6 @@ export class WorldBuilder {
   getStreetlightLights() { return this.worldGroup.userData && this.worldGroup.userData.streetlightLights; }
   getTrafficLights() { return this.worldGroup.userData && this.worldGroup.userData.trafficLights; }
   getChunkGroups() { return this.worldGroup.userData && this.worldGroup.userData.chunkGroups; }
+  getDestructibleProps() { return this.destructibleProps; }
   collidesWithBuildings(pos, radius) { return collidesWithBuildings(pos, radius); }
 }

@@ -2,10 +2,14 @@ import * as THREE from 'three';
 import { getWeapon, getTargetHealth, equipmentCatalog } from '../../data/combat/equipment-catalog.js';
 import { wantedSystem } from '../WantedSystem.js';
 import { audio } from '../../audio/AudioSystem.js';
+import { BulletDecals } from '../../engine/BulletDecals.js';
+import { DestructibleProps } from '../destruction/DestructibleProps.js';
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const tempVec = new THREE.Vector3();
 const tempRay = new THREE.Raycaster();
+const FORWARD = new THREE.Vector3(0, 0, 1);
+const UP = new THREE.Vector3(0, 1, 0);
 
 export class CombatSystem {
   constructor(gameApp) {
@@ -31,6 +35,10 @@ export class CombatSystem {
     this.pedestrians = []; // { mesh, health, maxHealth, position, direction, type }
     this.policeUnits = [];
 
+    // Bullet / decal / destruction systems (created in install when scene is ready)
+    this.bulletDecals = null;
+    this.destructibleProps = null;
+
     // Input
     this._onMouseDown = this._onMouseDown.bind(this);
     this._onKeyDown = this._onKeyDown.bind(this);
@@ -39,6 +47,21 @@ export class CombatSystem {
   install() {
     window.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('keydown', this._onKeyDown);
+    this._ensureEffectSystems();
+  }
+
+  _ensureEffectSystems() {
+    if (!this.app.renderer || !this.app.renderer.scene) return;
+    if (!this.bulletDecals) {
+      this.bulletDecals = new BulletDecals(this.app.renderer.scene);
+    }
+    if (!this.destructibleProps) {
+      this.destructibleProps = new DestructibleProps(this.app.renderer.scene, this.app.debrisPool || null);
+      const props = this.app.worldBuilder ? this.app.worldBuilder.getDestructibleProps() : [];
+      for (const mesh of props) {
+        this.destructibleProps.add(mesh, mesh.position.clone(), mesh.rotation.y, mesh.userData.propMaxHealth || 100);
+      }
+    }
   }
 
   uninstall() {
@@ -146,6 +169,8 @@ export class CombatSystem {
           npc.fleeFrom = this.app.player.position.clone();
         }
       }
+      // Raycast bullet: decal + sparks + destructible prop reaction
+      this._fireRaycastHit();
     } else {
       audio.playBeep(400, 'sine', 0.08);
     }
@@ -398,6 +423,10 @@ export class CombatSystem {
       }
     }
 
+    // Update bullet decals and debris pooling
+    if (this.bulletDecals) this.bulletDecals.update(dt);
+    if (this.app.debrisPool) this.app.debrisPool.update(dt);
+
     // Update NPC health states for rendering
     const npcs = this.app.pedestrianAI.getNPCs();
     for (const npc of npcs) {
@@ -454,6 +483,65 @@ export class CombatSystem {
 
   getPlayerHealth() { return this.app.playerState ? this.playerState.health : 100; }
   isInvulnerable() { return this.playerInvulnTimer > 0; }
+
+  _fireRaycastHit() {
+    if (!this.app.playerState) return;
+    const playerPos = this.app.player.position.clone();
+    playerPos.y += 1.0;
+    const yaw = this.app.playerState.yaw;
+    const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+    tempRay.set(playerPos, dir);
+    tempRay.far = getWeapon(this.weaponId).range || 80;
+
+    const targets = [];
+    if (this.app.worldBuilder) {
+      const props = this.app.worldBuilder.getDestructibleProps();
+      for (const p of props) {
+        if (p && p.userData.propHealth > 0) targets.push(p);
+      }
+    }
+    // Include on-foot player mesh and police for decal placement on their hit surface too
+    const playerMesh = this.app.player;
+    if (playerMesh && playerMesh.isObject3D && !this.app.playerState.inVehicle) targets.push(playerMesh);
+    const police = this.app.police ? this.app.police.getUnits() : [];
+    for (const u of police) {
+      if (u.mesh) targets.push(u.mesh);
+    }
+
+    let bestHit = null;
+    let bestDist = Infinity;
+    for (const obj of targets) {
+      if (!obj) continue;
+      const hit = tempRay.intersectObject(obj, true);
+      if (hit && hit.length > 0 && hit[0].distance > 0.001 && hit[0].distance < bestDist) {
+        bestHit = hit[0];
+        bestDist = hit[0].distance;
+      }
+    }
+
+    if (bestHit) {
+      const pHit = bestHit.point;
+      const pNormal = bestHit.face ? bestHit.face.normal.clone() : UP.clone();
+      // Transform normal from object space to world space if the object has a matrix
+      const obj = bestHit.object;
+      if (obj && obj.matrixWorld) {
+        const nWorld = pNormal.clone().transformDirection(obj.matrixWorld);
+        pNormal.copy(nWorld);
+      }
+      pNormal.y = Math.max(0.0001, pNormal.y);
+
+      // Place decal + sparks at the hit point
+      if (this.bulletDecals) this.bulletDecals.addPoint(pHit.x, pHit.y + 0.05, pHit.z, pNormal);
+      if (this.app.particles) this.app.particles.emitSparks(pHit);
+
+      // Destructible prop reaction (impulse + pooled debris + destroy)
+      const propMesh = bestHit.object;
+      if (propMesh && propMesh.userData && propMesh.userData.isDestructible) {
+        const away = dir.clone().negate();
+        this.destructibleProps.hit(propMesh, pHit, away, getWeapon(this.weaponId).damage || 70);
+      }
+    }
+  }
 
   getOwnedWeaponIds() {
     return Object.values(equipmentCatalog.weapons).filter(w => w.owned).map(w => w.id);
