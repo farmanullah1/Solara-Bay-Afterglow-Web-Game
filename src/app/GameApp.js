@@ -32,141 +32,240 @@ import { WorldStreamer } from '../world/WorldStreamer.js';
 
 let app = null;
 
+/**
+ * Main game application class. Manages the game lifecycle, entity systems,
+ * input handling, and the animation loop.
+ *
+ * @param {HTMLCanvasElement} canvas - The canvas element to render to
+ * @param {Object} ui - UI element references
+ * @param {Object} mapSystem - Map system instance
+ * @param {Object} settings - Settings system instance
+ */
 export class GameApp {
+  /**
+   * Create a new GameApp instance.
+   * @param {HTMLCanvasElement} canvas - The canvas element to render to
+   * @param {Object} ui - UI element references
+   * @param {Object} mapSystem - Map system instance
+   * @param {Object} settings - Settings system instance
+   */
   constructor(canvas, ui, mapSystem, settings) {
+    /** @type {HTMLCanvasElement} The canvas element */
     this.canvas = canvas;
+    /** @type {Object} UI element references */
     this.ui = ui;
+    /** @type {Object} Map system instance */
     this.mapSystem = mapSystem;
+    /** @type {Object} Settings system instance */
     this.settings = settings;
+    /** @type {Renderer} Three.js renderer wrapper */
     this.renderer = new Renderer(canvas);
+    /** @type {WorldBuilder} World geometry builder */
     this.worldBuilder = new WorldBuilder(this.renderer.worldGroup, this.renderer.scene);
+    /** @type {WeatherSystem} Weather and lighting system */
     this.weather = new WeatherSystem(this.renderer.scene, this.worldBuilder, this.renderer);
+    /** @type {ParticleEffects} Particle effects system */
     this.particles = new ParticleEffects(this.renderer.scene);
+    /** @type {PhysicsWorld} Physics simulation world */
     this.physics = new PhysicsWorld(this.worldBuilder, this.renderer.scene);
+    /** @type {FixedTimer} Fixed timestep manager */
     this.timer = new FixedTimer(60, 5);
+    /** @type {InputManager} Input handling system */
     this.input = new InputManager(canvas);
+    /** @type {CameraController} Camera controller */
     this.cameraController = new CameraController(this.renderer.camera, this.input, this.worldBuilder);
+    /** @type {SaveManager} Save/load manager */
     this.saveManager = new SaveManager();
+    /** @type {number} Last frame timestamp */
     this.lastTime = 0;
 
     // World streaming (chunk culling + LOD)
+    /** @type {WorldStreamer|null} Chunk streaming system */
     this.streamer = null;
+    /** @type {Array} Road junction definitions */
     this.junctions = [];
 
     // Entities
+    /** @type {THREE.Group} Player character model */
     this.player = makeHumanoid(0xc27d55, true);
     this.renderer.scene.add(this.player);
+    /** @type {Object} Player state (velocity, yaw, health, cash, wanted, etc.) */
     this.playerState = { velocity: new THREE.Vector3(), yaw: 0, health: 100, cash: 2450, wanted: 0, inVehicle: false, inBoat: false, moving: false };
+    /** @type {CharacterController} Character controller */
     this.character = new CharacterController(this.player, this.worldBuilder, this.physics);
     this.character.state = this.playerState;
 
     const coupeDef = getVehicleDef('vehicle.coupe');
+    /** @type {THREE.Group} Player's car model */
     this.playerCar = makeCar(coupeDef.color, false);
     this.playerCar.position.set(5, 0, 53);
     this.playerCar.userData.defId = 'vehicle.coupe';
     this.renderer.scene.add(this.playerCar);
+    /** @type {Object} Car state (velocity, yaw, steer, boost, health, etc.) */
     this.carState = { velocity: 0, yaw: 0, steer: 0, maxSpeed: coupeDef.maxSpeed, boost: 100, boosting: false, health: coupeDef.health, damaged: false, engineOn: false, gear: 1, rpm: 0, drift: 0, defName: coupeDef.name };
+    /** @type {VehicleController} Vehicle controller */
     this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, coupeDef, this.physics);
     this.vehicle.state = this.carState;
     this.vehicle.setEngine(true);
 
     // Speedboat moored at Marina Pier + Coastal Regatta time trial
+    /** @type {THREE.Group} Player's boat model */
     this.boatMesh = makeBoat();
     this.boatMesh.position.set(-131, -0.2, -28);
     this.boatMesh.rotation.y = -Math.PI / 2;
     this.renderer.scene.add(this.boatMesh);
+    /** @type {BoatController} Boat controller */
     this.boat = new BoatController(this.boatMesh);
     this.boat.state.yaw = -Math.PI / 2;
+    /** @type {Object} Regatta mission state */
     this.regatta = { active: false, index: 0, timer: 0, buoys: [], coords: [[-155, -28], [-185, -70], [-215, -10], [-180, 65], [-145, 25]] };
 
     // Economy system (cash, vehicle ownership, upgrades, safehouses, reputation)
+    /** @type {EconomySystem} Economy system */
     this.economy = new EconomySystem();
+    /** @type {SafehouseSystem|null} Safehouse system */
     this.safehouseSystem = null;
 
     // Combat system (melee, damage, health, equipment)
+    /** @type {CombatSystem|null} Combat system */
     this.combat = null;
 
     // Audio manager (buses, music, radio, ambience, spatial, ducking, mix)
+    /** @type {AudioManager|null} Audio manager */
     this.audioManager = null;
 
     this.policeCar = makeCar(0x263c60, true);
     this.policeCar.visible = false;
     this.renderer.scene.add(this.policeCar);
+    /** @type {PoliceController} Police controller */
     this.police = new PoliceController();
     this.police.addUnit(this.policeCar);
 
     // Traffic & pedestrians
+    /** @type {Array} Traffic vehicles */
     this.traffic = [];
+    /** @type {THREE.InstancedMesh|null} Traffic body instanced mesh */
     this.trafficBodyMesh = null;
+    /** @type {THREE.InstancedMesh|null} Traffic cabin instanced mesh */
     this.trafficCabinMesh = null;
+    /** @type {THREE.InstancedMesh|null} Traffic headlight instanced mesh */
     this.trafficHeadlightMesh = null;
+    /** @type {THREE.InstancedMesh|null} Traffic taillight instanced mesh */
     this.trafficTaillightMesh = null;
-    this.headlightsManual = null; // null = auto by dusk/rain, boolean = manual override
+    /** @type {boolean|null} Manual headlight override (null = auto by dusk/rain) */
+    this.headlightsManual = null;
 
     this.carHeadlight = new THREE.SpotLight(0xfff0cc, 0, 38, Math.PI / 5, 0.55, 1.5);
     this.carHeadlightTarget = new THREE.Object3D();
     this.renderer.scene.add(this.carHeadlight, this.carHeadlightTarget);
     this.carHeadlight.target = this.carHeadlightTarget;
+    /** @type {Array} Pedestrian NPCs */
     this.pedestrians = [];
+    /** @type {THREE.InstancedMesh|null} Pedestrian body instanced mesh */
     this.pedestrianBodyMesh = null;
+    /** @type {THREE.InstancedMesh|null} Pedestrian head instanced mesh */
     this.pedestrianHeadMesh = null;
 
     // Mission
+    /** @type {MissionSystem} Mission system */
     this.mission = new MissionSystem();
     this.renderer.scene.add(this.mission.getContact());
     this.renderer.scene.add(this.mission.getCheckpointMarker());
 
     // UI systems
+    /** @type {HUD} HUD system */
     this.hud = new HUD(ui);
+    /** @type {Minimap} Minimap system */
     this.minimap = new Minimap(ui.minimap, 252, 30);
+    /** @type {DialogueSystem} Dialogue system */
     this.dialogue = new DialogueSystem(ui);
     this.dialogue.install();
 
     // Time / lighting
+    /** @type {number} Total game time elapsed */
     this.totalTime = 0;
+    /** @type {number} In-game seconds (0-86400) */
     this.gameSeconds = 19 * 3600 + 42 * 60;
 
     // Performance
+    /** @type {number} FPS frame counter */
     this.fpsFrames = 0;
+    /** @type {number} FPS elapsed time accumulator */
     this.fpsElapsed = 0;
+    /** @type {number} Last measured FPS */
     this.lastFps = 0;
+    /** @type {number} Low FPS time accumulator */
     this.lowFpsTime = 0;
+    /** @type {number} High FPS time accumulator */
     this.highFpsTime = 0;
+    /** @type {number} Adaptive pixel ratio scale */
     this.adaptiveScale = Math.min(window.devicePixelRatio || 1, 1.5);
 
     // Automatic post-processing quality fallback (reversible; manual settings win)
-    this.autoQuality = null; // null = use manual settings; otherwise 'low' | 'medium' | 'high'
+    /** @type {string|null} Auto quality level ('low'|'medium'|'high') or null for manual */
+    this.autoQuality = null;
 
     // Density scheduler (time-of-day + distance LOD)
+    /** @type {number} Traffic density multiplier */
     this.trafficDensity = 1.0;
+    /** @type {number} Pedestrian density multiplier */
     this.pedestrianDensity = 1.0;
+    /** @type {number} Last density update time */
     this.lastDensityUpdate = 0;
+    /** @type {Array} Completed mission IDs */
     this._completedMissions = [];
 
     // Economy system (cash, vehicle ownership, upgrades, safehouses, reputation)
+    /** @type {EconomySystem} Economy system */
     this.economy = new EconomySystem();
+    /** @type {SafehouseSystem|null} Safehouse system */
     this.safehouseSystem = null;
 
     // Lifecycle flags
+    /** @type {boolean} Whether the game is running */
     this.running = false;
+    /** @type {boolean} Whether the game is paused */
     this.paused = false;
 
-    // Direct keyboard input (direct fallback for reliable input)
+    // Direct keyboard input (direct fallback for reliable movement)
+    /** @type {Object} Direct key state map */
     this._keys = {};
+    /** @type {function} Keydown direct listener */
     this._onKeyDownDirect = (e) => { this._keys[e.code] = true; };
+    /** @type {function} Keyup direct listener */
     this._onKeyUpDirect = (e) => { this._keys[e.code] = false; };
 
+    // Attract-mode spline camera flyover before gameplay starts
+    this.attractCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-135, 18, 85),
+      new THREE.Vector3(-95, 14, 25),
+      new THREE.Vector3(-60, 22, -45),
+      new THREE.Vector3(20, 26, -75),
+      new THREE.Vector3(65, 18, 10),
+      new THREE.Vector3(-15, 12, 78),
+    ], true);
+    this._attractLook = new THREE.Vector3(-40, 6, 0);
+
     // UI refs
+    /** @type {Object} UI element references */
     this.ui = ui;
+    /** @type {THREE.Object3D} Temporary object for calculations */
     this._tempObj = new THREE.Object3D();
+    /** @type {number} Minimap update timer */
     this._minimapTimer = 0;
+    /** @type {number} HUD update timer */
     this._hudTimer = 0;
+    /** @type {function} Bound animate method */
     this._boundAnimate = this.animate.bind(this);
+    /** @type {function} Bound resize method */
     this._resizeBound = this.resize.bind(this);
   }
 
-  // Automatic adaptive post-processing quality (decorative effects only).
-  // Manual settings always win; this only steps in under sustained low FPS.
+  /**
+   * Automatic adaptive post-processing quality (decorative effects only).
+   * Manual settings always win; this only steps in under sustained low FPS.
+   * @param {number} dt - Delta time in seconds
+   */
   maybeAdjustAutoQuality(dt) {
     const pp = this.renderer && this.renderer.postProcessor;
     if (!pp) return;
@@ -197,6 +296,12 @@ export class GameApp {
     }
   }
 
+  /**
+   * Initialize the game application. Builds the world, spawns entities,
+   * loads saved state, and starts the animation loop.
+   * @async
+   * @returns {Promise<void>}
+   */
   async init() {
     try {
       this._wireUI();
@@ -1462,6 +1567,13 @@ export class GameApp {
     }
     if (this.running && !this.paused && !this.mapSystem.isVisible() && !this.settings.isVisible()) {
       this.updateCamera(dt);
+    } else if (!this.running && this.attractCurve) {
+      const t = (this.totalTime * 0.028) % 1;
+      const pos = this.attractCurve.getPointAt(t);
+      const look = this.attractCurve.getPointAt((t + 0.06) % 1);
+      this.renderer.camera.position.copy(pos);
+      this._attractLook.set(look.x * 0.4, 5, look.z * 0.4);
+      this.renderer.camera.lookAt(this._attractLook);
     }
     this._hudTimer += dt;
     if (this._hudTimer >= 0.05) {
