@@ -17,7 +17,9 @@ import { DialogueSystem } from '../ui/Dialogue.js';
 import { getMission } from '../data/missions/index.js';
 import { getVehicleDef, vehicleCatalog } from '../data/vehicles/vehicle-catalog.js';
 import { getVehiclePrice, getSafehouses } from '../data/economy/shop-catalog.js';
+import { getTargetHealth } from '../data/combat/equipment-catalog.js';
 import { EconomySystem } from '../gameplay/economy/EconomySystem.js';
+import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
 import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights, junctionAhead, lightAllowsLane, stopLinePos } from '../world/RoadNetwork.js';
 import { audio } from '../audio/AudioSystem.js';
@@ -63,6 +65,9 @@ export class GameApp {
     // Economy system (cash, vehicle ownership, upgrades, safehouses, reputation)
     this.economy = new EconomySystem();
     this.safehouseSystem = null;
+
+    // Combat system (melee, damage, health, equipment)
+    this.combat = null;
 
     this.policeCar = makeCar(0x263c60, true);
     this.policeCar.visible = false;
@@ -132,6 +137,8 @@ export class GameApp {
     this.addPedestrians();
     this.safehouseSystem = new SafehouseSystem(this.worldBuilder, this.economy);
     this.safehouseSystem.init(this.renderer.scene);
+    this.combat = new CombatSystem(this);
+    this.combat.install();
     this.loadGame();
     this.renderer.cameraYaw = this.playerState.yaw;
 
@@ -196,6 +203,7 @@ export class GameApp {
     const tempObject = new THREE.Object3D();
     for (let i = 0; i < npcs.length; i++) {
       const npc = npcs[i];
+      npc.health = getTargetHealth('pedestrian');
       tempObject.position.set(npc.position.x, .53, npc.position.z); tempObject.rotation.set(0, npc.direction, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); this.pedestrianBodyMesh.setMatrixAt(i, tempObject.matrix);
       tempObject.position.set(npc.position.x, 1.17, npc.position.z); tempObject.updateMatrix(); this.pedestrianHeadMesh.setMatrixAt(i, tempObject.matrix);
       this.pedestrianBodyMesh.setColorAt(i, new THREE.Color(clothing[i % clothing.length]));
@@ -779,7 +787,8 @@ export class GameApp {
   }
 
   updateHUD() {
-    this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
+    const weaponName = this.combat ? this.combat.getWeapon().name : null;
+    this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()), weaponName);
     this.hud.setWanted(this.playerState.wanted);
   }
 
@@ -891,6 +900,7 @@ export class GameApp {
       }
       this.updateTraffic(dt);
       this.updatePedestrians(dt);
+      this.combat.update(dt);
       this.updateDensity(dt);
       this.dialogue.update(dt);
 
@@ -940,6 +950,7 @@ export class GameApp {
 
   dispose() {
     this.input.uninstall();
+    if (this.combat) this.combat.uninstall();
     window.removeEventListener('resize', this._resizeBound);
     this.renderer.dispose();
   }

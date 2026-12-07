@@ -5,9 +5,12 @@ export class HUD {
     this.ui = ui;
   }
 
-  update(playerState, carState, missionState, district) {
+  update(playerState, carState, missionState, district, weaponName = null) {
     const { ui } = this;
     ui.cash.textContent = `$${Math.round(playerState.cash).toLocaleString('en-US')}`;
+    if (ui.weaponValue && weaponName) {
+      ui.weaponValue.textContent = weaponName.toUpperCase();
+    }
     if (playerState.inVehicle) {
       ui.health.style.width = `${carState.health}%`;
       ui.healthValue.textContent = `${Math.round(carState.health)}%`;
@@ -15,7 +18,7 @@ export class HUD {
     } else {
       ui.health.style.width = `${playerState.health}%`;
       ui.healthValue.textContent = `${Math.round(playerState.health)}%`;
-      ui.health.style.background = 'linear-gradient(90deg,#9dd9c8,#d4e5ae)';
+      ui.health.style.background = playerState.health < 30 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#9dd9c8,#d4e5ae)';
     }
     const speed = playerState.inVehicle ? Math.abs(carState.velocity) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
     ui.speed.textContent = String(Math.round(speed)).padStart(2, '0');
@@ -63,5 +66,32 @@ export class HUD {
     ui.toast.classList.remove('hidden');
     window.clearTimeout(ui._toastTimer);
     ui._toastTimer = window.setTimeout(() => ui.toast.classList.add('hidden'), 2600);
+  }
+
+  showDamageNumber(amount, position, isPlayer = false) {
+    const { ui } = this;
+    const el = document.createElement('div');
+    el.className = `damage-number ${isPlayer ? 'player' : 'target'}`;
+    el.textContent = `-${Math.round(amount)}`;
+    ui.damageNumbers.appendChild(el);
+    const rect = ui.combatFeedback.getBoundingClientRect();
+    // Project 3D world position to screen - approximate using canvas center + offset
+    // We don't have camera projection here, so place at center with random offset
+    const cx = window.innerWidth / 2;
+    const cy = window.innerHeight / 2;
+    const jx = (Math.random() - 0.5) * 60;
+    const jy = (Math.random() - 0.5) * 60;
+    el.style.left = `${cx + jx}px`;
+    el.style.top = `${cy + jy}px`;
+    window.setTimeout(() => el.remove(), 1200);
+  }
+
+  showCombatHit(hit) {
+    const { ui } = this;
+    ui.combatFeedback.textContent = hit ? 'HIT' : 'MISS';
+    ui.combatFeedback.className = `combat-feedback ${hit ? 'hit' : 'miss'}`;
+    ui.combatFeedback.classList.remove('hidden');
+    window.clearTimeout(ui._combatTimer);
+    ui._combatTimer = window.setTimeout(() => ui.combatFeedback.classList.add('hidden'), 400);
   }
 }

@@ -1,0 +1,334 @@
+import * as THREE from 'three';
+import { getWeapon, getTargetHealth, equipmentCatalog } from '../../data/combat/equipment-catalog.js';
+import { wantedSystem } from '../WantedSystem.js';
+import { audio } from '../../audio/AudioSystem.js';
+
+const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const tempVec = new THREE.Vector3();
+const tempRay = new THREE.Raycaster();
+
+export class CombatSystem {
+  constructor(gameApp) {
+    this.app = gameApp;
+    this.enabled = true;
+    this.weaponId = 'weapon.bare-hands';
+    this.lastAttackTime = 0;
+    this.isAttacking = false;
+    this.attackTimer = 0;
+    this.playerInvulnTimer = 0;
+    this.playerRegenDelayTimer = 0;
+    this.policeAttackTimer = 0;
+    this.inCombat = false;
+    this.combatTimer = 0;
+
+    // Target tracking
+    this.pedestrians = []; // { mesh, health, maxHealth, position, direction, type }
+    this.policeUnits = [];
+
+    // Input
+    this._onMouseDown = this._onMouseDown.bind(this);
+    this._onKeyDown = this._onKeyDown.bind(this);
+  }
+
+  install() {
+    window.addEventListener('mousedown', this._onMouseDown);
+    window.addEventListener('keydown', this._onKeyDown);
+  }
+
+  uninstall() {
+    window.removeEventListener('mousedown', this._onMouseDown);
+    window.removeEventListener('keydown', this._onKeyDown);
+  }
+
+  _onMouseDown(e) {
+    if (!this.enabled || !this.app.running || this.app.paused) return;
+    if (this.app.playerState.inVehicle) return;
+    if (e.button !== 0) return; // left click only
+    if (this.app.mapSystem.isVisible() || this.app.settings.isVisible()) return;
+    if (this.app.dialogue.isActive()) return;
+    if (this.app.ui.complete && !this.app.ui.complete.classList.contains('hidden')) return;
+    this.attemptAttack();
+  }
+
+  _onKeyDown(e) {
+    if (!this.enabled || !this.app.running || this.app.paused) return;
+    if (this.app.mapSystem.isVisible() || this.app.settings.isVisible()) return;
+    if (this.app.dialogue.isActive()) return;
+    if (e.code === 'KeyQ' && !e.repeat) {
+      this.cycleWeapon();
+      return;
+    }
+    if (this.app.playerState.inVehicle) return;
+    if (e.code === 'KeyR' && !e.repeat) {
+      // 'R' key also attacks
+      this.attemptAttack();
+    }
+  }
+
+  cycleWeapon() {
+    const weapons = Object.values(equipmentCatalog.weapons).filter(w => w.owned);
+    if (weapons.length <= 1) {
+      this.app.hud.toast(`EQUIPPED · ${getWeapon(this.weaponId).name.toUpperCase()}`);
+      return;
+    }
+    const idx = weapons.findIndex(w => w.id === this.weaponId);
+    const next = weapons[(idx + 1) % weapons.length];
+    this.weaponId = next.id;
+    this.app.hud.toast(`WEAPON · ${next.name.toUpperCase()}`);
+    this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, this.app.districtFor(this.app.getFocusPosition()), next.name);
+  }
+
+  attemptAttack() {
+    const weapon = getWeapon(this.weaponId);
+    const now = performance.now() * 0.001;
+    if (now - this.lastAttackTime < weapon.attackSpeed) return;
+    this.lastAttackTime = now;
+
+    this.isAttacking = true;
+    this.attackTimer = 0.4; // attack animation duration
+    this.inCombat = true;
+    this.combatTimer = 0;
+    this.playerRegenDelayTimer = this.app.playerState.health > 0 ? equipmentCatalog.combat.playerHealthRegenDelay : 0;
+
+    // Play swing sound
+    audio.playBeep(400, 'sine', 0.08);
+
+    // Perform hit detection
+    const focus = this.app.getFocusPosition();
+    const yaw = this.app.playerState.yaw;
+    const hitRange = weapon.range;
+    const hitAngle = Math.PI / 3; // 60 degree cone
+
+    const forward = v3(Math.sin(yaw), 0, Math.cos(yaw));
+    const playerPos = this.app.player.position.clone();
+    playerPos.y += 1.0; // aim at chest height
+
+    let hitSomething = false;
+
+    // Check pedestrians
+    const npcs = this.app.pedestrianAI.getNPCs();
+    for (const npc of npcs) {
+      if (npc.state === 'flee') continue;
+      const toTarget = v3(npc.position.x - playerPos.x, 0, npc.position.z - playerPos.z);
+      const dist = toTarget.length();
+      if (dist > hitRange) continue;
+      // Angle check
+      toTarget.normalize();
+      const dot = forward.dot(toTarget);
+      if (dot < Math.cos(hitAngle / 2)) continue;
+      // Line of sight (simple building check)
+      if (this.app.worldBuilder.collidesWithBuildings(v3((playerPos.x + npc.position.x) / 2, 1, (playerPos.z + npc.position.z) / 2), 0.4)) continue;
+
+      this.applyDamageToNPC(npc, weapon);
+      hitSomething = true;
+      break; // one hit per attack
+    }
+
+    // Check police
+    if (!hitSomething) {
+      for (const unit of this.app.police.getUnits()) {
+        if (unit.state === 'idle') continue;
+        const toTarget = v3(unit.mesh.position.x - playerPos.x, 0, unit.mesh.position.z - playerPos.z);
+        const dist = toTarget.length();
+        if (dist > hitRange) continue;
+        toTarget.normalize();
+        const dot = forward.dot(toTarget);
+        if (dot < Math.cos(hitAngle / 2)) continue;
+        if (this.app.worldBuilder.collidesWithBuildings(v3((playerPos.x + unit.mesh.position.x) / 2, 1, (playerPos.z + unit.mesh.position.z) / 2), 0.4)) continue;
+
+        this.applyDamageToPolice(unit, weapon);
+        hitSomething = true;
+        break;
+      }
+    }
+
+    if (!hitSomething) {
+      audio.playBeep(200, 'sine', 0.05); // miss sound
+    }
+
+    this.app.hud.showCombatHit(hitSomething);
+  }
+
+  applyDamageToNPC(npc, weapon) {
+    const health = npc.health || getTargetHealth('pedestrian');
+    const newHealth = Math.max(0, health - weapon.damage);
+    npc.health = newHealth;
+
+    // Knockback
+    const away = v3(npc.position.x - this.app.player.position.x, 0, npc.position.z - this.app.player.position.z).normalize();
+    npc.position.x += away.x * weapon.knockback;
+    npc.position.z += away.z * weapon.knockback;
+
+    // Wanted level for assault
+    wantedSystem.addHeat(equipmentCatalog.combat.wantedOnAssault, npc.position);
+
+    if (newHealth <= 0) {
+      // Pedestrian downed - flee permanently
+      npc.state = 'flee';
+      npc.stateTimer = 999;
+      npc.fleeFrom = this.app.player.position.clone();
+      npc.speed = 2.0;
+      audio.playBeep(150, 'sine', 0.3);
+      this.app.hud.toast('TARGET DOWN');
+    } else {
+      // Flee temporarily
+      npc.state = 'flee';
+      npc.stateTimer = 3.0;
+      npc.fleeFrom = this.app.player.position.clone();
+      audio.playBeep(300, 'sine', 0.15);
+      this.app.hud.showDamageNumber(weapon.damage, npc.position);
+    }
+  }
+
+  applyDamageToPolice(unit, weapon) {
+    const health = unit.mesh.userData.health || getTargetHealth('police');
+    const newHealth = Math.max(0, health - weapon.damage);
+    unit.mesh.userData.health = newHealth;
+
+    // Wanted level for attacking police
+    wantedSystem.addHeat(equipmentCatalog.combat.wantedOnAssault * 2, unit.mesh.position);
+    wantedSystem.setWanted(Math.min(5, wantedSystem.getLevel() + 1));
+
+    // Police retaliate
+    unit.state = 'pursue';
+    unit.arrestTimer = 0;
+
+    if (newHealth <= 0) {
+      unit.deactivate();
+      audio.playBeep(100, 'sine', 0.4);
+      this.app.hud.toast('OFFICER DOWN');
+    } else {
+      audio.playBeep(250, 'sine', 0.2);
+      this.app.hud.showDamageNumber(weapon.damage, unit.mesh.position);
+    }
+  }
+
+  takeDamage(amount, sourcePos) {
+    if (this.playerInvulnTimer > 0) return;
+    if (!this.app.playerState) return;
+
+    this.app.playerState.health = Math.max(0, this.app.playerState.health - amount);
+    this.playerInvulnTimer = equipmentCatalog.combat.playerInvulnerabilityAfterHit;
+    this.playerRegenDelayTimer = equipmentCatalog.combat.playerHealthRegenDelay;
+    this.inCombat = true;
+    this.combatTimer = 0;
+
+    // Wanted for being attacked (if police)
+    if (sourcePos) {
+      wantedSystem.addHeat(0.05, sourcePos);
+    }
+
+    audio.playBeep(100, 'sawtooth', 0.2);
+    this.app.hud.showDamageNumber(amount, this.app.player.position, true);
+    this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, this.app.districtFor(this.app.getFocusPosition()), this.getWeapon().name);
+
+    if (this.app.playerState.health <= 0) {
+      this.app.hud.toast('DOWNED');
+      // Respawn at safehouse or garage
+      this.respawn();
+    }
+  }
+
+  respawn() {
+    this.app.playerState.health = 50; // partial health on respawn
+    this.playerInvulnTimer = 3.0;
+    this.inCombat = false;
+    this.combatTimer = 0;
+    this.playerRegenDelayTimer = 0;
+    // Move to nearest safehouse or garage
+    const pos = this.app.getFocusPosition().clone();
+    pos.x = -45; pos.z = 2; // garage
+    this.app.player.position.copy(pos);
+    if (this.app.playerState.inVehicle) {
+      this.app.playerCar.position.copy(pos);
+    }
+    this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, this.app.districtFor(this.app.getFocusPosition()), this.getWeapon().name);
+    this.app.hud.toast('RESPAWNED');
+  }
+
+  update(dt) {
+    const weapon = getWeapon(this.attackTimer > 0 ? this.weaponId : this.weaponId);
+
+    // Attack animation timer
+    if (this.attackTimer > 0) {
+      this.attackTimer -= dt;
+      if (this.attackTimer <= 0) {
+        this.isAttacking = false;
+      }
+    }
+
+    // Invulnerability timer
+    if (this.playerInvulnTimer > 0) {
+      this.playerInvulnTimer -= dt;
+    }
+
+    // Combat timer (for regen delay)
+    if (this.inCombat) {
+      this.combatTimer += dt;
+      if (this.combatTimer > equipmentCatalog.combat.playerHealthRegenDelay) {
+        this.inCombat = false;
+      }
+    }
+
+    // Health regeneration
+    if (!this.inCombat && this.app.playerState.health < 100 && this.playerRegenDelayTimer <= 0) {
+      this.playerRegenDelayTimer = 0;
+      const regenAmount = equipmentCatalog.combat.playerHealthRegenRate * dt;
+      this.app.playerState.health = Math.min(100, this.app.playerState.health + regenAmount);
+      this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, this.app.districtFor(this.app.getFocusPosition()), this.getWeapon().name);
+    } else if (this.playerRegenDelayTimer > 0) {
+      this.playerRegenDelayTimer -= dt;
+    }
+
+    // Police retaliation against on-foot player
+    if (this.policeAttackTimer > 0) this.policeAttackTimer -= dt;
+    if (!this.app.playerState.inVehicle && this.policeAttackTimer <= 0) {
+      const playerPos = this.app.player.position;
+      for (const unit of this.app.police.getUnits()) {
+        if (unit.state === 'pursue' && unit.mesh.position.distanceTo(playerPos) < 5.0) {
+          this.policeAttackTimer = 1.2;
+          this.takeDamage(10, unit.mesh.position);
+          break;
+        }
+      }
+    }
+
+    // Update NPC health states for rendering
+    const npcs = this.app.pedestrianAI.getNPCs();
+    for (const npc of npcs) {
+      if (npc.health === undefined) npc.health = getTargetHealth('pedestrian');
+    }
+
+    // Police health sync
+    for (const unit of this.app.police.getUnits()) {
+      if (unit.mesh.userData.health === undefined) {
+        unit.mesh.userData.health = getTargetHealth('police');
+      }
+    }
+  }
+
+  getWeapon() { return getWeapon(this.weaponId); }
+  getWeaponId() { return this.weaponId; }
+
+  setWeapon(weaponId) {
+    const weapon = getWeapon(weaponId);
+    if (!weapon) return false;
+    if (!weapon.owned) return false;
+    this.weaponId = weaponId;
+    return true;
+  }
+
+  buyWeapon(weaponId) {
+    const weapon = getWeapon(weaponId);
+    if (!weapon || weapon.owned) return { success: false, reason: 'already_owned' };
+    if (!this.app.economy.spendCash(weapon.cost)) return { success: false, reason: 'insufficient_funds' };
+    weapon.owned = true;
+    this.app.playerState.cash = this.app.economy.getCash();
+    return { success: true, cost: weapon.cost };
+  }
+
+  getPlayerHealth() { return this.app.playerState ? this.playerState.health : 100; }
+  isInvulnerable() { return this.playerInvulnTimer > 0; }
+}
+
+export const combatSystem = null; // set by GameApp

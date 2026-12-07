@@ -59,6 +59,9 @@ const ui = {
   toggleReducedMotion: $('toggle-reduced-motion'),
   sliderUiScale: $('slider-ui-scale'),
   settingUiScale: $('setting-ui-scale'),
+  combatFeedback: $('combat-feedback'),
+  damageNumbers: $('damage-numbers'),
+  weaponValue: $('weapon-value'),
 };
 
 const app = createApp(canvas, ui);

@@ -51,6 +51,19 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;heigh
 body.high-contrast{filter:contrast(1.4) saturate(1.2)}
 body.reduced-motion *{animation:none !important;transition:none !important}
 
+/* ---- Combat feedback ---- */
+.combat-feedback{position:absolute;z-index:7;left:50%;top:40%;transform:translate(-50%,-50%);pointer-events:none;font:800 20px 'DM Mono',monospace;letter-spacing:.1em;text-transform:uppercase;text-shadow:0 2px 8px #000}
+.combat-feedback.hit{color:#4ade80;text-shadow:0 0 15px #4ade80;animation:combat-hit .3s ease-out}
+.combat-feedback.miss{color:#ff6b6b;text-shadow:0 0 15px #ff6b6b;animation:combat-miss .3s ease-out}
+.damage-numbers{position:absolute;z-index:8;inset:0;pointer-events:none}
+.damage-number{position:absolute;font:700 14px 'DM Mono',monospace;letter-spacing:.05em;pointer-events:none;z-index:9;animation:damage-float 1.2s ease-out forwards}
+.damage-number.player{color:#ff6b6b;text-shadow:0 0 10px #ff6b6b}
+.damage-number.target{color:#4ade80;text-shadow:0 0 10px #4ade80}
+
+@keyframes combat-hit{0%{opacity:0;transform:translate(-50%,-50%) scale(0.8)}50%{opacity:1;transform:translate(-50%,-50%) scale(1.2)}100%{opacity:0;transform:translate(-50%,-50%) scale(1)}}
+@keyframes combat-miss{0%{opacity:0;transform:translate(-50%,-50%) scale(0.8)}50%{opacity:1;transform:translate(-50%,-50%) scale(1.1)}100%{opacity:0;transform:translate(-50%,-50%) scale(1)}}
+@keyframes damage-float{0%{opacity:1;transform:translateY(0) scale(1)}100%{opacity:0;transform:translateY(-40px) scale(1.3)}}
+
 @media(max-width:760px){.map-card{width:92vw;height:85vh}.settings-card{width:90vw;height:90vh}}
 @media(max-width:760px){.topbar{padding:14px 16px;height:64px}.top-actions{gap:8px;font-size:8px}.top-actions #district-label{display:none}.brand-mark{width:30px;height:30px}.brand-name{font-size:10px}.brand-sub{font-size:7px}.hud-left{left:16px;top:80px;width:50vw}.hud-left #mission-title{font-size:13px}.hud-left #mission-copy{font-size:10px}.hud-right{right:14px;top:76px;width:118px}.minimap-frame{width:118px;height:118px}.district-chip{font-size:6px}.hud-bottom-left{left:16px;bottom:16px;gap:16px}.stat-value{font-size:16px}.health-track{width:88px}.hud-bottom-right{right:16px;bottom:15px}.vehicle-readout strong{font-size:23px}.interaction-prompt{bottom:85px}.start-content{left:8%;width:84%;top:47%}.wordmark{margin:22px 0 13px}.start-description{font-size:11px;max-width:300px}.start-controls{left:14px;right:14px;bottom:12px;gap:8px 12px;font-size:7px}.start-controls span{gap:3px}.start-footnote{font-size:7px}.pause-card{padding:32px 25px}.pause-card h1{font-size:30px}}
 @media(max-height:560px){.start-content{top:48%;width:42vw}.wordmark{width:340px;margin:12px 0}.start-description{margin-bottom:12px}.start-footnote{margin-top:12px}.hud-left{top:88px}.hud-right{top:80px}.minimap-frame{width:140px;height:140px}}

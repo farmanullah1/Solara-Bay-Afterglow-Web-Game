@@ -37,6 +37,7 @@
       <div class="hud-bottom-left">
         <div class="stat-block"><span class="stat-label">CASH</span><span id="cash-value" class="stat-value">$2,450</span></div>
         <div class="stat-block"><span class="stat-label">VITALS</span><div class="health-track"><span id="health-fill"></span></div><span id="health-value" class="stat-small">100%</span></div>
+        <div class="stat-block"><span class="stat-label">WEAPON</span><span id="weapon-value" class="stat-small">BARE HANDS</span></div>
       </div>
 
       <div class="hud-bottom-right">
@@ -47,6 +48,10 @@
       <div id="interaction-prompt" class="interaction-prompt hidden"><kbd>F</kbd><span>ENTER VEHICLE</span></div>
       <div id="toast" class="toast hidden"></div>
       <div id="fps-counter" class="fps-counter">FPS --</div>
+
+      <!-- Combat feedback -->
+      <div id="combat-feedback" class="combat-feedback hidden"></div>
+      <div id="damage-numbers" class="damage-numbers"></div>
 
       <section id="dialogue-box" class="dialogue-box hidden">
         <div class="dialogue-card">
