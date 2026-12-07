@@ -1,0 +1,78 @@
+export const vehicleCatalog = {
+  'vehicle.coupe': {
+    id: 'vehicle.coupe',
+    name: 'Solara Coupe',
+    class: 'sports-coupe',
+    color: 0xd94d45,
+    maxSpeed: 42,
+    acceleration: 25,
+    reverseMax: -13,
+    brakeForce: 4.8,
+    steerRate: 5.5,
+    steerMult: 1.55,
+    tractionMin: 0.25,
+    tractionMax: 1.25,
+    mass: 1.0,
+    health: 100,
+    description: 'Nimble starter coupe. Quick steering, moderate top speed.',
+  },
+  'vehicle.sedan': {
+    id: 'vehicle.sedan',
+    name: 'Harbor Sedan',
+    class: 'sedan',
+    color: 0x7396a6,
+    maxSpeed: 36,
+    acceleration: 19,
+    reverseMax: -11,
+    brakeForce: 5.2,
+    steerRate: 4.2,
+    steerMult: 1.3,
+    tractionMin: 0.3,
+    tractionMax: 1.1,
+    mass: 1.25,
+    health: 120,
+    description: 'Stable family sedan. Slower but tougher and easier to control.',
+  },
+  'vehicle.compact': {
+    id: 'vehicle.compact',
+    name: 'Bay Compact',
+    class: 'compact',
+    color: 0xc6a16b,
+    maxSpeed: 34,
+    acceleration: 22,
+    reverseMax: -12,
+    brakeForce: 4.4,
+    steerRate: 6.0,
+    steerMult: 1.4,
+    tractionMin: 0.2,
+    tractionMax: 1.0,
+    mass: 0.85,
+    health: 80,
+    description: 'Tiny runabout. Quick turns but fragile and low top speed.',
+  },
+  'vehicle.van': {
+    id: 'vehicle.van',
+    name: 'Dock Van',
+    class: 'utility-van',
+    color: 0x5f6f87,
+    maxSpeed: 28,
+    acceleration: 14,
+    reverseMax: -9,
+    brakeForce: 6.0,
+    steerRate: 3.2,
+    steerMult: 1.0,
+    tractionMin: 0.35,
+    tractionMax: 0.9,
+    mass: 1.6,
+    health: 160,
+    description: 'Heavy utility van. Slow and sluggish but takes punishment.',
+  },
+};
+
+export function getVehicleDef(id) {
+  return vehicleCatalog[id] || vehicleCatalog['vehicle.coupe'];
+}
+
+export function getVehicleIds() {
+  return Object.keys(vehicleCatalog);
+}

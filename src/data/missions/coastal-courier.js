@@ -1,0 +1,20 @@
+export const coastalCourier = {
+  id: 'mission.coastal-courier',
+  title: 'Coastal Courier',
+  contactId: 'character.rhea-solis',
+  districtId: 'district.marina-crescent',
+  contactPosition: [-95, 0, -70],
+  prerequisites: ['mission.marina-relay'],
+  timeLimitSeconds: 140,
+  objectives: [
+    { id: 'obj.coast-1', type: 'reach', targetId: 'checkpoint.coast-01', position: [-110, 0, 30], optional: false },
+    { id: 'obj.coast-2', type: 'reach', targetId: 'checkpoint.coast-02', position: [-115, 0, -85], optional: false },
+    { id: 'obj.coast-3', type: 'reach', targetId: 'checkpoint.coast-03', position: [-70, 0, -115], optional: false },
+  ],
+  rewards: { cash: 1800, reputation: 8, unlocks: [] },
+  failConditions: ['timer-expired', 'player-arrested'],
+  heatOnStart: 0,
+  retry: { allow: true, checkpointRestart: true },
+  introCopy: 'Rhea needs supplies dropped at the far piers. Three stops, one run.',
+  completionCopy: 'Supply run complete. You earned ${cash}.',
+};

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1050" viewBox="0 0 1600 1050" role="img" aria-labelledby="title desc">
+  <title id="title">Solara Bay planned game systems architecture</title>
+  <desc id="desc">A layered architecture diagram showing player experience, gameplay systems, world simulation, engine services, content data and quality tooling. This is a planning diagram, not proof of implementation.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#101b2b"/><stop offset="1" stop-color="#1e3448"/></linearGradient>
+    <linearGradient id="head" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1ca7a0"/><stop offset="1" stop-color="#4777c7"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#000" flood-opacity=".24"/></filter>
+    <style>
+      .h{font:700 30px Arial,sans-serif;fill:#fff}.sub{font:16px Arial,sans-serif;fill:#c7d8e7}.layer{font:700 18px Arial,sans-serif;fill:#bfe8e4;letter-spacing:1px}.box{fill:#263f55;stroke:#5a7890;stroke-width:1.5;rx:13;filter:url(#shadow)}.bt{font:700 17px Arial,sans-serif;fill:#fff}.small{font:14px Arial,sans-serif;fill:#d1e0eb}.arrow{stroke:#8fd9d1;stroke-width:3;fill:none;marker-end:url(#arr)}.note{font:italic 14px Arial,sans-serif;fill:#f3c985}
+    </style>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#8fd9d1"/></marker>
+  </defs>
+  <rect width="1600" height="1050" fill="url(#bg)"/>
+  <text x="70" y="65" class="h">SOLARA BAY: AFTERGLOW — PLANNED SYSTEM ARCHITECTURE</text>
+  <text x="70" y="96" class="sub">Version 3.0 planning diagram · systems are targets until implemented and verified</text>
+
+  <text x="70" y="155" class="layer">PLAYER EXPERIENCE</text>
+  <g>
+    <rect class="box" x="70" y="175" width="250" height="90"/><text class="bt" x="195" y="211" text-anchor="middle">Frontend &amp; HUD</text><text class="small" x="195" y="238" text-anchor="middle">Menus · map · phone · journal</text>
+    <rect class="box" x="350" y="175" width="250" height="90"/><text class="bt" x="475" y="211" text-anchor="middle">Player &amp; Camera</text><text class="small" x="475" y="238" text-anchor="middle">Movement · interaction · life</text>
+    <rect class="box" x="630" y="175" width="250" height="90"/><text class="bt" x="755" y="211" text-anchor="middle">Vehicles &amp; Travel</text><text class="small" x="755" y="238" text-anchor="middle">Road · water · air (gated)</text>
+    <rect class="box" x="910" y="175" width="250" height="90"/><text class="bt" x="1035" y="211" text-anchor="middle">Missions &amp; Activities</text><text class="small" x="1035" y="238" text-anchor="middle">Campaign · side loops · replay</text>
+    <rect class="box" x="1190" y="175" width="340" height="90"/><text class="bt" x="1360" y="211" text-anchor="middle">Progression &amp; Social Systems</text><text class="small" x="1360" y="238" text-anchor="middle">Economy · factions · properties</text>
+  </g>
+  <path class="arrow" d="M195 265 V310 H475 V290"/><path class="arrow" d="M475 265 V290"/><path class="arrow" d="M755 265 V290"/><path class="arrow" d="M1035 265 V290"/><path class="arrow" d="M1360 265 V310 H1035 V290"/>
+
+  <text x="70" y="350" class="layer">GAMEPLAY SYSTEMS</text>
+  <g>
+    <rect class="box" x="70" y="370" width="330" height="105"/><text class="bt" x="235" y="407" text-anchor="middle">Combat &amp; Equipment</text><text class="small" x="235" y="435" text-anchor="middle">Inventory · stealth · enemy AI</text>
+    <rect class="box" x="430" y="370" width="330" height="105"/><text class="bt" x="595" y="407" text-anchor="middle">Police &amp; Witnesses</text><text class="small" x="595" y="435" text-anchor="middle">Evidence · search · wanted response</text>
+    <rect class="box" x="790" y="370" width="330" height="105"/><text class="bt" x="955" y="407" text-anchor="middle">Economy &amp; Ownership</text><text class="small" x="955" y="435" text-anchor="middle">Rewards · shops · garages · business</text>
+    <rect class="box" x="1150" y="370" width="380" height="105"/><text class="bt" x="1340" y="407" text-anchor="middle">Story &amp; Content State</text><text class="small" x="1340" y="435" text-anchor="middle">Flags · dialogue · mission graph</text>
+  </g>
+  <path class="arrow" d="M235 475 V520 H595 V490"/><path class="arrow" d="M595 475 V490"/><path class="arrow" d="M955 475 V490"/><path class="arrow" d="M1340 475 V520 H955 V490"/>
+
+  <text x="70" y="560" class="layer">WORLD SIMULATION &amp; ENGINE SERVICES</text>
+  <g>
+    <rect class="box" x="70" y="580" width="330" height="105"/><text class="bt" x="235" y="617" text-anchor="middle">NPC &amp; Crowd Simulation</text><text class="small" x="235" y="645" text-anchor="middle">Schedules · perception · LOD</text>
+    <rect class="box" x="430" y="580" width="330" height="105"/><text class="bt" x="595" y="617" text-anchor="middle">Traffic &amp; Road Graph</text><text class="small" x="595" y="645" text-anchor="middle">Signals · routing · recovery</text>
+    <rect class="box" x="790" y="580" width="330" height="105"/><text class="bt" x="955" y="617" text-anchor="middle">World &amp; Weather</text><text class="small" x="955" y="645" text-anchor="middle">Time · districts · water · events</text>
+    <rect class="box" x="1150" y="580" width="380" height="105"/><text class="bt" x="1340" y="617" text-anchor="middle">Engine Core</text><text class="small" x="1340" y="645" text-anchor="middle">Fixed step · physics · streaming · audio</text>
+  </g>
+  <path class="arrow" d="M235 685 V730 H595 V700"/><path class="arrow" d="M595 685 V700"/><path class="arrow" d="M955 685 V700"/><path class="arrow" d="M1340 685 V730 H955 V700"/>
+
+  <text x="70" y="770" class="layer">DATA, CONTENT, QUALITY &amp; PLATFORM</text>
+  <g>
+    <rect class="box" x="70" y="790" width="330" height="105"/><text class="bt" x="235" y="827" text-anchor="middle">Content &amp; Asset Data</text><text class="small" x="235" y="855" text-anchor="middle">Districts · missions · GLB · audio</text>
+    <rect class="box" x="430" y="790" width="330" height="105"/><text class="bt" x="595" y="827" text-anchor="middle">Persistence &amp; Recovery</text><text class="small" x="595" y="855" text-anchor="middle">IndexedDB · migration · export</text>
+    <rect class="box" x="790" y="790" width="330" height="105"/><text class="bt" x="955" y="827" text-anchor="middle">Validation &amp; Test Harness</text><text class="small" x="955" y="855" text-anchor="middle">Mission checks · scenarios · profiling</text>
+    <rect class="box" x="1150" y="790" width="380" height="105"/><text class="bt" x="1340" y="827" text-anchor="middle">Browser &amp; Release</text><text class="small" x="1340" y="855" text-anchor="middle">Security · accessibility · deployment</text>
+  </g>
+  <path class="arrow" d="M235 790 V750 H475 V700"/><path class="arrow" d="M595 790 V750"/><path class="arrow" d="M955 790 V750"/><path class="arrow" d="M1340 790 V750 H1170 V700"/>
+  <text x="70" y="960" class="note">Architecture target only. Implement incrementally; do not create empty modules for every box.</text>
+  <text x="70" y="988" class="small">Source of truth: MASTER_BUILD_PLAN.md · V3 specifications · AGENT.md · BUILD_STATUS.md</text>
+</svg>

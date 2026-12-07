@@ -1,0 +1,20 @@
+export const marinaRelay = {
+  id: 'mission.marina-relay',
+  title: 'Marina Relay',
+  contactId: 'character.tessa-ward',
+  districtId: 'district.marina-crescent',
+  contactPosition: [-8, 0, 51],
+  prerequisites: [],
+  timeLimitSeconds: 110,
+  objectives: [
+    { id: 'obj.route-1', type: 'reach', targetId: 'checkpoint.marina-01', position: [60, 0, -60], optional: false },
+    { id: 'obj.route-2', type: 'reach', targetId: 'checkpoint.old-lantern-02', position: [-90, 0, -90], optional: false },
+    { id: 'obj.route-3', type: 'reach', targetId: 'checkpoint.garage-03', position: [60, 0, 60], optional: false },
+  ],
+  rewards: { cash: 1250, reputation: 5, unlocks: [] },
+  failConditions: ['timer-expired', 'player-arrested'],
+  heatOnStart: 1,
+  retry: { allow: true, checkpointRestart: true },
+  introCopy: 'Tessa needs a package run to three waterfront checkpoints. Keep moving and watch the road.',
+  completionCopy: 'You cleared the Marina Relay and earned ${cash}. The city is open again.',
+};

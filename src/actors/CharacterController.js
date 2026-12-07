@@ -1,0 +1,170 @@
+import * as THREE from 'three';
+import { clamp, lerp } from '../engine/Time.js';
+import { AnimationGraph } from './AnimationGraph.js';
+
+const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+
+const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const rand = (min, max) => min + Math.random() * (max - min);
+
+export function makeHumanoid(clothing = 0x315c67, isPlayer = false) {
+  const group = new THREE.Group();
+  const bodyMat = mat(clothing, .77, .02);
+  const skinMat = mat(0xd5a47f, .88);
+  const pantsMat = mat(0x202a36, .9);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(.64, .78, .36), bodyMat); torso.position.y = 1.28; torso.castShadow = true; group.add(torso);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(.22, 12, 10), skinMat); head.position.y = 1.86; head.castShadow = true; group.add(head);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(.225, 10, 7, 0, Math.PI * 2, 0, Math.PI * .54), mat(0x2a2020)); hair.position.y = 1.94; group.add(hair);
+  const hips = new THREE.Mesh(new THREE.BoxGeometry(.52, .24, .34), pantsMat); hips.position.y = .82; group.add(hips);
+  const limbGeo = new THREE.CylinderGeometry(.105, .13, .7, 7);
+  const armL = new THREE.Group(); armL.position.set(-.42, 1.55, 0); const armLM = new THREE.Mesh(limbGeo, skinMat); armLM.position.y = -.34; armL.add(armLM); group.add(armL);
+  const armR = new THREE.Group(); armR.position.set(.42, 1.55, 0); const armRM = new THREE.Mesh(limbGeo, skinMat); armRM.position.y = -.34; armR.add(armRM); group.add(armR);
+  const legGeo = new THREE.CylinderGeometry(.13, .14, .76, 7);
+  const legL = new THREE.Group(); legL.position.set(-.17, .76, 0); const legLM = new THREE.Mesh(legGeo, pantsMat); legLM.position.y = -.38; legL.add(legLM); group.add(legL);
+  const legR = new THREE.Group(); legR.position.set(.17, .76, 0); const legRM = new THREE.Mesh(legGeo, pantsMat); legRM.position.y = -.38; legR.add(legRM); group.add(legR);
+  group.userData = { armL, armR, legL, legR, torso, walkPhase: Math.random() * Math.PI * 2, isPlayer };
+  return group;
+}
+
+export function makeCar(color = 0xd54d46, police = false) {
+  const group = new THREE.Group();
+  const paint = new THREE.MeshStandardMaterial({ color, roughness: .3, metalness: .48 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, .62, 4.15), paint);
+  body.position.y = .76; body.castShadow = true; group.add(body);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.64, .72, 2.12), mat(police ? 0x2b3540 : 0x7e9ca5, .26, .16, { transparent: true, opacity: .8 }));
+  cabin.position.set(0, 1.37, -.18); cabin.castShadow = true; group.add(cabin);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.62, .13, 1.8), paint); roof.position.set(0, 1.76, -.18); group.add(roof);
+  const bump = new THREE.Mesh(new THREE.BoxGeometry(2.16, .18, .3), mat(0x242d35, .55, .25));
+  bump.position.set(0, .48, 2.08); group.add(bump); const bump2 = bump.clone(); bump2.position.z = -2.08; group.add(bump2);
+  const wheelGeo = new THREE.CylinderGeometry(.42, .42, .28, 12);
+  const wheels = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const wheel = new THREE.Mesh(wheelGeo, mat(0x15191e, .95)); wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(sx * 1.08, .46, sz * 1.3); wheel.castShadow = true; group.add(wheel); wheels.push(wheel);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(.18, .18, .3, 10), mat(0x9da7aa, .35, .6)); hub.rotation.z = Math.PI / 2; hub.position.copy(wheel.position); group.add(hub);
+  }
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xffefcb, emissive: 0xffc36d, emissiveIntensity: .85 });
+  for (const x of [-.7, .7]) { const light = new THREE.Mesh(new THREE.BoxGeometry(.36, .18, .08), headMat); light.position.set(x, .84, 2.11); group.add(light); }
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff655d, emissive: 0xd83232, emissiveIntensity: .7 });
+  for (const x of [-.7, .7]) { const light = new THREE.Mesh(new THREE.BoxGeometry(.36, .18, .08), tailMat); light.position.set(x, .84, -2.11); group.add(light); }
+  if (police) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(.9, .15, .3), mat(0x1c2632)); bar.position.set(0, 1.88, -.15); group.add(bar);
+    const red = new THREE.Mesh(new THREE.BoxGeometry(.36, .14, .24), new THREE.MeshStandardMaterial({ color: 0xff404b, emissive: 0xff1026, emissiveIntensity: 1.7 })); red.position.set(-.25, 1.98, -.15); group.add(red);
+    const blue = new THREE.Mesh(new THREE.BoxGeometry(.36, .14, .24), new THREE.MeshStandardMaterial({ color: 0x409bff, emissive: 0x165aff, emissiveIntensity: 1.7 })); blue.position.set(.25, 1.98, -.15); group.add(blue);
+    group.userData.siren = [red, blue];
+  }
+  group.userData.wheels = wheels;
+  return group;
+}
+
+export class CharacterController {
+  constructor(mesh, worldBuilder) {
+    this.mesh = mesh;
+    this.worldBuilder = worldBuilder;
+    this.state = { velocity: v3(), yaw: 0, health: 100, cash: 2450, wanted: 0, inVehicle: false, moving: false };
+    this.mesh.position.set(0, 0, 53);
+    this.anim = new AnimationGraph(this.mesh.userData);
+  }
+
+  update(dt, input, cameraYaw) {
+    if (this.state.inVehicle) return;
+    const forward = v3(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
+    const right = v3(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
+    const move = v3();
+    if (input.isPressed('KeyW') || input.isPressed('ArrowUp')) move.add(forward);
+    if (input.isPressed('KeyS') || input.isPressed('ArrowDown')) move.sub(forward);
+    if (input.isPressed('KeyD') || input.isPressed('ArrowRight')) move.add(right);
+    if (input.isPressed('KeyA') || input.isPressed('ArrowLeft')) move.sub(right);
+    this.state.moving = move.lengthSq() > .001;
+    if (this.state.moving) move.normalize();
+    const sprint = input.sprintHeld();
+    const targetSpeed = sprint ? 11.2 : 7.2;
+    const desired = move.multiplyScalar(targetSpeed);
+    const accel = this.state.moving ? 13 : 18;
+    this.state.velocity.x = lerp(this.state.velocity.x, desired.x, clamp(dt * accel, 0, 1));
+    this.state.velocity.z = lerp(this.state.velocity.z, desired.z, clamp(dt * accel, 0, 1));
+    const next = this.mesh.position.clone().addScaledVector(this.state.velocity, dt);
+    if (!this.worldBuilder.collidesWithBuildings(v3(next.x, 0, this.mesh.position.z), .48)) this.mesh.position.x = next.x; else this.state.velocity.x = 0;
+    if (!this.worldBuilder.collidesWithBuildings(v3(this.mesh.position.x, 0, next.z), .48)) this.mesh.position.z = next.z; else this.state.velocity.z = 0;
+    this.state.yaw = this.state.moving ? Math.atan2(this.state.velocity.x, this.state.velocity.z) : cameraYaw;
+    this.mesh.rotation.y = this.state.yaw;
+    const speed = Math.hypot(this.state.velocity.x, this.state.velocity.z);
+    this.anim.setSpeed(speed, sprint);
+    this.anim.update(dt, speed);
+  }
+}
+
+export class VehicleController {
+  constructor(mesh, worldBuilder, vehicleDef) {
+    this.mesh = mesh;
+    this.worldBuilder = worldBuilder;
+    this.def = vehicleDef || { maxSpeed: 42, acceleration: 25, reverseMax: -13, brakeForce: 4.8, steerRate: 5.5, steerMult: 1.55, tractionMin: 0.25, tractionMax: 1.25, mass: 1.0, health: 100 };
+    this.state = {
+      velocity: 0,
+      yaw: 0,
+      steer: 0,
+      maxSpeed: this.def.maxSpeed,
+      boost: 0,
+      health: this.def.health,
+      damaged: false,
+      engineOn: false,
+      gear: 1,
+    };
+  }
+
+  setEngine(on) {
+    this.state.engineOn = on;
+  }
+
+  takeDamage(amount) {
+    this.state.health = Math.max(0, this.state.health - amount);
+    if (this.state.health <= 40 && !this.state.damaged) {
+      this.state.damaged = true;
+      this.applyDamageVisuals();
+    }
+  }
+
+  applyDamageVisuals() {
+    const paint = this.mesh.children.find(c => c.geometry && c.geometry.parameters && c.geometry.parameters.width === 2.1);
+    if (paint && paint.material) paint.material.color.setHex(0x7a2d2d);
+  }
+
+  update(dt, input) {
+    if (!this.mesh.userData.playerInCar) {
+      this.state.velocity = lerp(this.state.velocity, 0, dt * 0.8);
+      this.state.engineOn = false;
+      return;
+    }
+    if (!this.state.engineOn) {
+      this.state.velocity = lerp(this.state.velocity, 0, dt * 0.5);
+      return;
+    }
+    const throttle = input.throttleHeld();
+    const reverse = input.reverseHeld();
+    const braking = input.brakeHeld();
+    const steerInput = input.steerInput();
+    const accel = throttle ? this.def.acceleration : reverse ? -17 : 0;
+    this.state.velocity += accel * dt;
+    const drag = braking ? this.def.brakeForce : (throttle || reverse ? 0.72 : 1.65);
+    this.state.velocity *= Math.max(0, 1 - dt * drag);
+    this.state.velocity = clamp(this.state.velocity, this.def.reverseMax, this.state.maxSpeed);
+    this.state.steer = lerp(this.state.steer, steerInput, clamp(dt * this.def.steerRate, 0, 1));
+    const traction = clamp(Math.abs(this.state.velocity) / 8, this.def.tractionMin, this.def.tractionMax);
+    if (Math.abs(this.state.velocity) > 0.6) {
+      this.state.yaw += this.state.steer * dt * this.def.steerMult * Math.sign(this.state.velocity) * traction;
+    }
+    this.mesh.rotation.y = this.state.yaw;
+    const forward = v3(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
+    const candidate = this.mesh.position.clone().addScaledVector(forward, this.state.velocity * dt);
+    if (!this.worldBuilder.collidesWithBuildings(candidate, 1.38)) this.mesh.position.copy(candidate);
+    else {
+      this.state.velocity *= -0.2;
+      this.takeDamage(5);
+    }
+    const wheels = this.mesh.userData.wheels || [];
+    for (const wheel of wheels) wheel.rotation.x += this.state.velocity * dt * 1.6;
+  }
+
+  getHealth() { return this.state.health; }
+  isDamaged() { return this.state.damaged; }
+}

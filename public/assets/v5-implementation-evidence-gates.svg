@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" role="img" aria-labelledby="title desc">
+<title id="title">Solara Bay V5 implementation evidence gates</title>
+<desc id="desc">A flow from scope audit through content contracts, vertical slice implementation, deterministic tests, performance and security checks, and release decision.</desc>
+<defs>
+ <linearGradient id="bgv5" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#081426"/><stop offset="1" stop-color="#15334a"/></linearGradient>
+ <linearGradient id="cardv5" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b3a53"/><stop offset="1" stop-color="#26526a"/></linearGradient>
+ <marker id="arrv5" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M0 0 L12 6 L0 12 z" fill="#ffbf7c"/></marker>
+ <style>text{font-family:Inter,Arial,sans-serif;fill:#f5f4ee}.muted{fill:#bfd0dc}.title{font-size:36px;font-weight:800}.subtitle{font-size:18px}.step{font-size:20px;font-weight:700}.body{font-size:15px}.card{fill:url(#cardv5);stroke:#6a91a8;stroke-width:2}.arrow{stroke:#ffbf7c;stroke-width:3;fill:none;marker-end:url(#arrv5)}</style>
+</defs>
+<rect width="1440" height="900" fill="url(#bgv5)"/>
+<text x="70" y="78" class="title">SOLARA BAY: AFTERGLOW · V5 EVIDENCE GATES</text>
+<text x="70" y="115" class="subtitle muted">Scope-complete specification → verified implementation → measured release decision</text>
+<rect x="70" y="170" width="380" height="150" rx="22" class="card"/>
+<text x="100" y="214" class="step">01 · AUDIT &amp; FREEZE SCOPE</text>
+<text x="100" y="253" class="body muted">Evidence matrix · P0–P3 priorities</text><text x="100" y="279" class="body muted">No speculative feature expansion</text>
+<rect x="530" y="170" width="380" height="150" rx="22" class="card"/>
+<text x="560" y="214" class="step">02 · AUTHOR CONTENT</text>
+<text x="560" y="253" class="body muted">Mission/activity IDs · district contracts</text><text x="560" y="279" class="body muted">NPC and interaction rules · assets</text>
+<rect x="990" y="170" width="380" height="150" rx="22" class="card"/>
+<text x="1020" y="214" class="step">03 · BUILD A VERTICAL SLICE</text>
+<text x="1020" y="253" class="body muted">One end-to-end feature path</text><text x="1020" y="279" class="body muted">Save-safe · accessible · tested</text>
+<path d="M450 245 H520 M910 245 H980" class="arrow"/>
+<path d="M1180 320 V390 H1080" class="arrow"/>
+<rect x="760" y="390" width="610" height="160" rx="22" class="card"/>
+<text x="795" y="434" class="step">04 · REPRODUCE &amp; HARDEN</text>
+<text x="795" y="474" class="body muted">Seeded scenarios · replay · save recovery · security tests</text>
+<text x="795" y="502" class="body muted">Browser matrix · performance percentiles · memory soak</text>
+<path d="M760 470 H670 V630 H450" class="arrow"/>
+<rect x="70" y="630" width="380" height="155" rx="22" class="card"/>
+<text x="100" y="675" class="step">05 · RELEASE DECISION</text>
+<text x="100" y="715" class="body muted">P0/P1 clear · build hash · known issues</text><text x="100" y="742" class="body muted">licenses · support · rollback</text>
+<rect x="530" y="630" width="380" height="155" rx="22" class="card"/>
+<text x="560" y="675" class="step">06 · SHIP EXACT ARTIFACT</text>
+<text x="560" y="715" class="body muted">Promote tested build from staging</text><text x="560" y="742" class="body muted">version assets · recovery path</text>
+<rect x="990" y="630" width="380" height="155" rx="22" class="card"/>
+<text x="1020" y="675" class="step">07 · MAINTAIN</text>
+<text x="1020" y="715" class="body muted">Bug triage · save migrations</text><text x="1020" y="742" class="body muted">patches · rollback · support</text>
+<path d="M450 706 H520 M910 706 H980" class="arrow"/>
+<text x="70" y="845" class="body muted">A specification is not implementation. Every gate requires real artifacts, reproducible tests and honest status.</text>
+</svg>

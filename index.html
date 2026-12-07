@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#07111e" />
+    <meta name="description" content="Solara Bay: Afterglow — an original open-world browser game prototype." />
+    <title>Solara Bay: Afterglow</title>
+    <style>:root{--start-image:url("./assets/solara-bay-key-art.webp")}</style>
+    <link rel="icon" type="image/svg+xml" href="./assets/solara-mark.svg" />
+  </head>
+  <body>
+    <div id="game-shell">
+      <canvas id="game-canvas" aria-label="Solara Bay 3D game view"></canvas>
+      <div id="vignette"></div>
+      <header class="topbar">
+        <div class="brand-lockup">
+          <img src="./assets/solara-mark.svg" alt="Solara Bay" class="brand-mark" />
+          <div><span class="brand-name">SOLARA BAY</span><span class="brand-sub">AFTERGLOW / 1986</span></div>
+        </div>
+        <div class="top-actions"><span id="clock-readout">19:42</span><span class="top-dot"></span><span id="district-label">MARINA DISTRICT</span><button id="pause-button" class="icon-button" aria-label="Pause game" title="Pause (Esc)">Ⅱ</button></div>
+      </header>
+
+      <section class="hud-left" aria-live="polite">
+        <div class="mission-eyebrow"><span class="eyebrow-line"></span> CURRENT OBJECTIVE</div>
+        <div id="mission-title">THE CITY IS YOURS</div>
+        <div id="mission-copy">Explore the waterfront. Find the orange coupe or take a walk.</div>
+        <div class="mission-progress"><span id="mission-progress-bar"></span></div>
+        <div id="mission-count" class="micro-copy">FREE ROAM · NO ACTIVE JOB</div>
+      </section>
+
+      <aside class="hud-right">
+        <div class="minimap-frame"><canvas id="minimap" width="220" height="220"></canvas><div class="map-north">N</div></div>
+        <div class="district-chip"><span class="pulse-dot"></span><span id="map-district">MARINA DISTRICT</span></div>
+      </aside>
+
+      <div class="hud-bottom-left">
+        <div class="stat-block"><span class="stat-label">CASH</span><span id="cash-value" class="stat-value">$2,450</span></div>
+        <div class="stat-block"><span class="stat-label">VITALS</span><div class="health-track"><span id="health-fill"></span></div><span id="health-value" class="stat-small">100%</span></div>
+      </div>
+
+      <div class="hud-bottom-right">
+        <div class="wanted-row" id="wanted-row" aria-label="Wanted level"><span class="wanted-label">HEAT</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span></div>
+        <div class="vehicle-readout"><span id="vehicle-state">ON FOOT</span><strong id="speed-value">0</strong><span class="speed-unit">KM/H</span></div>
+      </div>
+
+      <div id="interaction-prompt" class="interaction-prompt hidden"><kbd>F</kbd><span>ENTER VEHICLE</span></div>
+      <div id="toast" class="toast hidden"></div>
+      <div id="fps-counter" class="fps-counter">FPS --</div>
+
+      <section id="start-screen" class="screen-layer">
+        <div class="start-backdrop"></div>
+        <div class="start-content">
+          <div class="edition-tag"><span></span> AN ORIGINAL OPEN-WORLD SANDBOX</div>
+          <img src="./assets/solara-wordmark.svg" class="wordmark" alt="Solara Bay Afterglow" />
+          <p class="start-kicker">THE COAST IS CALLING.</p>
+          <p class="start-description">A city of neon evenings, open roads, restless ambitions and second chances. Your story starts at the waterline.</p>
+          <button id="start-button" class="primary-button"><span>ENTER SOLARA</span><b>↗</b></button>
+          <div class="start-footnote">PROTOTYPE BUILD 0.1 · DESKTOP KEYBOARD + MOUSE</div>
+        </div>
+        <div class="start-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE / DRIVE</span><span><kbd>F</kbd> VEHICLE</span><span><kbd>E</kbd> INTERACT</span><span><kbd>SHIFT</kbd> SPRINT</span><span><kbd>ESC</kbd> PAUSE</span></div>
+      </section>
+
+      <section id="pause-screen" class="screen-layer hidden">
+        <div class="pause-card">
+          <div class="edition-tag"><span></span> SOLARA BAY / PAUSED</div>
+          <h1>Take a breath.</h1>
+          <p>Your city will be right here.</p>
+          <button id="resume-button" class="primary-button"><span>RESUME GAME</span><b>↗</b></button>
+          <button id="save-button" class="secondary-button">SAVE LOCAL PROGRESS</button>
+          <div class="pause-hint">Press ESC to return to the streets.</div>
+        </div>
+      </section>
+
+      <section id="mission-complete" class="screen-layer hidden">
+        <div class="pause-card completion-card">
+          <div class="edition-tag"><span></span> JOB COMPLETE</div>
+          <h1>Clean run.</h1>
+          <p id="completion-copy">The city noticed. You made it count.</p>
+          <button id="continue-button" class="primary-button"><span>BACK TO THE CITY</span><b>↗</b></button>
+        </div>
+      </section>
+      <div id="loading-screen" class="loading-screen"><div class="loading-emblem">SB</div><span>BUILDING THE CITY</span><div class="loading-track"><i></i></div></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

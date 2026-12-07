@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 820" role="img" aria-labelledby="title desc">
+  <title id="title">Solara Bay original district layout concept</title>
+  <desc id="desc">A stylized top-down planning map showing seven connected districts around a coastal bay, with roads, bridges, a marina, an industrial port, an airstrip and offshore islands.</desc>
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#102d46"/><stop offset="1" stop-color="#1c5970"/></linearGradient>
+    <linearGradient id="land" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8c79a"/><stop offset="1" stop-color="#b8a17b"/></linearGradient>
+    <linearGradient id="high" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4ad83"/><stop offset="1" stop-color="#c97779"/></linearGradient>
+    <pattern id="grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M34 0H0V34" fill="none" stroke="#f8e9cc" stroke-opacity=".18" stroke-width="1"/></pattern>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#061b2b" flood-opacity=".38"/></filter>
+  </defs>
+  <rect width="1200" height="820" rx="30" fill="url(#sea)"/>
+  <g fill="none" stroke="#79b9c3" stroke-opacity=".25" stroke-width="2">
+    <path d="M20 115C160 65 270 150 410 105S700 68 850 120 1080 180 1180 135"/>
+    <path d="M10 690C170 635 280 720 430 680S735 635 880 690 1055 740 1190 700"/>
+    <path d="M72 300C210 245 305 325 430 286S665 230 790 280 1020 335 1130 295"/>
+  </g>
+  <path d="M0 0H1200V820H0Z" fill="url(#grid)"/>
+  <!-- Mainland silhouette -->
+  <path d="M88 34L505 28 625 75 707 145 760 209 820 239 872 300 830 370 790 427 803 491 746 550 682 585 622 647 520 690 433 684 368 646 301 665 225 626 173 565 119 520 80 438 49 336Z" fill="url(#land)" stroke="#f4dfb9" stroke-width="5" filter="url(#shadow)"/>
+  <path d="M88 34L505 28 625 75 707 145 760 209 820 239 872 300 830 370 790 427 803 491 746 550 682 585 622 647 520 690 433 684 368 646 301 665 225 626 173 565 119 520 80 438 49 336Z" fill="url(#grid)"/>
+  <!-- Hills -->
+  <path d="M340 60L415 37 485 74 520 125 470 170 397 151 343 115Z" fill="#71856d" opacity=".85"/>
+  <path d="M375 83L414 58 454 88 478 123 437 139 394 125Z" fill="#879978" opacity=".8"/>
+  <!-- District zones -->
+  <path d="M105 70L328 48 353 180 277 270 118 248 64 165Z" fill="#d8a16f" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M82 278L278 273 355 360 310 492 150 495 75 415Z" fill="#d7b17f" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M370 174L602 107 736 208 706 326 556 357 382 299Z" fill="url(#high)" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M356 385L545 361 672 432 620 590 462 652 334 573 299 489Z" fill="#d5bf91" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M625 350L802 289 855 367 807 476 704 520 629 464Z" fill="#9d9b83" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M754 70L1000 61 1072 143 1036 256 877 268 799 206Z" fill="#c8b28a" stroke="#fff0d4" stroke-width="3"/>
+  <!-- Island group -->
+  <path d="M902 475L1015 450 1107 493 1134 574 1062 635 940 624 885 555Z" fill="#dfc28f" stroke="#fff0d4" stroke-width="4"/>
+  <path d="M1000 671L1074 651 1145 683 1151 738 1096 766 1022 744Z" fill="#d7bc8d" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M1018 507L1062 482 1098 520 1084 568 1042 580 1009 548Z" fill="#92a17b" opacity=".8"/>
+  <!-- Main roads and bridges -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M125 324C245 300 334 310 440 278S637 238 739 278 844 334 921 364" stroke="#f6e9cb" stroke-width="17"/>
+    <path d="M125 324C245 300 334 310 440 278S637 238 739 278 844 334 921 364" stroke="#8d6c5b" stroke-width="2" stroke-dasharray="16 15"/>
+    <path d="M249 125C290 239 342 342 424 429S583 545 698 568" stroke="#f6e9cb" stroke-width="15"/>
+    <path d="M249 125C290 239 342 342 424 429S583 545 698 568" stroke="#8d6c5b" stroke-width="2" stroke-dasharray="14 14"/>
+    <path d="M533 145C560 264 605 337 680 410S778 490 830 523" stroke="#f6e9cb" stroke-width="13"/>
+    <path d="M533 145C560 264 605 337 680 410S778 490 830 523" stroke="#8d6c5b" stroke-width="2" stroke-dasharray="13 13"/>
+    <path d="M844 368C891 388 931 416 963 466" stroke="#e5d7b8" stroke-width="10"/>
+    <path d="M844 368C891 388 931 416 963 466" stroke="#806956" stroke-width="2" stroke-dasharray="11 10"/>
+  </g>
+  <!-- Airport runway -->
+  <g transform="translate(890 110) rotate(-9)" opacity=".9">
+    <rect x="0" y="0" width="150" height="38" rx="5" fill="#5d6870" stroke="#f8e9cc" stroke-width="3"/>
+    <path d="M12 19H138" stroke="#f5e7cb" stroke-width="3" stroke-dasharray="12 10"/>
+    <path d="M18 7V31M132 7V31" stroke="#f5e7cb" stroke-width="2"/>
+  </g>
+  <!-- Marina piers -->
+  <g stroke="#e6d3ad" stroke-width="7" stroke-linecap="round"><path d="M180 490L155 560M220 493L205 570M260 496L253 562"/><path d="M142 562L222 570M190 535L270 543"/></g>
+  <!-- Port containers -->
+  <g transform="translate(680 390)"><rect width="31" height="17" fill="#b96d5b"/><rect x="36" width="31" height="17" fill="#6c8590"/><rect y="22" width="31" height="17" fill="#718b74"/><rect x="36" y="22" width="31" height="17" fill="#d6a260"/><path d="M8 4V13M44 4V13M8 26V35M44 26V35" stroke="#f5e8c9" opacity=".55"/></g>
+  <!-- Labels -->
+  <g font-family="Arial, Helvetica, sans-serif" fill="#273b43" text-anchor="middle">
+    <g transform="translate(204 165)"><text font-size="24" font-weight="700">MARINA CRESCENT</text><text y="27" font-size="14" letter-spacing="2">BOARDWALK · MARINA · GARAGE</text></g>
+    <g transform="translate(185 377)"><text font-size="24" font-weight="700">OLD LANTERN</text><text y="27" font-size="14" letter-spacing="2">MARKET · ALLEYS · LOCAL LIFE</text></g>
+    <g transform="translate(542 232)"><text font-size="24" font-weight="700">GLASSLINE</text><text y="27" font-size="14" letter-spacing="2">HOTELS · PLAZAS · HIGH-RISES</text></g>
+    <g transform="translate(472 506)"><text font-size="24" font-weight="700">PALMETTO HEIGHTS</text><text y="27" font-size="14" letter-spacing="2">VILLAS · HILLSIDE ROADS</text></g>
+    <g transform="translate(738 436)"><text font-size="21" font-weight="700">BREAKWATER</text><text y="25" font-size="21" font-weight="700">WORKS</text><text y="48" font-size="12" letter-spacing="1">PORT · WAREHOUSES · RAIL</text></g>
+    <g transform="translate(925 202)"><text font-size="20" font-weight="700">SUNFIELD</text><text y="23" font-size="20" font-weight="700">AIRSTRIP</text></g>
+    <g transform="translate(1017 559)"><text font-size="24" font-weight="700">CORAL KEYS</text><text y="26" font-size="13" letter-spacing="2">ISLANDS · BOATS · SECRETS</text></g>
+  </g>
+  <!-- Compass and legend -->
+  <g transform="translate(1092 68)" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" fill="#f6ead0"><text y="-17" font-weight="700" font-size="18">N</text><path d="M0 -7L-11 20 0 14 11 20Z" fill="#f6ead0"/><circle r="25" fill="none" stroke="#f6ead0" stroke-opacity=".7"/></g>
+  <g transform="translate(55 755)" font-family="Arial, Helvetica, sans-serif" fill="#e7edf0"><text font-size="14" letter-spacing="2" font-weight="700">SOLARA BAY · WORLD LAYOUT CONCEPT · NOT TO SCALE</text><text y="22" font-size="12" opacity=".7">District boundaries, roads and island placement are planning references; build the playable world from modular 3D data.</text></g>
+</svg>

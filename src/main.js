@@ -1,0 +1,46 @@
+import './style.css';
+import { createApp } from './app/GameApp.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('game-canvas');
+const minimap = $('minimap');
+
+const ui = {
+  loading: $('loading-screen'),
+  start: $('start-screen'),
+  pause: $('pause-screen'),
+  complete: $('mission-complete'),
+  startButton: $('start-button'),
+  pauseButton: $('pause-button'),
+  resumeButton: $('resume-button'),
+  saveButton: $('save-button'),
+  continueButton: $('continue-button'),
+  missionTitle: $('mission-title'),
+  missionCopy: $('mission-copy'),
+  missionProgress: $('mission-progress-bar'),
+  missionCount: $('mission-count'),
+  cash: $('cash-value'),
+  health: $('health-fill'),
+  healthValue: $('health-value'),
+  wanted: $('wanted-row'),
+  vehicleState: $('vehicle-state'),
+  speed: $('speed-value'),
+  prompt: $('interaction-prompt'),
+  toast: $('toast'),
+  clock: $('clock-readout'),
+  district: $('district-label'),
+  mapDistrict: $('map-district'),
+  fps: $('fps-counter'),
+  completionCopy: $('completion-copy'),
+  minimap,
+};
+
+const app = createApp(canvas, ui);
+
+app.init().catch((err) => {
+  console.error('Solara Bay failed to initialize:', err);
+  const loading = $('loading-screen');
+  if (loading) {
+    loading.innerHTML = '<div class="loading-emblem">!</div><span>3D INITIALIZATION FAILED</span><small style="letter-spacing:0;color:#b9c2cf">Try updating your browser or enabling hardware acceleration.</small>';
+  }
+});

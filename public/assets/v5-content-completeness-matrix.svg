@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="960" viewBox="0 0 1440 960" role="img" aria-labelledby="title desc">
+<title id="title">Solara Bay V5 content coverage matrix</title>
+<desc id="desc">A planning matrix connecting campaign missions, side activities, district life, progression, persistent state and testing evidence.</desc>
+<defs>
+ <linearGradient id="bga" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#101827"/><stop offset="1" stop-color="#25364c"/></linearGradient>
+ <style>text{font-family:Inter,Arial,sans-serif;fill:#f4f4ef}.head{font-size:34px;font-weight:800}.sub{font-size:17px;fill:#bdcad8}.label{font-size:19px;font-weight:700}.small{font-size:14px;fill:#c5d2dd}.box{fill:#203d57;stroke:#7792a7;stroke-width:2}.core{fill:#634b39;stroke:#e7b37c;stroke-width:2}.line{stroke:#e8b980;stroke-width:3;fill:none}</style>
+</defs>
+<rect width="1440" height="960" fill="url(#bga)"/>
+<text x="70" y="78" class="head">V5 · CONTENT COMPLETENESS IS MORE THAN MISSION COUNT</text>
+<text x="70" y="115" class="sub">Every player activity must connect to world identity, progression, persistence and test evidence.</text>
+<rect x="510" y="170" width="420" height="120" rx="18" class="core"/>
+<text x="720" y="215" class="label" text-anchor="middle">PLAYER CORE LOOP</text><text x="720" y="250" class="small" text-anchor="middle">Explore · interact · choose · act · earn · progress</text>
+<rect x="75" y="380" width="360" height="150" rx="18" class="box"/>
+<text x="255" y="425" class="label" text-anchor="middle">MAIN CAMPAIGN</text><text x="255" y="464" class="small" text-anchor="middle">Character arcs · mission graphs</text><text x="255" y="491" class="small" text-anchor="middle">Consequences · recovery · finale</text>
+<rect x="540" y="380" width="360" height="150" rx="18" class="box"/>
+<text x="720" y="425" class="label" text-anchor="middle">SIDE ACTIVITIES</text><text x="720" y="464" class="small" text-anchor="middle">Races · services · delivery · discovery</text><text x="720" y="491" class="small" text-anchor="middle">Challenges · replay · medals</text>
+<rect x="1005" y="380" width="360" height="150" rx="18" class="box"/>
+<text x="1185" y="425" class="label" text-anchor="middle">LIVING DISTRICTS</text><text x="1185" y="464" class="small" text-anchor="middle">NPC routines · services · landmarks</text><text x="1185" y="491" class="small" text-anchor="middle">Ambient events · traffic · interiors</text>
+<path d="M720 290 V335 H255 V370 M720 335 V370 M720 335 H1185 V370" class="line"/>
+<rect x="75" y="650" width="360" height="150" rx="18" class="box"/>
+<text x="255" y="695" class="label" text-anchor="middle">PROGRESSION &amp; ECONOMY</text><text x="255" y="734" class="small" text-anchor="middle">Money · properties · vehicles</text><text x="255" y="761" class="small" text-anchor="middle">Reputation · unlocks · collections</text>
+<rect x="540" y="650" width="360" height="150" rx="18" class="box"/>
+<text x="720" y="695" class="label" text-anchor="middle">PERSISTENT WORLD</text><text x="720" y="734" class="small" text-anchor="middle">Stable IDs · saves · migrations</text><text x="720" y="761" class="small" text-anchor="middle">Seeds · consequences · recovery</text>
+<rect x="1005" y="650" width="360" height="150" rx="18" class="box"/>
+<text x="1185" y="695" class="label" text-anchor="middle">VERIFICATION</text><text x="1185" y="734" class="small" text-anchor="middle">Playtests · replay · performance</text><text x="1185" y="761" class="small" text-anchor="middle">Security · accessibility · release</text>
+<path d="M255 530 V640 M720 530 V640 M1185 530 V640" class="line"/>
+<path d="M435 725 H530 M900 725 H995" class="line"/>
+<text x="70" y="880" class="small">Do not count content as launch-ready until its mechanics, assets, consequences, recovery and tests exist.</text>
+</svg>
