@@ -14,6 +14,7 @@ const { EconomySystem } = await import('../src/gameplay/economy/EconomySystem.js
 const { WantedSystem } = await import('../src/gameplay/WantedSystem.js');
 const { PhysicsWorld } = await import('../src/engine/PhysicsWorld.js');
 const { SaveManager, validateSaveData } = await import('../src/persistence/SaveManager.js');
+const { CollectiblesSystem } = await import('../src/gameplay/CollectiblesSystem.js');
 const { CharacterController, VehicleController, makeHumanoid, makeCar } = await import('../src/actors/CharacterController.js');
 
 test('EconomySystem validates cash transactions and save round-trip', () => {
@@ -127,4 +128,13 @@ test('validateSaveData clamps untrusted input and rejects malformed saves', () =
   assert.equal(clean.z, -120);
   assert.deepEqual(clean.completedMissions, ['mission.marina-relay']);
   assert.deepEqual(clean.ownedWeapons, ['weapon.crowbar']);
+});
+
+test('CollectiblesSystem tracks unique vinyl pickups and awards set bonus once', () => {
+  const cs = new CollectiblesSystem(null);
+  let totalCash = 0;
+  assert.equal(cs.collect('vinyl.marina-pier', (r) => { totalCash += r.cash; }), true);
+  assert.equal(cs.collect('vinyl.marina-pier', (r) => { totalCash += r.cash; }), false);
+  assert.equal(totalCash, 250);
+  assert.equal(cs.getCount(), 1);
 });

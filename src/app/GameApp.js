@@ -25,6 +25,7 @@ import { getWeapon, getTargetHealth, equipmentCatalog } from '../data/combat/equ
 import { EconomySystem } from '../gameplay/economy/EconomySystem.js';
 import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
+import { CollectiblesSystem } from '../gameplay/CollectiblesSystem.js';
 import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights, junctionAhead, lightAllowsLane, stopLinePos } from '../world/RoadNetwork.js';
 import { audio } from '../audio/AudioSystem.js';
 import { AudioManager } from '../audio/AudioManager.js';
@@ -125,6 +126,7 @@ export class GameApp {
     this.economy = new EconomySystem();
     /** @type {SafehouseSystem|null} Safehouse system */
     this.safehouseSystem = null;
+    this.collectibles = new CollectiblesSystem(this.renderer.scene);
 
     // Combat system (melee, damage, health, equipment)
     /** @type {CombatSystem|null} Combat system */
@@ -138,7 +140,7 @@ export class GameApp {
     this.policeCar.visible = false;
     this.renderer.scene.add(this.policeCar);
     /** @type {PoliceController} Police controller */
-    this.police = new PoliceController();
+    this.police = new PoliceController(this);
     this.police.addUnit(this.policeCar);
 
     // Traffic & pedestrians
@@ -220,12 +222,23 @@ export class GameApp {
     this.economy = new EconomySystem();
     /** @type {SafehouseSystem|null} Safehouse system */
     this.safehouseSystem = null;
+    this.collectibles = new CollectiblesSystem(this.renderer.scene);
 
     // Lifecycle flags
     /** @type {boolean} Whether the game is running */
     this.running = false;
     /** @type {boolean} Whether the game is paused */
     this.paused = false;
+
+    // Difficulty multipliers (from SettingsSystem)
+    /** @type {Object} Difficulty settings and multipliers */
+    this.difficulty = {
+      name: 'normal',
+      damageMultiplier: 1.0,
+      policeSpeedMultiplier: 1.0,
+      policeAggressionMultiplier: 1.0,
+      rewardMultiplier: 1.0,
+    };
 
     // Direct keyboard input (direct fallback for reliable movement)
     /** @type {Object} Direct key state map */
@@ -316,6 +329,7 @@ export class GameApp {
       this.addPedestrians();
       this.safehouseSystem = new SafehouseSystem(this.worldBuilder, this.economy);
       this.safehouseSystem.init(this.renderer.scene);
+      this.collectibles.init();
       this.combat = new CombatSystem(this);
       this.combat.install();
       this.audioManager = new AudioManager();
@@ -886,7 +900,8 @@ export class GameApp {
    */
   finishMission() {
     const result = this.mission.finish();
-    this.playerState.cash += result.reward;
+    const reward = Math.round(result.reward * this.difficulty.rewardMultiplier);
+    this.playerState.cash += reward;
     wantedSystem.setWanted(0);
     this.police.deactivateAll();
     this.hud.setWanted(wantedSystem.getLevel());
@@ -914,6 +929,7 @@ export class GameApp {
       completedMissions: this._completedMissions,
       ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
       equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
+      ...this.collectibles.toSaveData(),
       ...this.economy.toSaveData(),
     });
   }
@@ -965,6 +981,9 @@ export class GameApp {
     if (this.combat) {
       this.combat.restoreOwnedWeapons(data.ownedWeapons, data.equippedWeapon);
     }
+    if (this.collectibles) {
+      this.collectibles.fromSaveData(data);
+    }
     // Sync safehouse ownership markers
     if (this.safehouseSystem) this.safehouseSystem.updateMarkers();
   }
@@ -984,6 +1003,7 @@ export class GameApp {
       completedMissions: this._completedMissions,
       ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
       equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
+      ...this.collectibles.toSaveData(),
       ...this.economy.toSaveData(),
     };
     this.saveManager.save(data);
@@ -1007,6 +1027,34 @@ export class GameApp {
     if (!this.running || !this.paused) return;
     this.paused = false;
     this.ui.pause.classList.add('hidden');
+  }
+
+  /**
+   * Apply difficulty settings (called by SettingsSystem).
+   * @param {string} name - Difficulty name ('easy' | 'normal' | 'hard')
+   */
+  applyDifficulty(name) {
+    this.difficulty.name = name;
+    switch (name) {
+      case 'easy':
+        this.difficulty.damageMultiplier = 0.7;
+        this.difficulty.policeSpeedMultiplier = 0.7;
+        this.difficulty.policeAggressionMultiplier = 0.7;
+        this.difficulty.rewardMultiplier = 1.2;
+        break;
+      case 'hard':
+        this.difficulty.damageMultiplier = 1.3;
+        this.difficulty.policeSpeedMultiplier = 1.3;
+        this.difficulty.policeAggressionMultiplier = 1.3;
+        this.difficulty.rewardMultiplier = 0.8;
+        break;
+      default: // normal
+        this.difficulty.damageMultiplier = 1.0;
+        this.difficulty.policeSpeedMultiplier = 1.0;
+        this.difficulty.policeAggressionMultiplier = 1.0;
+        this.difficulty.rewardMultiplier = 1.0;
+        break;
+    }
   }
 
   /**
@@ -1209,6 +1257,10 @@ export class GameApp {
     this.ui.clock.textContent = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
   }
 
+  /**
+   * Update traffic vehicles and their AI behavior.
+   * @param {number} dt - Delta time in seconds
+   */
   updateTraffic(dt) {
     const tempObject = this._tempObj;
     const focus = this.getFocusPosition();
@@ -1337,6 +1389,10 @@ export class GameApp {
     this.trafficTaillightMesh.instanceMatrix.needsUpdate = true;
   }
 
+  /**
+   * Update pedestrian AI and positions.
+   * @param {number} dt - Delta time in seconds
+   */
   updatePedestrians(dt) {
     const focus = this.getFocusPosition();
     const playerSpeed = this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
@@ -1436,6 +1492,9 @@ export class GameApp {
     }
   }
 
+  /**
+   * Update the HUD with current game state.
+   */
   updateHUD() {
     const weaponName = this.combat ? this.combat.getWeapon().name : null;
     const activeState = this.playerState.inBoat ? { velocity: this.boat.state.velocity, health: 100, defName: 'MARINA SPEEDBOAT' } : this.carState;
@@ -1451,6 +1510,10 @@ export class GameApp {
     this.hud.setWanted(this.playerState.wanted);
   }
 
+  /**
+   * Update density scaling for traffic and pedestrians based on time of day and FPS.
+   * @param {number} dt - Delta time in seconds
+   */
   updateDensity(dt) {
     this.lastDensityUpdate += dt;
     if (this.lastDensityUpdate < 2.0) return;
@@ -1490,6 +1553,9 @@ export class GameApp {
     }
   }
 
+  /**
+   * Draw the minimap.
+   */
   drawMinimap() {
     const def = this.mission.getDefinition();
     const checkpoints = def ? def.objectives.map(o => ({ x: o.position[0], z: o.position[2] })) : [];
@@ -1506,6 +1572,10 @@ export class GameApp {
     );
   }
 
+  /**
+   * Update world streaming and lighting systems.
+   * @param {number} dt - Delta time in seconds
+   */
   updateStreamingAndLights(dt) {
     const focus = this.getFocusPosition();
     // Chunk streaming / LOD based on player position
@@ -1665,6 +1735,14 @@ export class GameApp {
 
       this.updatePolice(dt);
       this.updateMission(dt);
+      if (this.collectibles) {
+        this.collectibles.update(dt, this.totalTime, this.getFocusPosition(), ({ count, total, cash, allDone }) => {
+          this.economy.addCash(cash);
+          this.playerState.cash = this.economy.getCash();
+          this.hud.toast(allDone ? `ALL ${total} VINYLS FOUND · +$${cash}` : `NEON VINYL ${count}/${total} · +$${cash}`);
+          this.saveGame();
+        });
+      }
     }
     markerAnimate(this.mission.getContact(), this.totalTime, 0);
     markerAnimate(this.mission.getCheckpointMarker(), this.totalTime, 1.7);
