@@ -52,6 +52,7 @@ body.high-contrast{filter:contrast(1.4) saturate(1.2)}
 body.reduced-motion *{animation:none !important;transition:none !important}
 
 /* ---- Combat feedback ---- */
+.crosshair{position:absolute;z-index:7;left:50%;top:50%;width:10px;height:10px;transform:translate(-50%,-50%);border:2px solid rgba(255,255,255,0.85);border-radius:50%;box-shadow:0 0 8px rgba(0,240,255,0.65);pointer-events:none}
 .combat-feedback{position:absolute;z-index:7;left:50%;top:40%;transform:translate(-50%,-50%);pointer-events:none;font:800 20px 'DM Mono',monospace;letter-spacing:.1em;text-transform:uppercase;text-shadow:0 2px 8px #000}
 .combat-feedback.hit{color:#4ade80;text-shadow:0 0 15px #4ade80;animation:combat-hit .3s ease-out}
 .combat-feedback.miss{color:#ff6b6b;text-shadow:0 0 15px #ff6b6b;animation:combat-miss .3s ease-out}

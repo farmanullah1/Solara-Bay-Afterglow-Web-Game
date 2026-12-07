@@ -20,6 +20,11 @@ export class CombatSystem {
     this.policeAttackTimer = 0;
     this.inCombat = false;
     this.combatTimer = 0;
+    this.muzzleFlashTimer = 0;
+    this.muzzleLight = new THREE.PointLight(0xffcf7a, 0, 14, 2);
+    if (this.app.renderer && this.app.renderer.scene) {
+      this.app.renderer.scene.add(this.muzzleLight);
+    }
 
     // Target tracking
     this.pedestrians = []; // { mesh, health, maxHealth, position, direction, type }
@@ -90,17 +95,30 @@ export class CombatSystem {
     this.combatTimer = 0;
     this.playerRegenDelayTimer = this.app.playerState.health > 0 ? equipmentCatalog.combat.playerHealthRegenDelay : 0;
 
-    // Play swing sound
-    audio.playBeep(400, 'sine', 0.08);
+    // Play swing / gunshot sound & muzzle flash
+    const isRanged = weapon.type === 'ranged';
+    if (isRanged) {
+      audio.playBeep(160, 'sawtooth', 0.09);
+      this.muzzleFlashTimer = 0.06;
+      this.muzzleLight.intensity = 12;
+      this.muzzleLight.position.set(
+        this.app.player.position.x + Math.sin(this.app.playerState.yaw) * 0.8,
+        1.45,
+        this.app.player.position.z + Math.cos(this.app.playerState.yaw) * 0.8
+      );
+      if (this.app.cameraController) this.app.cameraController.addShake(0.18, 0.14);
+    } else {
+      audio.playBeep(400, 'sine', 0.08);
+    }
 
     // Duck music/radio for attack SFX
     if (this.app.audioManager) this.app.audioManager.duckForSfx();
 
     // Perform hit detection
     const focus = this.app.getFocusPosition();
-    const yaw = this.app.playerState.yaw;
+    const yaw = isRanged ? this.app.input.cameraYaw : this.app.playerState.yaw;
     const hitRange = weapon.range;
-    const hitAngle = Math.PI / 3; // 60 degree cone
+    const hitAngle = isRanged ? Math.PI / 10 : Math.PI / 3; // tighter cone for ranged, 60 deg for melee
 
     const forward = v3(Math.sin(yaw), 0, Math.cos(yaw));
     const playerPos = this.app.player.position.clone();
@@ -223,6 +241,7 @@ export class CombatSystem {
     }
 
     audio.playBeep(100, 'sawtooth', 0.2);
+    if (this.app.cameraController) this.app.cameraController.addShake(0.32, 0.24);
     this.app.hud.showDamageNumber(amount, this.app.player.position, true);
     this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, this.app.districtFor(this.app.getFocusPosition()), this.getWeapon().name);
 
@@ -259,6 +278,21 @@ export class CombatSystem {
       if (this.attackTimer <= 0) {
         this.isAttacking = false;
       }
+    }
+
+    // Muzzle flash decay
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer -= dt;
+      if (this.muzzleFlashTimer <= 0) {
+        this.muzzleLight.intensity = 0;
+      }
+    }
+
+    // Toggle crosshair visibility when on-foot with ranged weapon
+    const crosshair = document.getElementById('crosshair');
+    if (crosshair) {
+      const showCrosshair = this.app.running && !this.app.paused && !this.app.playerState.inVehicle && !this.app.playerState.inBoat && this.getWeapon().type === 'ranged';
+      crosshair.classList.toggle('hidden', !showCrosshair);
     }
 
     // Invulnerability timer

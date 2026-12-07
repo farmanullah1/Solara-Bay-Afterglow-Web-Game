@@ -39,6 +39,19 @@ export const equipmentCatalog = {
       cost: 600,
       description: 'Wooden bat. High damage, slower swings.',
     },
+    'weapon.service-pistol': {
+      id: 'weapon.service-pistol',
+      name: 'Service Pistol',
+      type: 'ranged',
+      damage: 35,
+      range: 34,
+      attackSpeed: 0.38,
+      knockback: 1.2,
+      owned: false,
+      equipped: false,
+      cost: 1200,
+      description: '9mm semi-auto sidearm. Long-range stopping power.',
+    },
   },
 
   // Target health definitions
