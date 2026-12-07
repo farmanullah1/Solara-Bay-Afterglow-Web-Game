@@ -16,6 +16,7 @@ import { Minimap } from '../ui/Minimap.js';
 import { getMission } from '../data/missions/index.js';
 import { getVehicleDef } from '../data/vehicles/vehicle-catalog.js';
 import { buildRoadNetwork, wrapPosition } from '../world/RoadNetwork.js';
+import { audio } from '../audio/AudioSystem.js';
 
 let app = null;
 
@@ -371,6 +372,7 @@ export class GameApp {
   _wireUI() {
     const { ui } = this;
     ui.startButton.addEventListener('click', () => {
+      audio.start();
       ui.start.classList.add('hidden'); this.running = true; this.hud.toast('WELCOME TO SOLARA BAY');
     });
     ui.pauseButton.addEventListener('click', () => this.enterPause());
@@ -379,6 +381,7 @@ export class GameApp {
     ui.continueButton.addEventListener('click', () => { ui.complete.classList.add('hidden'); });
 
     window.addEventListener('keydown', (e) => {
+      audio.start();
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (!this.input.keys[e.code]) {
         if (e.code === 'Escape') { if (this.paused) this.resumeGame(); else this.enterPause(); }
@@ -392,6 +395,7 @@ export class GameApp {
     window.addEventListener('keyup', (e) => { this.input.keys[e.code] = false; });
     window.addEventListener('blur', () => { if (this.running && !this.paused) this.enterPause(); });
     this.canvas.addEventListener('click', () => {
+      audio.start();
       if (this.running && !this.paused && document.pointerLockElement !== this.canvas && this.canvas.requestPointerLock) {
         try { const p = this.canvas.requestPointerLock(); if (p?.catch) p.catch(() => {}); } catch {}
       }
@@ -492,6 +496,10 @@ export class GameApp {
     // Update police units
     const result = this.police.update(dt, target, wantedSystem.getLevel(), this.playerState.inVehicle, playerSpeed);
 
+    // Siren audio when police active
+    const anyActive = this.police.getUnits().some(u => u.state !== 'idle');
+    audio.setSiren(anyActive && this.playerState.inVehicle);
+
     // Arrest consequence
     if (result.arrest) {
       this.playerState.cash = Math.max(0, this.playerState.cash - 500);
@@ -578,6 +586,14 @@ export class GameApp {
     if (this.running && !this.paused && this.ui.complete.classList.contains('hidden')) {
       this.character.update(dt, this.input, this.input.cameraYaw);
       this.vehicle.update(dt, this.input);
+      // Engine audio: pitch scales with speed
+      if (this.playerState.inVehicle) {
+        audio.setEngine(this.carState.velocity, true);
+        audio.updateSiren(dt);
+      } else {
+        audio.setEngine(0, false);
+        audio.setSiren(false);
+      }
       this.updateTraffic(dt);
       this.updatePedestrians(dt);
 

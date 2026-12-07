@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../engine/Time.js';
 import { AnimationGraph } from './AnimationGraph.js';
+import { audio } from '../audio/AudioSystem.js';
 
 const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 
@@ -99,6 +100,7 @@ export class VehicleController {
     this.mesh = mesh;
     this.worldBuilder = worldBuilder;
     this.def = vehicleDef || { maxSpeed: 42, acceleration: 25, reverseMax: -13, brakeForce: 4.8, steerRate: 5.5, steerMult: 1.55, tractionMin: 0.25, tractionMax: 1.25, mass: 1.0, health: 100 };
+    this._lastImpact = 0;
     this.state = {
       velocity: 0,
       yaw: 0,
@@ -160,6 +162,11 @@ export class VehicleController {
     else {
       this.state.velocity *= -0.2;
       this.takeDamage(5);
+      const now = performance.now();
+      if (!this._lastImpact || now - this._lastImpact > 500) {
+        this._lastImpact = now;
+        audio.playImpact();
+      }
     }
     const wheels = this.mesh.userData.wheels || [];
     for (const wheel of wheels) wheel.rotation.x += this.state.velocity * dt * 1.6;
