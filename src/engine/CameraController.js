@@ -14,6 +14,9 @@ export class CameraController {
     this.yaw = 0;
     this.pitch = 0.18;
     this.shoulderOffset = 0.5;
+    this.targetShoulder = 0.5;
+    this.shoulderSide = 1;
+    this.aiming = false;
     this.distance = 7.8;
     this.height = 3.5;
     this.damping = 8;
@@ -33,18 +36,37 @@ export class CameraController {
     this.inVehicle = inVehicle;
     this.distance = inVehicle ? 10.5 : 7.8;
     this.height = inVehicle ? 4.6 : 3.5;
-    this.shoulderOffset = inVehicle ? 0 : 0.5;
+    this.targetShoulder = inVehicle ? 0 : 0.55 * this.shoulderSide;
+    if (inVehicle) this.aiming = false;
+  }
+
+  swapShoulder() {
+    this.shoulderSide *= -1;
+    if (!this.inVehicle) {
+      this.targetShoulder = 0.55 * this.shoulderSide;
+    }
+    return this.shoulderSide;
+  }
+
+  setAiming(aiming) {
+    this.aiming = !this.inVehicle && aiming;
   }
 
   update(dt, targetPos, targetYaw, speed = 0) {
     this.yaw = lerpAngle(this.yaw, targetYaw, clamp(dt * this.damping, 0, 1));
     this.pitch = clamp(this.pitch, -0.05, 0.58);
 
-    // Dynamic speed FOV boost when driving or boating fast
+    this.shoulderOffset = lerp(this.shoulderOffset, this.inVehicle ? 0 : this.targetShoulder, clamp(dt * 10, 0, 1));
+    const desiredDist = this.inVehicle ? 10.5 : (this.aiming ? 4.6 : 7.8);
+    this.distance = lerp(this.distance, desiredDist, clamp(dt * 10, 0, 1));
+
+    // Dynamic speed FOV boost when driving/boating fast, or aim zoom FOV when aiming on foot
     if (!document.body.classList.contains('reduced-motion')) {
-      const targetFov = this.baseFov + clamp((Math.abs(speed) - 10) * 0.38, 0, 12);
+      const targetFov = this.aiming
+        ? 46
+        : this.baseFov + clamp((Math.abs(speed) - 10) * 0.38, 0, 12);
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-        this.camera.fov = lerp(this.camera.fov, targetFov, clamp(dt * 4.5, 0, 1));
+        this.camera.fov = lerp(this.camera.fov, targetFov, clamp(dt * 6.5, 0, 1));
         this.camera.updateProjectionMatrix();
       }
     }

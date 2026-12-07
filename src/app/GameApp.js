@@ -867,6 +867,10 @@ export class GameApp {
           if (ui.selectRadioStation) ui.selectRadioStation.value = next;
           this.hud.toast(`RADIO · ${names[next]}`);
         }
+        if (e.code === 'KeyV' && this.running && !this.playerState.inVehicle && !this.playerState.inBoat) {
+          const side = this.cameraController.swapShoulder();
+          this.hud.toast(`CAMERA · ${side > 0 ? 'RIGHT' : 'LEFT'} SHOULDER`);
+        }
         if (e.code === 'F3') { ui.fps.style.display = ui.fps.style.display === 'block' ? 'none' : 'block'; }
         if (e.code === 'KeyP' && this.running) this.saveGame();
       }
@@ -897,6 +901,13 @@ export class GameApp {
       if (this.timer) this.timer.reset();
       this.hud.toast('WEBGL CONTEXT RESTORED');
     };
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('mousedown', (e) => {
+      if (e.button === 2 && this.running && !this.paused) this.cameraController.setAiming(true);
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 2) this.cameraController.setAiming(false);
+    });
     this.canvas.addEventListener('click', () => {
       audio.start();
       this.audioManager.start();
