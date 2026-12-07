@@ -26,6 +26,7 @@ import { EconomySystem } from '../gameplay/economy/EconomySystem.js';
 import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
 import { CollectiblesSystem } from '../gameplay/CollectiblesSystem.js';
+import { TaxiJobSystem } from '../gameplay/TaxiJobSystem.js';
 import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights, junctionAhead, lightAllowsLane, stopLinePos } from '../world/RoadNetwork.js';
 import { audio } from '../audio/AudioSystem.js';
 import { AudioManager } from '../audio/AudioManager.js';
@@ -127,6 +128,7 @@ export class GameApp {
     /** @type {SafehouseSystem|null} Safehouse system */
     this.safehouseSystem = null;
     this.collectibles = new CollectiblesSystem(this.renderer.scene);
+    this.taxiJob = new TaxiJobSystem(this.renderer.scene);
 
     // Combat system (melee, damage, health, equipment)
     /** @type {CombatSystem|null} Combat system */
@@ -1224,6 +1226,15 @@ export class GameApp {
         if (e.code === 'KeyH' && this.running && this.playerState.inVehicle) {
           audio.playHorn();
         }
+        if (e.code === 'KeyG' && this.running && this.playerState.inVehicle && !this.mission.isActive()) {
+          if (this.taxiJob.active) {
+            this.taxiJob.cancel();
+            this.hud.toast('EXPRESS FARE CANCELLED');
+          } else {
+            const job = this.taxiJob.start(this.playerCar.position);
+            if (job) this.hud.toast(`EXPRESS FARE · TO ${job.target.name.toUpperCase()} (${job.timer}S · $${job.reward})`);
+          }
+        }
         if (e.code === 'KeyB' && this.running) {
           const stations = ['none', 'radio.solara-fm', 'radio.marina-waves', 'radio.coastal-rock'];
           const names = { none: 'OFF', 'radio.solara-fm': 'SOLARA FM', 'radio.marina-waves': 'MARINA WAVES', 'radio.coastal-rock': 'COASTAL ROCK' };
@@ -1890,6 +1901,18 @@ export class GameApp {
           this.hud.toast(allDone ? `ALL ${total} VINYLS FOUND · +$${cash}` : `NEON VINYL ${count}/${total} · +$${cash}`);
           this.saveGame();
         });
+      }
+      if (this.taxiJob) {
+        const fareRes = this.taxiJob.update(dt, this.totalTime, this.getFocusPosition(), this.playerState.inVehicle);
+        if (fareRes && fareRes.status === 'completed') {
+          this.economy.addCash(fareRes.reward);
+          this.playerState.cash = this.economy.getCash();
+          this.economy.changeReputation('faction.city-council', 2);
+          this.hud.toast(`FARE DELIVERED AT ${fareRes.name.toUpperCase()} · +$${fareRes.reward}`);
+          this.saveGame();
+        } else if (fareRes && fareRes.status === 'failed') {
+          this.hud.toast('EXPRESS FARE FAILED');
+        }
       }
     }
     markerAnimate(this.mission.getContact(), this.totalTime, 0);
