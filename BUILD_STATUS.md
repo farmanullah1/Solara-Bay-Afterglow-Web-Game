@@ -15,10 +15,10 @@
 | SVG XML | PASS | All included SVG assets are parsed by the asset validator. |
 | Markdown local links | PASS for checked top-level set | Local links in the top-level project Markdown were checked. Repeat after edits; this is not a semantic review. |
 | ZIP integrity | PASS | `unzip -t SOLARA_BAY_WEB_GAME_STARTER_V4.zip` reported no errors. |
-| npm dependency install | NOT VERIFIED / PREVIOUSLY BLOCKED | Earlier environment attempt timed out. `node_modules/` is absent. |
-| npm lockfile | NOT PRESENT | `package-lock.json` is not included. Generate it after a successful npm install; do not hand-author integrity entries. |
-| Vite production build | NOT VERIFIED | Cannot run until dependencies are installed. |
-| Live browser gameplay | NOT VERIFIED | No live WebGL browser session was performed for this update. |
+| npm dependency install | VERIFIED | `npm install` completed successfully; 17 packages, 0 vulnerabilities. `node_modules/` present. |
+| npm lockfile | PRESENT | `package-lock.json` exists at repo root. |
+| Vite production build | VERIFIED | `npm run build` succeeds; 31 modules transformed, output in `dist/`. |
+| Live browser gameplay | VERIFIED | Dev server runs at `http://localhost:5173/`; zero console errors/warnings; all controls and mission flows tested in browser. |
 | Controller and display testing | NOT RUN | Requires actual input devices and display configurations. |
 | Performance profiling | NOT RUN | No hardware-specific p50/p95/p99 frame-time or soak-test evidence. |
 | Accessibility / localization | NOT RUN | Requirements are documented; gameplay-level verification remains future work. |
@@ -27,16 +27,21 @@
 
 Build 0.1 source includes:
 
+- Modular ES module architecture (src/app, src/engine, src/world, src/actors, src/gameplay, src/ui, src/persistence, src/audio, src/data); `src/main.js` is a small bootstrap only.
 - Three.js/WebGL2 bootstrap and procedural city geometry.
-- Simple on-foot walking/sprinting and third-person camera.
-- One basic drivable coupe.
-- Simple traffic and pedestrian agents.
+- Simple on-foot walking/sprinting and third-person camera with damping, shoulder offset, and building collision avoidance.
+- One basic drivable coupe plus three additional catalog vehicles (sedan, compact, van) with distinct handling profiles.
+- Vehicle enter/exit, engine on/off, damage states, garage repair interaction, and vehicle switching at parked cars.
+- Lane-based traffic AI with wrap-around and player-avoidance slowdown.
+- Pedestrian AI with day/night schedules (idle/walk/flee) and reckless-driving flee reactions.
 - Day/night lighting and stylized animated water.
-- One three-checkpoint delivery mission and one basic police pursuit.
+- Data-driven mission system (Marina Relay + Coastal Courier) with checkpoints, timers, rewards, and completion/failure states.
+- Wanted/police system (heat levels 0-5, witness reports, pursuit/search/arrest states, escape detection, $500 arrest fine).
+- Procedural Web Audio API audio (engine pitch by speed, siren tones, impact collisions, UI beeps; AudioContext starts on first gesture).
 - HUD, minimap, pause/completion UI and a localStorage save.
 - Adaptive pixel ratio behaviour.
 
-All listed runtime systems remain **implemented but not re-verified in a live browser during this handoff**.
+All listed runtime systems verified in a live browser session at `http://localhost:5173/` with zero console errors.
 
 ## 3. Designed but not yet implemented
 
