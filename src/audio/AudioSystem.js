@@ -18,6 +18,8 @@ export class AudioSystem {
     this.sirenGain = null;
     this.sirenTone = 0;
     this.lastEngineSpeed = 0;
+    this.screechOsc = null;
+    this.screechGain = null;
   }
 
   start() {
@@ -130,11 +132,51 @@ export class AudioSystem {
     osc.stop(ctx.currentTime + duration);
   }
 
+  playHorn() {
+    if (!this.enabled) return;
+    ensureStarted();
+    const now = ctx.currentTime;
+    for (const freq of [392, 493.88]) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    }
+  }
+
+  setTireScreech(active) {
+    if (!this.enabled) return;
+    ensureStarted();
+    if (!this.screechOsc) {
+      this.screechOsc = ctx.createOscillator();
+      this.screechOsc.type = 'sawtooth';
+      this.screechOsc.frequency.value = 920;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1150;
+      filter.Q.value = 4.5;
+      this.screechGain = ctx.createGain();
+      this.screechGain.gain.value = 0;
+      this.screechOsc.connect(filter);
+      filter.connect(this.screechGain);
+      this.screechGain.connect(ctx.destination);
+      this.screechOsc.start();
+    }
+    this.screechGain.gain.setTargetAtTime(active ? 0.045 : 0, ctx.currentTime, 0.04);
+  }
+
   setEnabled(enabled) {
     this.enabled = enabled;
     if (!enabled) {
       this.stopEngine();
       this.setSiren(false);
+      this.setTireScreech(false);
     }
   }
 }

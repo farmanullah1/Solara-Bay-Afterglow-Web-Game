@@ -846,6 +846,11 @@ export class GameApp {
     else this.hud.toast('NOTHING TO INTERACT WITH HERE');
   }
 
+  /**
+   * Get the next available mission ID that the player can start.
+   * @async
+   * @returns {Promise<string>} Mission ID
+   */
   async getNextAvailableMissionId() {
     for (const id of getMissionIds()) {
       if (!this._completedMissions.includes(id) && await isMissionUnlocked(id, this._completedMissions)) {
@@ -855,6 +860,11 @@ export class GameApp {
     return 'mission.marina-relay';
   }
 
+  /**
+   * Start a mission.
+   * @async
+   * @param {string} missionId - Mission definition ID to start
+   */
   async startMission(missionId = 'mission.marina-relay') {
     if (this.mission.isActive()) return;
     const def = await getMission(missionId);
@@ -871,6 +881,9 @@ export class GameApp {
     this.dialogue.say(speaker, def.introCopy || 'Good luck out there.');
   }
 
+  /**
+   * Finish the current active mission and apply rewards.
+   */
   finishMission() {
     const result = this.mission.finish();
     this.playerState.cash += result.reward;
@@ -905,10 +918,20 @@ export class GameApp {
     });
   }
 
+  /**
+   * Get completed missions from save data.
+   * @returns {Array} Completed mission ID array
+   */
   _getCompletedMissions() {
     return this.saveManager.load()?.completedMissions || [];
   }
 
+  /**
+   * Fail the current active mission.
+   */
+  /**
+   * Fail the current active mission.
+   */
   failMission() {
     this.mission.fail();
     wantedSystem.setWanted(0);
@@ -918,6 +941,9 @@ export class GameApp {
     this.hud.toast('JOB FAILED · TIME EXPIRED');
   }
 
+  /**
+   * Load saved game state.
+   */
   loadGame() {
     const data = this.saveManager.load();
     if (!data) return;
@@ -943,6 +969,9 @@ export class GameApp {
     if (this.safehouseSystem) this.safehouseSystem.updateMarkers();
   }
 
+  /**
+   * Save the current game state.
+   */
   saveGame() {
     const p = this.getFocusPosition();
     const data = {
@@ -961,6 +990,9 @@ export class GameApp {
     this.hud.toast('LOCAL PROGRESS SAVED');
   }
 
+  /**
+   * Enter pause state.
+   */
   enterPause() {
     if (!this.running || this.paused) return;
     this.paused = true;
@@ -968,12 +1000,19 @@ export class GameApp {
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
+  /**
+   * Resume game from pause state.
+   */
   resumeGame() {
     if (!this.running || !this.paused) return;
     this.paused = false;
     this.ui.pause.classList.add('hidden');
   }
 
+  /**
+   * Wire up UI event listeners.
+   * @private
+   */
   _wireUI() {
     const { ui } = this;
     ui.startButton.addEventListener('click', () => {
@@ -1034,6 +1073,9 @@ export class GameApp {
         if (e.code === 'KeyL' && this.running && this.playerState.inVehicle) {
           this.headlightsManual = this.headlightsManual === null ? !(this.day < 0.45) : !this.headlightsManual;
           this.hud.toast(`HEADLIGHTS · ${this.headlightsManual ? 'ON' : 'OFF'}`);
+        }
+        if (e.code === 'KeyH' && this.running && this.playerState.inVehicle) {
+          audio.playHorn();
         }
         if (e.code === 'KeyB' && this.running) {
           const stations = ['none', 'radio.solara-fm', 'radio.marina-waves', 'radio.coastal-rock'];
@@ -1549,6 +1591,8 @@ export class GameApp {
       if (this.playerState.inVehicle) {
         audio.setEngine(this.carState.velocity, true);
         audio.updateSiren(dt);
+        const drifting = Math.abs(this.carState.velocity) > 9 && (this.input.brakeHeld() || Math.abs(this.carState.steer) > 0.45);
+        audio.setTireScreech(drifting);
         if (this.particles && Math.abs(this.carState.velocity) > 8 && (this.input.brakeHeld() || Math.abs(this.carState.steer) > 0.35)) {
           if (Math.random() < 0.65) this.particles.emitTireSmoke(this.playerCar.position, this.carState.yaw);
         }
@@ -1575,12 +1619,14 @@ export class GameApp {
       } else if (this.playerState.inBoat) {
         audio.setEngine(this.boat.state.velocity * 0.85, true);
         audio.setSiren(false);
+        audio.setTireScreech(false);
         if (this.particles && Math.abs(this.boat.state.velocity) > 4 && Math.random() < 0.8) {
           this.particles.emitWaterWake(this.boatMesh.position, this.boat.state.yaw);
         }
       } else {
         audio.setEngine(0, false);
         audio.setSiren(false);
+        audio.setTireScreech(false);
       }
       this.updateTraffic(dt);
       this.updatePedestrians(dt);
