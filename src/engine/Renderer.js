@@ -74,6 +74,16 @@ export class Renderer {
 
     // Post-processing pipeline
     this.postProcessor = new PostProcessor(this.renderer, this.scene, this.camera);
+
+    this._onContextLost = (e) => {
+      e.preventDefault();
+      if (this.onContextLost) this.onContextLost();
+    };
+    this._onContextRestored = () => {
+      if (this.onContextRestored) this.onContextRestored();
+    };
+    this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
+    this.canvas.addEventListener('webglcontextrestored', this._onContextRestored, false);
   }
 
   setPixelRatio(scale) {
@@ -110,6 +120,10 @@ export class Renderer {
   }
 
   dispose() {
+    if (this.canvas) {
+      this.canvas.removeEventListener('webglcontextlost', this._onContextLost);
+      this.canvas.removeEventListener('webglcontextrestored', this._onContextRestored);
+    }
     if (this.envMapRT) {
       this.envMapRT.dispose();
       this.envMapRT = null;

@@ -873,7 +873,30 @@ export class GameApp {
       this.input.keys[e.code] = true;
     });
     window.addEventListener('keyup', (e) => { this.input.keys[e.code] = false; });
-    window.addEventListener('blur', () => { if (this.running && !this.paused) this.enterPause(); });
+    window.addEventListener('blur', () => {
+      if (this.timer) this.timer.reset();
+      if (this.running && !this.paused) this.enterPause();
+    });
+    this._onVisibilityChange = () => {
+      if (document.hidden) {
+        if (this.timer) this.timer.reset();
+        if (this.running && !this.paused) this.enterPause();
+        if (this.audioManager) this.audioManager.setEnabled(false);
+      } else {
+        if (this.timer) this.timer.reset();
+        if (this.audioManager) this.audioManager.setEnabled(true);
+      }
+    };
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
+    this.renderer.onContextLost = () => {
+      if (this.timer) this.timer.reset();
+      if (this.running && !this.paused) this.enterPause();
+      this.hud.toast('WEBGL CONTEXT LOST · WAITING FOR GPU RECOVERY');
+    };
+    this.renderer.onContextRestored = () => {
+      if (this.timer) this.timer.reset();
+      this.hud.toast('WEBGL CONTEXT RESTORED');
+    };
     this.canvas.addEventListener('click', () => {
       audio.start();
       this.audioManager.start();
@@ -1454,6 +1477,7 @@ export class GameApp {
     if (this.particles) this.particles.dispose();
     if (this.physics) this.physics.dispose();
     window.removeEventListener('resize', this._resizeBound);
+    if (this._onVisibilityChange) document.removeEventListener('visibilitychange', this._onVisibilityChange);
     this.renderer.dispose();
   }
 
