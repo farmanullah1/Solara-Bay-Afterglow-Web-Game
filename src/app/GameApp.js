@@ -25,7 +25,6 @@ import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
 import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights, junctionAhead, lightAllowsLane, stopLinePos } from '../world/RoadNetwork.js';
 import { audio } from '../audio/AudioSystem.js';
-import { audioManager } from '../audio/AudioManager.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { WorldStreamer } from '../world/WorldStreamer.js';
 
@@ -656,15 +655,15 @@ export class GameApp {
     if (ui.selectMusicTrack) {
       ui.selectMusicTrack.addEventListener('change', (e) => {
         const val = e.target.value;
-        if (val === 'none') audioManager.stopMusic();
-        else audioManager.playMusic(val);
+        if (val === 'none') this.audioManager.stopMusic();
+        else this.audioManager.playMusic(val);
       });
     }
     if (ui.selectRadioStation) {
       ui.selectRadioStation.addEventListener('change', (e) => {
         const val = e.target.value;
-        if (val === 'none') audioManager.stopRadio();
-        else audioManager.setRadioStation(val);
+        if (val === 'none') this.audioManager.stopRadio();
+        else this.audioManager.setRadioStation(val);
       });
     }
 
