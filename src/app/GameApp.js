@@ -778,7 +778,10 @@ export class GameApp {
   updateCamera(dt) {
     const target = this.getFocusPosition().clone();
     const yaw = this.playerState.inBoat ? this.boat.state.yaw : this.playerState.yaw;
-    this.cameraController.update(dt, target, yaw);
+    const speed = this.playerState.inBoat
+      ? Math.abs(this.boat.state.velocity)
+      : (this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z));
+    this.cameraController.update(dt, target, yaw, speed);
     this.input.cameraYaw = this.cameraController.yaw;
     this.input.cameraPitch = this.cameraController.pitch;
   }

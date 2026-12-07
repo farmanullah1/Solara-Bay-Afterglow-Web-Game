@@ -18,6 +18,15 @@ export class CameraController {
     this.height = 3.5;
     this.damping = 8;
     this.inVehicle = false;
+    this.baseFov = 62;
+    this.shakeTime = 0;
+    this.shakeIntensity = 0;
+  }
+
+  addShake(intensity = 0.25, duration = 0.22) {
+    if (document.body.classList.contains('reduced-motion')) return;
+    this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+    this.shakeTime = Math.max(this.shakeTime, duration);
   }
 
   setInVehicle(inVehicle) {
@@ -27,9 +36,18 @@ export class CameraController {
     this.shoulderOffset = inVehicle ? 0 : 0.5;
   }
 
-  update(dt, targetPos, targetYaw) {
+  update(dt, targetPos, targetYaw, speed = 0) {
     this.yaw = lerpAngle(this.yaw, targetYaw, clamp(dt * this.damping, 0, 1));
     this.pitch = clamp(this.pitch, -0.05, 0.58);
+
+    // Dynamic speed FOV boost when driving or boating fast
+    if (!document.body.classList.contains('reduced-motion')) {
+      const targetFov = this.baseFov + clamp((Math.abs(speed) - 10) * 0.38, 0, 12);
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov = lerp(this.camera.fov, targetFov, clamp(dt * 4.5, 0, 1));
+        this.camera.updateProjectionMatrix();
+      }
+    }
 
     const shoulder = new THREE.Vector3(Math.cos(this.yaw) * this.shoulderOffset, 0, -Math.sin(this.yaw) * this.shoulderOffset);
     const camTarget = targetPos.clone().add(shoulder);
@@ -66,6 +84,14 @@ export class CameraController {
         const clamped = camTarget.clone().addScaledVector(dir, Math.max(safeDist, 1.5));
         this.camera.position.copy(clamped);
       }
+    }
+
+    if (this.shakeTime > 0) {
+      this.shakeTime = Math.max(0, this.shakeTime - dt);
+      const decay = this.shakeTime > 0 ? this.shakeIntensity * (this.shakeTime / 0.25) : 0;
+      this.camera.position.x += (Math.random() - 0.5) * decay;
+      this.camera.position.y += (Math.random() - 0.5) * decay * 0.7;
+      if (this.shakeTime === 0) this.shakeIntensity = 0;
     }
   }
 }
