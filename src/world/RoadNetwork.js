@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
 // Lane definition: axis 'x' or 'z', fixed lateral position, travel direction, bounds.
@@ -9,10 +10,12 @@ export function makeLane(axis, lane, dir, min, max) {
 export function makeJunction(x, z, halfSize = 16) {
   return {
     x, z, halfSize,
-    // traffic light cycle: 'ns' = north-south green, 'ew' = east-west green, 'all' = red
+    // traffic light cycle: 'ns' = north-south (z-axis) green, 'ew' = east-west (x-axis) green, 'all' = red
     lightState: 'ns',
     lightTimer: 0,
-    lightCycle: 6.0, // seconds per phase
+    lightCycle: 7.0, // seconds per phase
+    // stop line distance from junction center
+    stopDist: halfSize + 3,
   };
 }
 
@@ -46,21 +49,32 @@ export function buildJunctions(worldSize = 252, roadGap = 30, junctionHalfSize =
   return junctions;
 }
 
-export function lanePosition(lane, t) {
-  // t in [0,1] along the lane's bounds
-  return { axis: lane.axis, lane: lane.lane, dir: lane.dir };
-}
-
-export function wrapPosition(pos, lane, worldSize = 252) {
-  const half = worldSize / 2;
-  if (lane.axis === 'x') {
-    if (pos.x > half) pos.x = -half;
-    if (pos.x < -half) pos.x = half;
-  } else {
-    if (pos.z > half) pos.z = -half;
-    if (pos.z < -half) pos.z = half;
+// Returns the nearest junction ahead of a vehicle in its lane, or null.
+export function junctionAhead(pos, dir, lane, junctions, lookAhead = 40) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const j of junctions) {
+    // Is this junction in front of the vehicle along its travel axis?
+    const dx = j.x - pos.x;
+    const dz = j.z - pos.z;
+    let aheadDist = 0;
+    let lateral = 0;
+    if (lane.axis === 'x') {
+      aheadDist = dx * dir; // positive if junction is in travel direction
+      lateral = dz - lane.lane;
+    } else {
+      aheadDist = dz * dir;
+      lateral = dx - lane.lane;
+    }
+    // Must be ahead, within lookAhead, and roughly aligned with this lane
+    if (aheadDist > 2 && aheadDist < lookAhead && Math.abs(lateral) < 6) {
+      if (aheadDist < bestDist) {
+        bestDist = aheadDist;
+        best = j;
+      }
+    }
   }
-  return pos;
+  return best ? { junction: best, dist: bestDist } : null;
 }
 
 // Returns true if the position is inside a junction box.
@@ -88,6 +102,55 @@ export function updateJunctionLights(junctions, dt) {
   return changed;
 }
 
+// Is a lane's direction of travel permitted by the current junction light state?
+// 'ns' means z-axis (north-south) traffic has green; 'ew' means x-axis traffic has green.
+export function lightAllowsLane(junction, lane) {
+  if (lane.axis === 'z') return junction.lightState === 'ns';
+  if (lane.axis === 'x') return junction.lightState === 'ew';
+  return false;
+}
+
+// Returns the stop-line position for a vehicle approaching a junction in its lane.
+export function stopLinePos(pos, junction, lane, dir) {
+  const stopDist = junction.stopDist;
+  if (lane.axis === 'x') {
+    const sign = dir > 0 ? 1 : -1;
+    return new THREE.Vector3(junction.x + sign * stopDist, 0, lane.lane);
+  } else {
+    const sign = dir > 0 ? 1 : -1;
+    return new THREE.Vector3(lane.lane, 0, junction.z + sign * stopDist);
+  }
+}
+
+export function lanePosition(lane, t) {
+  return { axis: lane.axis, lane: lane.lane, dir: lane.dir };
+}
+
+export function wrapPosition(pos, lane, worldSize = 252) {
+  const half = worldSize / 2;
+  if (lane.axis === 'x') {
+    if (pos.x > half) pos.x = -half;
+    if (pos.x < -half) pos.x = half;
+  } else {
+    if (pos.z > half) pos.z = -half;
+    if (pos.z < -half) pos.z = half;
+  }
+  return pos;
+}
+
+// Distance from pos to the junction box edge along travel direction.
+export function distanceToJunctionEntry(pos, dir, lane, junction) {
+  if (lane.axis === 'x') {
+    const sign = dir > 0 ? 1 : -1;
+    const edgeZ = junction.z - junction.halfSize;
+    const edgeX = junction.x + sign * junction.halfSize;
+    return Math.max(0, (edgeX - pos.x) * dir);
+  } else {
+    const sign = dir > 0 ? 1 : -1;
+    return Math.max(0, (junction.z + sign * junction.halfSize - pos.z) * dir);
+  }
+}
+
 export const clamp10 = clamp;
 
 // District zone definitions for the first cohesive district (Marina Crescent).
@@ -104,6 +167,5 @@ export const DISTRICTS = {
 };
 
 export function getDistrictForPos(x, z) {
-  // Single district covers the whole playable area in build 0.1 -> Phase 4.
   return 'district.marina-crescent';
 }

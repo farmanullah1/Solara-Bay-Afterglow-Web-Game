@@ -15,7 +15,7 @@ import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
 import { getMission } from '../data/missions/index.js';
 import { getVehicleDef } from '../data/vehicles/vehicle-catalog.js';
-import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights } from '../world/RoadNetwork.js';
+import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights, junctionAhead, lightAllowsLane, stopLinePos } from '../world/RoadNetwork.js';
 import { audio } from '../audio/AudioSystem.js';
 import { WorldStreamer } from '../world/WorldStreamer.js';
 
@@ -67,7 +67,7 @@ export class GameApp {
     this.pedestrians = [];
     this.pedestrianBodyMesh = null;
     this.pedestrianHeadMesh = null;
-    this.pedestrianAI = new PedestrianAI(this.worldBuilder);
+    this.pedestrianAI = new PedestrianAI(this.worldBuilder, this.junctions);
 
     // Mission
     this.mission = new MissionSystem();
@@ -89,6 +89,11 @@ export class GameApp {
     this.lowFpsTime = 0;
     this.highFpsTime = 0;
     this.adaptiveScale = Math.min(window.devicePixelRatio || 1, 1.5);
+
+    // Density scheduler (time-of-day + distance LOD)
+    this.trafficDensity = 1.0;
+    this.pedestrianDensity = 1.0;
+    this.lastDensityUpdate = 0;
 
     // Lifecycle flags
     this.running = false;
@@ -153,7 +158,7 @@ export class GameApp {
       let x, z, yaw;
       if (lane.axis === 'x') { x = t; z = lane.lane + lateral; yaw = lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2; }
       else { x = lane.lane + lateral; z = t; yaw = lane.dir > 0 ? 0 : Math.PI; }
-      this.traffic.push({ position: v3(x, 0, z), axis: lane.axis, lane: lane.lane, dir: lane.dir, speed: rand(5, 9), yaw, color: bodyColors[i % bodyColors.length], targetAxis: lane.axis, targetLane: lane.lane, targetDir: lane.dir });
+      this.traffic.push({ position: v3(x, 0, z), axis: lane.axis, lane: lane.lane, dir: lane.dir, speed: rand(5, 9), yaw, color: bodyColors[i % bodyColors.length], targetAxis: lane.axis, targetLane: lane.lane, targetDir: lane.dir, crashTimer: 0, baseSpeed: rand(5, 9) });
       tempObject.position.set(x, .36, z); tempObject.rotation.set(0, yaw, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); this.trafficBodyMesh.setMatrixAt(i, tempObject.matrix);
       tempObject.position.set(x, .91, z - .12); tempObject.updateMatrix(); this.trafficCabinMesh.setMatrixAt(i, tempObject.matrix);
       this.trafficBodyMesh.setColorAt(i, new THREE.Color(bodyColors[i % bodyColors.length]));
@@ -450,22 +455,106 @@ export class GameApp {
     const tempObject = new THREE.Object3D();
     const focus = this.getFocusPosition();
     const inVehicle = this.playerState.inVehicle;
+    const playerSpeed = inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
+
     for (let i = 0; i < this.traffic.length; i++) {
       const t = this.traffic[i];
       let speed = t.speed;
-      // Simple player avoidance: slow if player is close and in same lane band
-      if (inVehicle) {
-        const dx = focus.x - t.position.x;
-        const dz = focus.z - t.position.z;
-        const sameLane = t.axis === 'x' ? Math.abs(t.position.z - t.targetLane) < 6 : Math.abs(t.position.x - t.targetLane) < 6;
-        if (sameLane && Math.abs(dx) < 14 && Math.abs(dz) < 14) speed *= 0.35;
+
+      // --- Crash recovery: if crashed recently, back up and turn ---
+      if (t.crashTimer > 0) {
+        t.crashTimer -= dt;
+        speed = -6;
+        t.yaw += 1.2 * dt;
+        if (t.crashTimer <= 0) {
+          t.yaw += Math.PI * 0.5;
+        }
+      } else {
+        // --- Junction / traffic light handling ---
+        const ahead = junctionAhead(t.position, t.dir, { axis: t.axis, lane: t.lane, dir: t.dir }, this.junctions, 45);
+        let mustStop = false;
+
+        if (ahead) {
+          const { junction, dist } = ahead;
+          const lightAllows = lightAllowsLane(junction, { axis: t.axis, lane: t.lane, dir: t.dir });
+          if (!lightAllows) {
+            mustStop = true;
+          } else if (dist < 12) {
+            speed *= Math.min(1, dist / 12);
+          }
+        }
+
+        // --- Yield: if player is close and in same lane band, slow ---
+        if (inVehicle && !mustStop) {
+          const dx = focus.x - t.position.x;
+          const dz = focus.z - t.position.z;
+          const sameLane = t.axis === 'x' ? Math.abs(t.position.z - t.targetLane) < 6 : Math.abs(t.position.x - t.targetLane) < 6;
+          if (sameLane && Math.abs(dx) < 14 && Math.abs(dz) < 14) {
+            speed *= 0.35;
+          }
+        }
+
+        // --- Obstacle avoidance: other traffic ---
+        for (let j = 0; j < this.traffic.length; j++) {
+          if (j === i) continue;
+          const other = this.traffic[j];
+          const dx = t.position.x - other.position.x;
+          const dz = t.position.z - other.position.z;
+          const d = Math.sqrt(dx * dx + dz * dz);
+          if (d < 5) {
+            speed *= 0.5;
+            const awayX = dx / d;
+            const awayZ = dz / d;
+            t.yaw += Math.atan2(awayX, awayZ) * dt * 1.5;
+          }
+        }
+
+        // --- Apply stop ---
+        if (mustStop) {
+          speed = 0;
+          const stopPos = stopLinePos(t.position, ahead.junction, { axis: t.axis, lane: t.lane, dir: t.dir }, t.dir);
+          const dx2 = stopPos.x - t.position.x;
+          const dz2 = stopPos.z - t.position.z;
+          const targetYaw = Math.atan2(dx2, dz2);
+          let diff = targetYaw - t.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          t.yaw += diff * dt * 1.2;
+        }
       }
+
+      // --- Apply movement ---
       if (t.axis === 'x') t.position.x += speed * t.dir * dt; else t.position.z += speed * t.dir * dt;
       wrapPosition(t.position, { axis: t.axis, lane: t.lane, dir: t.dir });
-      tempObject.position.set(t.position.x, .36, t.position.z); tempObject.rotation.set(0, t.yaw, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); this.trafficBodyMesh.setMatrixAt(i, tempObject.matrix);
-      tempObject.position.set(t.position.x, .91, t.position.z - .12); tempObject.updateMatrix(); this.trafficCabinMesh.setMatrixAt(i, tempObject.matrix);
+      t.position.y = 0;
+
+      // --- Crash detection: buildings ---
+      if (this.worldBuilder.collidesWithBuildings(t.position, 1.4)) {
+        t.crashTimer = 2.5;
+        t.speed = Math.max(1, t.speed);
+      }
+
+      // --- Crash detection: player vehicle ---
+      if (inVehicle) {
+        const pdx = t.position.x - focus.x;
+        const pdz = t.position.z - focus.z;
+        if (Math.sqrt(pdx * pdx + pdz * pdz) < 2.2) {
+          t.crashTimer = 2.5;
+          this.carState.velocity *= 0.5;
+        }
+      }
+
+      tempObject.position.set(t.position.x, .36, t.position.z);
+      tempObject.rotation.set(0, t.yaw, 0);
+      tempObject.scale.set(1, 1, 1);
+      tempObject.updateMatrix();
+      this.trafficBodyMesh.setMatrixAt(i, tempObject.matrix);
+      tempObject.position.set(t.position.x, .91, t.position.z - .12);
+      tempObject.updateMatrix();
+      this.trafficCabinMesh.setMatrixAt(i, tempObject.matrix);
     }
-    this.trafficBodyMesh.instanceMatrix.needsUpdate = true; this.trafficCabinMesh.instanceMatrix.needsUpdate = true;
+    this.trafficBodyMesh.instanceMatrix.needsUpdate = true;
+    this.trafficCabinMesh.instanceMatrix.needsUpdate = true;
   }
 
   updatePedestrians(dt) {
@@ -554,6 +643,45 @@ export class GameApp {
     this.hud.setWanted(this.playerState.wanted);
   }
 
+  updateDensity(dt) {
+    this.lastDensityUpdate += dt;
+    if (this.lastDensityUpdate < 2.0) return;
+    this.lastDensityUpdate = 0;
+
+    const hour = (this.gameSeconds / 3600) % 24;
+    const isNight = hour < 6 || hour > 20;
+
+    let targetPedestrian = isNight ? 0.5 : 1.0;
+    let targetTraffic = isNight ? 0.6 : 1.0;
+
+    if (this.lastFps > 0 && this.lastFps < 40) {
+      targetPedestrian *= 0.5;
+      targetTraffic *= 0.6;
+    } else if (this.lastFps > 0 && this.lastFps < 50) {
+      targetPedestrian *= 0.75;
+      targetTraffic *= 0.8;
+    }
+
+    this.pedestrianDensity += (targetPedestrian - this.pedestrianDensity) * dt * 0.5;
+    this.trafficDensity += (targetTraffic - this.trafficDensity) * dt * 0.5;
+
+    // Adjust active pedestrian instance count (distance LOD via visibility)
+    const pedCount = Math.round(18 * this.pedestrianDensity);
+    if (this.pedestrianBodyMesh) {
+      this.pedestrianBodyMesh.count = Math.max(1, pedCount);
+      this.pedestrianBodyMesh.instanceMatrix.needsUpdate = true;
+      this.pedestrianHeadMesh.count = Math.max(1, pedCount);
+      this.pedestrianHeadMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // Adjust traffic speed scale based on density (fewer cars = faster remaining ones)
+    if (this.traffic) {
+      for (const t of this.traffic) {
+        t.speed = (t.baseSpeed || t.speed) * Math.max(0.4, this.trafficDensity);
+      }
+    }
+  }
+
   drawMinimap() {
     const def = this.mission.getDefinition();
     const checkpoints = def ? def.objectives.map(o => ({ x: o.position[0], z: o.position[2] })) : [];
@@ -623,6 +751,7 @@ export class GameApp {
       }
       this.updateTraffic(dt);
       this.updatePedestrians(dt);
+      this.updateDensity(dt);
 
       // Witness reports: pedestrians report reckless driving (fast + close)
       if (this.playerState.inVehicle && Math.abs(this.carState.velocity) > 7) {

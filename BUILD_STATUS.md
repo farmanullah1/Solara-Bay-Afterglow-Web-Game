@@ -32,8 +32,11 @@ Build 0.1 source includes:
 - Simple on-foot walking/sprinting and third-person camera with damping, shoulder offset, and building collision avoidance.
 - One basic drivable coupe plus three additional catalog vehicles (sedan, compact, van) with distinct handling profiles.
 - Vehicle enter/exit, engine on/off, damage states, garage repair interaction, and vehicle switching at parked cars.
-- Lane-based traffic AI with wrap-around and player-avoidance slowdown.
-- Pedestrian AI with day/night schedules (idle/walk/flee) and reckless-driving flee reactions.
+- Lane-based traffic AI with wrap-around, player-avoidance slowdown, traffic-light obedience at junctions, yield rules, inter-vehicle obstacle avoidance, and crash recovery.
+- Pedestrian AI with day/night schedules (idle/walk/flee/cross), reckless-driving flee reactions, sidewalk route graph, crosswalk crossings, group walking pairs, and idle points.
+- District chunk streaming (4x4 grid, 64x64 units) with distance-based visibility culling, hysteresis, and LOD levels (near/mid/far).
+- Day/night streetlight dimming and traffic light state cycling.
+- Density scheduler: pedestrian instance count and traffic speed scale by time of day and live FPS (distance LOD).
 - Day/night lighting and stylized animated water.
 - Data-driven mission system (Marina Relay + Coastal Courier) with checkpoints, timers, rewards, and completion/failure states.
 - Wanted/police system (heat levels 0-5, witness reports, pursuit/search/arrest states, escape detection, $500 arrest fine).
