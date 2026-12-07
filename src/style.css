@@ -56,6 +56,14 @@ body.reduced-motion *{animation:none !important;transition:none !important}
 #boost-fill{display:block;width:100%;height:100%;background:linear-gradient(90deg,#00f0ff,#7b61ff);transition:width .08s linear}
 .gear-badge{font:700 10px 'DM Mono',monospace;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,0.12);color:#eef3f8;letter-spacing:.08em}
 
+.shop-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid rgba(255,255,255,0.1);border-radius:6px;background:rgba(255,255,255,0.04);margin-bottom:8px}
+.shop-item-info{display:grid;gap:2px}
+.shop-item-name{font:700 12px 'DM Mono',monospace;color:#fff;letter-spacing:.06em}
+.shop-item-desc{font:10px 'DM Mono',monospace;color:rgba(255,255,255,0.58)}
+.shop-btn{padding:7px 12px;border:1px solid rgba(255,195,156,0.4);border-radius:4px;background:rgba(255,180,138,0.16);color:#ffe0c6;font:700 10px 'DM Mono',monospace;letter-spacing:.08em;cursor:pointer}
+.shop-btn:hover:not(:disabled){background:rgba(255,180,138,0.32)}
+.shop-btn:disabled{opacity:0.45;cursor:default}
+
 /* ---- Combat feedback ---- */
 .crosshair{position:absolute;z-index:7;left:50%;top:50%;width:10px;height:10px;transform:translate(-50%,-50%);border:2px solid rgba(255,255,255,0.85);border-radius:50%;box-shadow:0 0 8px rgba(0,240,255,0.65);pointer-events:none}
 .combat-feedback{position:absolute;z-index:7;left:50%;top:40%;transform:translate(-50%,-50%);pointer-events:none;font:800 20px 'DM Mono',monospace;letter-spacing:.1em;text-transform:uppercase;text-shadow:0 2px 8px #000}

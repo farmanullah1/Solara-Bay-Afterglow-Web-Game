@@ -66,6 +66,10 @@ const ui = {
   weaponValue: $('weapon-value'),
   boostFill: $('boost-fill'),
   gearValue: $('gear-value'),
+  shopScreen: $('shop-screen'),
+  shopItems: $('shop-items'),
+  shopCash: $('shop-cash'),
+  shopCloseButton: $('shop-close-button'),
 };
 
 const app = createApp(canvas, ui);

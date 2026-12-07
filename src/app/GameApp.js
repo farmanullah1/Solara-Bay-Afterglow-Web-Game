@@ -20,7 +20,7 @@ import { DialogueSystem } from '../ui/Dialogue.js';
 import { getMission, getMissionIds, isMissionUnlocked } from '../data/missions/index.js';
 import { getVehicleDef, vehicleCatalog } from '../data/vehicles/vehicle-catalog.js';
 import { getVehiclePrice, getSafehouses } from '../data/economy/shop-catalog.js';
-import { getTargetHealth } from '../data/combat/equipment-catalog.js';
+import { getWeapon, getTargetHealth, equipmentCatalog } from '../data/combat/equipment-catalog.js';
 import { EconomySystem } from '../gameplay/economy/EconomySystem.js';
 import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
@@ -495,17 +495,86 @@ export class GameApp {
   }
 
   openVehicleShop() {
-    const ownedIds = Object.keys(this.economy.ownedVehicles);
-    const shopList = [];
+    if (!this.ui.shopScreen || !this.ui.shopItems) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.paused = true;
+    this.ui.shopScreen.classList.remove('hidden');
+    this._renderShop();
+  }
+
+  closeShop() {
+    if (this.ui.shopScreen) this.ui.shopScreen.classList.add('hidden');
+    this.paused = false;
+  }
+
+  _renderShop() {
+    const { ui } = this;
+    if (!ui.shopItems) return;
+    const cash = this.economy.getCash();
+    if (ui.shopCash) ui.shopCash.textContent = `$${Math.round(cash).toLocaleString('en-US')}`;
+    ui.shopItems.innerHTML = '';
+
+    const addSection = (title) => {
+      const h = document.createElement('div');
+      h.className = 'group-title';
+      h.textContent = title;
+      ui.shopItems.appendChild(h);
+    };
+
+    addSection('Vehicles');
     for (const [defId, def] of Object.entries(this.getAllVehicleDefs())) {
       const owned = this.economy.ownsVehicle(defId);
       const price = this.getVehicleShopPrice(defId);
-      const line = owned
-        ? `OWNED · ${def.name}`
-        : `${def.name} · $${price}`;
-      shopList.push(line);
+      const row = document.createElement('div');
+      row.className = 'shop-item';
+      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${def.name}</span><span class="shop-item-desc">Top Speed ${Math.round(def.maxSpeed * 3.6)} km/h</span></div>`;
+      const btn = document.createElement('button');
+      btn.className = 'shop-btn';
+      btn.textContent = owned ? 'OWNED' : `BUY $${price}`;
+      btn.disabled = owned || cash < price;
+      btn.addEventListener('click', () => {
+        const res = this.buyVehicle(defId);
+        if (res.success) { this.saveGame(); this._renderShop(); }
+      });
+      row.appendChild(btn);
+      ui.shopItems.appendChild(row);
     }
-    this.dialogue.say('GARAGE', `Available vehicles:\\n${shopList.join('\\n')}\\n\\nPress F near a parked vehicle to buy/switch.`);
+
+    addSection('Weapons & Gear');
+    for (const w of Object.values(equipmentCatalog.weapons)) {
+      const equipped = this.combat && this.combat.getWeaponId() === w.id;
+      const row = document.createElement('div');
+      row.className = 'shop-item';
+      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${w.name}</span><span class="shop-item-desc">${w.description}</span></div>`;
+      const btn = document.createElement('button');
+      btn.className = 'shop-btn';
+      if (w.owned) {
+        btn.textContent = equipped ? 'EQUIPPED' : 'EQUIP';
+        btn.disabled = equipped;
+        btn.addEventListener('click', () => {
+          if (this.combat) this.combat.setWeapon(w.id);
+          this.updateHUD();
+          this.saveGame();
+          this._renderShop();
+        });
+      } else {
+        btn.textContent = `BUY $${w.cost}`;
+        btn.disabled = cash < w.cost;
+        btn.addEventListener('click', () => {
+          if (!this.combat) return;
+          const res = this.combat.buyWeapon(w.id);
+          if (res.success) {
+            this.combat.setWeapon(w.id);
+            this.hud.toast(`BOUGHT · ${w.name.toUpperCase()}`);
+            this.updateHUD();
+            this.saveGame();
+            this._renderShop();
+          }
+        });
+      }
+      row.appendChild(btn);
+      ui.shopItems.appendChild(row);
+    }
   }
 
   getAllVehicleDefs() {
@@ -571,20 +640,9 @@ export class GameApp {
       }
     }
 
-    // Garage repair / vehicle shop / gear purchase
+    // Garage repair / vehicle & armory shop
     if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) {
       if (this.playerState.inVehicle) { this.repairVehicle(); return; }
-      const nextWeapon = this.combat ? this.combat.getNextUnownedWeapon() : null;
-      if (nextWeapon && this.economy.getCash() >= nextWeapon.cost) {
-        const res = this.combat.buyWeapon(nextWeapon.id);
-        if (res.success) {
-          this.combat.setWeapon(nextWeapon.id);
-          this.hud.toast(`BOUGHT & EQUIPPED · ${nextWeapon.name.toUpperCase()} ($${nextWeapon.cost})`);
-          this.updateHUD();
-          this.saveGame();
-          return;
-        }
-      }
       this.openVehicleShop();
       return;
     }
@@ -746,6 +804,9 @@ export class GameApp {
     if (ui.mapCloseButton) {
       ui.mapCloseButton.addEventListener('click', () => { if (this.mapSystem) this.mapSystem.hide(); });
     }
+    if (ui.shopCloseButton) {
+      ui.shopCloseButton.addEventListener('click', () => this.closeShop());
+    }
     if (ui.selectMusicTrack) {
       ui.selectMusicTrack.addEventListener('change', (e) => {
         const val = e.target.value;
@@ -767,6 +828,7 @@ export class GameApp {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (!this.input.keys[e.code]) {
         if (e.code === 'Escape') {
+          if (ui.shopScreen && !ui.shopScreen.classList.contains('hidden')) { this.closeShop(); return; }
           if (this.mapSystem && this.mapSystem.isVisible()) { this.mapSystem.hide(); return; }
           if (this.settings && this.settings.isVisible()) { this.settings.hide(); return; }
           if (this.paused) this.resumeGame();
