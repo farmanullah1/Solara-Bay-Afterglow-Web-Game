@@ -17,7 +17,8 @@
 | ZIP integrity | PASS | `unzip -t SOLARA_BAY_WEB_GAME_STARTER_V4.zip` reported no errors. |
 | npm dependency install | VERIFIED | `npm install` completed successfully; 17 packages, 0 vulnerabilities. `node_modules/` present. |
 | npm lockfile | PRESENT | `package-lock.json` exists at repo root. |
-| Vite production build | VERIFIED | `npm run build` succeeds; 65 modules transformed, output in `dist/`. |
+| Vite production build | VERIFIED | `npm run build` succeeds; 72 modules transformed, output in `dist/`. |
+| Automated unit/integration tests | PASS | `npm test` (`node --test tests/*.test.js`) passes 8/8 tests (economy, wanted, physics, controllers, save validation, collectibles, pistol ammo, taxi job). |
 | Live browser gameplay | BLOCKED (latest pass) | Dev server already running at `http://localhost:5173/`; Chrome DevTools MCP could not attach because `DevToolsActivePort` was not present. |
 | Controller and display testing | PARTIAL | Keyboard + mouse confirmed working (WASD move/drive, Shift sprint, F enter/exit vehicle, E interact, M map, / settings, Esc pause, P save, Space dialogue, R melee). Gamepad, touch, and ultrawide/high-refresh not tested. Canvas uses outline:none (no focus ring). Player spawn position validated against building collision before game start to prevent spawning inside buildings. |
 | Performance profiling | PARTIAL | `npm run build` succeeds (67 modules, ~746KB main bundle gzipped to ~190KB). Dev server starts at http://localhost:5173/ with zero console errors. No hardware-specific p50/p95/p99 frame-time data captured (Chrome DevTools performance recording not available in this environment). |
