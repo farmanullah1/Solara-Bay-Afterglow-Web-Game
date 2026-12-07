@@ -15,8 +15,9 @@ import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
 import { getMission } from '../data/missions/index.js';
 import { getVehicleDef } from '../data/vehicles/vehicle-catalog.js';
-import { buildRoadNetwork, wrapPosition } from '../world/RoadNetwork.js';
+import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights } from '../world/RoadNetwork.js';
 import { audio } from '../audio/AudioSystem.js';
+import { WorldStreamer } from '../world/WorldStreamer.js';
 
 let app = null;
 
@@ -31,6 +32,10 @@ export class GameApp {
     this.cameraController = new CameraController(this.renderer.camera, this.input, this.worldBuilder);
     this.saveManager = new SaveManager();
     this.lastTime = 0;
+
+    // World streaming (chunk culling + LOD)
+    this.streamer = null;
+    this.junctions = [];
 
     // Entities
     this.player = makeHumanoid(0xc27d55, true);
@@ -97,6 +102,8 @@ export class GameApp {
 
   async init() {
     this.worldBuilder.build();
+    this.streamer = new WorldStreamer(this.renderer.scene);
+    this.junctions = buildJunctions(252, 30, 16);
     this.addGarage();
     this.addParkedVehicles();
     this.addTraffic();
@@ -125,11 +132,7 @@ export class GameApp {
   getFocusPosition() { return this.playerState.inVehicle ? this.playerCar.position : this.player.position; }
 
   districtFor(pos) {
-    if (pos.x < -58) return 'MARINA DISTRICT';
-    if (pos.z < -48) return 'OLD TOWN';
-    if (pos.x > 50) return 'NEON HEIGHTS';
-    if (Math.abs(pos.x) < 25 && Math.abs(pos.z) < 25) return 'CIVIC PLAZA';
-    return 'PALM AVENUE';
+    return getDistrictForPos(pos.x, pos.z);
   }
 
   addTraffic() {
@@ -428,6 +431,7 @@ export class GameApp {
 
   updateWorldLighting(dt) {
     const day = (Math.sin((this.gameSeconds / 86400) * Math.PI * 2 - Math.PI / 2) + 1) * .5;
+    this.day = day;
     const night = 1 - day;
     const skyDay = new THREE.Color(0xefa78d), skyNight = new THREE.Color(0x111d39);
     this.renderer.scene.background.copy(skyNight).lerp(skyDay, clamp(day * 1.1 + .03, 0, 1));
@@ -566,6 +570,29 @@ export class GameApp {
     );
   }
 
+  updateStreamingAndLights(dt) {
+    const focus = this.getFocusPosition();
+    // Chunk streaming / LOD based on player position
+    if (this.streamer) this.streamer.setPlayerPosition(focus.x, focus.z);
+
+    // Streetlight intensity: dim by day, bright by night
+    const day = this.day !== undefined ? this.day : 0.5;
+    const nightIntensity = 1 - day;
+    const streetLights = this.worldBuilder.getStreetlightLights();
+    if (streetLights) {
+      const target = nightIntensity * 0.6;
+      for (const light of streetLights) {
+        light.intensity = light.intensity + (target - light.intensity) * Math.min(dt * 3, 1);
+      }
+    }
+
+    // Traffic light state updates
+    if (this.junctions.length) {
+      updateJunctionLights(this.junctions, dt);
+      // TODO: drive traffic light emissive colors from junction.lightState
+    }
+  }
+
   updatePerformance(dt) {
     this.fpsFrames++; this.fpsElapsed += dt;
     if (this.fpsElapsed >= .5) {
@@ -615,6 +642,7 @@ export class GameApp {
     markerAnimate(this.mission.getContact(), this.totalTime, 0);
     markerAnimate(this.mission.getCheckpointMarker(), this.totalTime, 1.7);
     this.updateWorldLighting(this.paused ? 0 : dt);
+    this.updateStreamingAndLights(dt);
     if (this.running && !this.paused) { this.updateCamera(dt); this.updateHUD(); this.updatePrompt(); }
     this.drawMinimap();
     if (this.running && !this.paused) this.updatePerformance(dt);

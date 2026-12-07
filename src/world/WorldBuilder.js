@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { clamp } from '../engine/Time.js';
+import { DISTRICTS, getDistrictForPos } from './RoadNetwork.js';
 
 const WORLD_SIZE = 252;
 const ROAD_GAP = 30;
 const ROAD_WIDTH = 12;
+const SIDEWALK_WIDTH = 5;
 
 const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 
@@ -17,10 +19,20 @@ const shared = {
   glass: new THREE.MeshPhysicalMaterial({ color: 0x5f9ca7, roughness: 0.22, metalness: 0.25, transparent: true, opacity: 0.78 }),
   palm: mat(0x245d4e),
   trunk: mat(0x88654d),
+  wallLight: mat(0xc4a4a0, 0.9),
+  wallDark: mat(0x8d9ca6, 0.9),
+  wallAccent: mat(0xc6b78f, 0.9),
+  storefront: mat(0x3a4550, 0.5),
+  roof: mat(0x4a5560, 0.9),
+  roofDark: mat(0x2c3540, 0.9),
+  trim: mat(0xd4c5b0, 0.6),
 };
 
 const buildingCollision = [];
 const palmRecords = [];
+const streetlightRecords = [];
+const propRecords = [];
+const skylineRecords = [];
 const tempObject = new THREE.Object3D();
 
 function createFacadeTexture() {
@@ -48,19 +60,42 @@ function createFacadeTexture() {
   return texture;
 }
 
+function createWindowTexture(lit = false) {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = lit ? '#ffe0bd' : '#1a2330';
+  ctx.fillRect(0, 0, 64, 64);
+  if (lit) {
+    ctx.fillStyle = 'rgba(255,255,255,.4)';
+    ctx.fillRect(8, 8, 48, 48);
+  } else {
+    ctx.fillStyle = 'rgba(0,0,0,.5)';
+    ctx.fillRect(8, 8, 48, 48);
+  }
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+const windowTex = createWindowTexture(false);
+const windowTexLit = createWindowTexture(true);
+
 function addGroundAndCoast(worldGroup, scene) {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE), shared.ground);
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.16; ground.receiveShadow = true; worldGroup.add(ground);
-  const promenade = new THREE.Mesh(new THREE.PlaneGeometry(35, WORLD_SIZE), mat(0xb5a89b, 0.95));
-  promenade.rotation.x = -Math.PI / 2; promenade.position.set(-111, -0.105, 0); worldGroup.add(promenade);
+
+  const promenade = new THREE.Mesh(new THREE.PlaneGeometry(40, WORLD_SIZE), mat(0xb5a89b, 0.95));
+  promenade.rotation.x = -Math.PI / 2; promenade.position.set(-116, -0.105, 0); worldGroup.add(promenade);
+
   const waterUniforms = { uTime: { value: 0 } };
   const waterMat = new THREE.ShaderMaterial({
     uniforms: waterUniforms,
     vertexShader: `varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader: `uniform float uTime; varying vec2 vUv; void main(){float a=sin(vUv.x*42.0+uTime*0.55)*0.035+sin(vUv.y*65.0-uTime*0.7)*0.025;float glint=pow(max(0.0,sin((vUv.x+vUv.y)*72.0+uTime)),18.0)*0.11;vec3 deep=vec3(0.025,0.15,0.23);vec3 light=vec3(0.16,0.38,0.46);vec3 col=mix(deep,light,clamp(vUv.y*0.6+0.2+a+glint,0.0,1.0));gl_FragColor=vec4(col,1.0);}`
   });
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(130, WORLD_SIZE + 25, 1, 1), waterMat);
-  water.rotation.x = -Math.PI / 2; water.position.set(-193, -0.24, 0); worldGroup.add(water);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(140, WORLD_SIZE + 25, 1, 1), waterMat);
+  water.rotation.x = -Math.PI / 2; water.position.set(-198, -0.24, 0); worldGroup.add(water);
   worldGroup.userData = worldGroup.userData || {};
   worldGroup.userData.waterUniforms = waterUniforms;
 
@@ -69,9 +104,25 @@ function addGroundAndCoast(worldGroup, scene) {
   const roadsZ = new THREE.InstancedMesh(roadGeo, shared.road, 7);
   for (let i = -3; i <= 3; i++) {
     tempObject.position.set(0, -0.095, i * ROAD_GAP); tempObject.rotation.set(-Math.PI / 2, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); roadsX.setMatrixAt(i + 3, tempObject.matrix);
-    tempObject.position.set(i * ROAD_GAP, -0.094, 0); tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2); tempObject.updateMatrix(); roadsZ.setMatrixAt(i + 3, tempObject.matrix);
+    tempObject.position.set(i * ROAD_GAP, -0.094, 0); tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); roadsZ.setMatrixAt(i + 3, tempObject.matrix);
   }
   roadsX.instanceMatrix.needsUpdate = true; roadsZ.instanceMatrix.needsUpdate = true; worldGroup.add(roadsX, roadsZ);
+
+  const sidewalkGeo = new THREE.PlaneGeometry(WORLD_SIZE, SIDEWALK_WIDTH);
+  const swX = new THREE.InstancedMesh(sidewalkGeo, shared.sidewalk, 14);
+  const swZ = new THREE.InstancedMesh(sidewalkGeo, shared.sidewalk, 14);
+  let swi = 0;
+  for (let i = -3; i <= 3; i++) {
+    const z = i * ROAD_GAP;
+    tempObject.position.set(0, -0.085, z + ROAD_WIDTH / 2 + SIDEWALK_WIDTH / 2); tempObject.rotation.set(-Math.PI / 2, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); swX.setMatrixAt(swi++, tempObject.matrix);
+    tempObject.position.set(0, -0.085, z - ROAD_WIDTH / 2 - SIDEWALK_WIDTH / 2); tempObject.rotation.set(-Math.PI / 2, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); swX.setMatrixAt(swi++, tempObject.matrix);
+    const x = i * ROAD_GAP;
+    tempObject.position.set(x + ROAD_WIDTH / 2 + SIDEWALK_WIDTH / 2, -0.084, 0); tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); swZ.setMatrixAt(swi, tempObject.matrix);
+    tempObject.position.set(x - ROAD_WIDTH / 2 - SIDEWALK_WIDTH / 2, -0.083, 0); tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); swZ.setMatrixAt(swi + 1, tempObject.matrix);
+    swi += 2;
+  }
+  swX.instanceMatrix.needsUpdate = true; swZ.instanceMatrix.needsUpdate = true; worldGroup.add(swX, swZ);
+
   const dashGeo = new THREE.BoxGeometry(3.2, 0.035, 0.16);
   const dashCount = 7 * 16 * 2;
   const dashes = new THREE.InstancedMesh(dashGeo, shared.lane, dashCount);
@@ -79,61 +130,176 @@ function addGroundAndCoast(worldGroup, scene) {
   for (let laneIndex = -3; laneIndex <= 3; laneIndex++) {
     for (let k = -8; k < 8; k++) {
       tempObject.position.set(k * 15 + 7.5, -0.06, laneIndex * ROAD_GAP); tempObject.rotation.set(0, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); dashes.setMatrixAt(d++, tempObject.matrix);
-      tempObject.position.set(laneIndex * ROAD_GAP, -0.06, k * 15 + 7.5); tempObject.rotation.set(0, Math.PI / 2, 0); tempObject.updateMatrix(); dashes.setMatrixAt(d++, tempObject.matrix);
+      tempObject.position.set(laneIndex * ROAD_GAP, -0.06, k * 15 + 7.5); tempObject.rotation.set(0, Math.PI / 2, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); dashes.setMatrixAt(d++, tempObject.matrix);
     }
   }
   dashes.count = d; dashes.instanceMatrix.needsUpdate = true; worldGroup.add(dashes);
 
   for (let i = 0; i < 4; i++) {
     const pier = new THREE.Mesh(new THREE.BoxGeometry(10, 0.45, 24 + i * 4), mat(0x8a7969));
-    pier.position.set(-94, 0.05, -78 + i * 50); worldGroup.add(pier);
+    pier.position.set(-104, 0.05, -78 + i * 50); worldGroup.add(pier);
     for (let j = 0; j < 5; j++) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(.22, .27, 2.6, 6), shared.trunk);
-      post.position.set(-98.7, -1.0, -86 + i * 50 + j * 5); worldGroup.add(post);
+      post.position.set(-108.7, -1.0, -86 + i * 50 + j * 5); worldGroup.add(post);
     }
   }
+
+  const tlGeo = new THREE.BoxGeometry(0.5, 1.4, 0.4);
+  const tlRed = new THREE.MeshStandardMaterial({ color: 0xff4d4d, emissive: 0x661a1a, emissiveIntensity: 2 });
+  const tlGreen = new THREE.MeshStandardMaterial({ color: 0x4dff4d, emissive: 0x661a1a, emissiveIntensity: 2 });
+  const trafficLights = new THREE.InstancedMesh(tlGeo, tlRed, 24);
+  trafficLights.castShadow = false;
+  let tli = 0;
+  for (let i = -2; i <= 2; i++) {
+    for (let j = -2; j <= 2; j++) {
+      const x = i * ROAD_GAP;
+      const z = j * ROAD_GAP;
+      if (Math.abs(x) > 110 || Math.abs(z) > 110) continue;
+      const corners = [
+        { x: x - 10, z: z - 10, rot: 0 }, { x: x + 10, z: z - 10, rot: Math.PI / 2 },
+        { x: x + 10, z: z + 10, rot: Math.PI }, { x: x - 10, z: z + 10, rot: -Math.PI / 2 },
+      ];
+      for (const c of corners) {
+        tempObject.position.set(c.x, 0.7, c.z); tempObject.rotation.set(0, c.rot, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); trafficLights.setMatrixAt(tli++, tempObject.matrix);
+      }
+    }
+  }
+  trafficLights.count = tli; trafficLights.instanceMatrix.needsUpdate = true;
+  worldGroup.add(trafficLights);
+  worldGroup.userData = worldGroup.userData || {};
+  worldGroup.userData.trafficLights = trafficLights;
 }
 
-function addBuildings(worldGroup) {
-  const texture = createFacadeTexture();
-  const buildingMat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.88, metalness: 0.06 });
-  const maxBuildings = 80;
-  const buildings = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), buildingMat, maxBuildings);
-  buildings.castShadow = false; buildings.receiveShadow = true;
-  let count = 0;
-  const palettes = [0xc4a4a0, 0x91a6b2, 0xc6b78f, 0x9e95ba, 0xb0a49a, 0x849b93];
-  const rand = (min, max) => min + Math.random() * (max - min);
-  const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-  for (let bx = -4; bx < 4; bx++) {
-    for (let bz = -4; bz < 4; bz++) {
-      const centerX = bx * ROAD_GAP + ROAD_GAP / 2;
-      const centerZ = bz * ROAD_GAP + ROAD_GAP / 2;
-      if (centerX < -55 && Math.random() < 0.86) continue;
-      if (Math.abs(centerX) < 25 && Math.abs(centerZ) < 25 && Math.random() < 0.7) continue;
-      const width = rand(8, 15.5), depth = rand(8, 15.5), height = rand(15, centerX > 45 ? 70 : 48);
-      const x = centerX + rand(-3.2, 3.2), z = centerZ + rand(-3.2, 3.2);
-      tempObject.position.set(x, height / 2 - 0.12, z);
-      tempObject.rotation.set(0, Math.round(rand(0, 3)) * Math.PI / 2, 0);
-      tempObject.scale.set(width, height, depth); tempObject.updateMatrix();
-      buildings.setMatrixAt(count, tempObject.matrix);
-      const palette = palettes[Math.floor(Math.random() * palettes.length)];
-      const tint = new THREE.Color(palette); tint.multiplyScalar(rand(.82, 1.12));
-      buildings.setColorAt(count, tint);
-      buildingCollision.push({ x, z, hx: width * .5 + 1.5, hz: depth * .5 + 1.5, h: height });
-      count++;
-    }
-  }
-  buildings.count = count; buildings.instanceMatrix.needsUpdate = true; if (buildings.instanceColor) buildings.instanceColor.needsUpdate = true;
-  worldGroup.add(buildings);
+function addBuildings(worldGroup, scene) {
+  const facadeTex = createFacadeTexture();
+  const buildingMat = new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.88, metalness: 0.06 });
+  const litWindowMat = new THREE.MeshStandardMaterial({ map: windowTexLit, emissive: 0xffd29b, emissiveIntensity: 0.6 });
+  const darkWindowMat = new THREE.MeshStandardMaterial({ map: windowTex, emissive: 0x050a10, emissiveIntensity: 0.2 });
 
-  for (let i = 0; i < 9; i++) {
-    const x = -77 + (i % 3) * 10, z = -90 + Math.floor(i / 3) * 72;
-    if (x < -62) {
-      const shop = new THREE.Mesh(new THREE.BoxGeometry(7, 5 + (i % 2) * 2, 9), mat([0xc78e77,0x8d9ca6,0xb6a084][i % 3]));
-      shop.position.set(x, shop.geometry.parameters.height / 2, z); shop.castShadow = true; worldGroup.add(shop);
-      buildingCollision.push({ x, z, hx: 4.8, hz: 5.8, h: 7 });
+  const MAX_BUILDINGS_PER_CHUNK = 30;
+  const MAX_WINDOWS_PER_CHUNK = 120;
+
+  // Per-chunk building instanced meshes
+  const chunkBuildings = [];
+  const chunkLitWindows = [];
+  const chunkDarkWindows = [];
+  const chunkGroups = [];
+
+  const rand = (min, max) => min + Math.random() * (max - min);
+  const palettes = [0xc4a4a0, 0x91a6b2, 0xc6b78f, 0x9e95ba, 0xb0a49a, 0x849b93];
+
+  // Create per-chunk groups and instanced meshes
+  for (let cz = 0; cz < 4; cz++) {
+    for (let cx = 0; cx < 4; cx++) {
+      const group = new THREE.Group();
+      const buildings = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), buildingMat, MAX_BUILDINGS_PER_CHUNK);
+      buildings.castShadow = true; buildings.receiveShadow = true;
+      const litWindows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), litWindowMat, MAX_WINDOWS_PER_CHUNK);
+      const darkWindows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), darkWindowMat, MAX_WINDOWS_PER_CHUNK);
+      group.add(buildings, litWindows, darkWindows);
+      worldGroup.add(group);
+      chunkGroups.push(group);
+      chunkBuildings.push({ mesh: buildings, count: 0, colors: [] });
+      chunkLitWindows.push({ mesh: litWindows, count: 0 });
+      chunkDarkWindows.push({ mesh: darkWindows, count: 0 });
     }
   }
+
+  function chunkIndexFor(x, z) {
+    const cx = Math.floor((x + 126) / 64);
+    const cz = Math.floor((z + 126) / 64);
+    return Math.max(0, Math.min(3, cz)) * 4 + Math.max(0, Math.min(3, cx));
+  }
+
+  let bCount = 0;
+
+  for (let bx = -3; bx <= 3; bx++) {
+    for (let bz = -3; bz <= 3; bz++) {
+      const blockX = bx * ROAD_GAP;
+      const blockZ = bz * ROAD_GAP;
+      if (Math.abs(blockX) < 32 && Math.abs(blockZ) < 32) continue;
+      if (blockX < -90 && Math.random() < 0.85) continue;
+
+      const width = rand(9, 17);
+      const depth = rand(9, 17);
+      const height = rand(16, blockX > 55 ? 64 : 44);
+      const x = blockX + rand(-6, 6);
+      const z = blockZ + rand(-6, 6);
+
+      if (Math.abs(x % ROAD_GAP) < ROAD_WIDTH / 2 + 2 && Math.abs(z % ROAD_GAP) < ROAD_WIDTH / 2 + 2) continue;
+
+      const ci = chunkIndexFor(x, z);
+      const cb = chunkBuildings[ci];
+      if (cb.count >= MAX_BUILDINGS_PER_CHUNK) continue;
+
+      tempObject.position.set(x, height / 2 - 0.1, z);
+      tempObject.rotation.set(0, Math.round(Math.random() * 3) * Math.PI / 2, 0);
+      tempObject.scale.set(width, height, depth); tempObject.updateMatrix();
+      cb.mesh.setMatrixAt(cb.count, tempObject.matrix);
+
+      const palette = palettes[Math.floor(Math.random() * palettes.length)];
+      const tint = new THREE.Color(palette); tint.multiplyScalar(rand(0.85, 1.1));
+      cb.mesh.setColorAt(cb.count, tint);
+      cb.colors.push(tint);
+      cb.count++;
+
+      buildingCollision.push({ x, z, hx: width * 0.5 + 1.2, hz: depth * 0.5 + 1.2, h: height });
+
+      const faces = [
+        { nx: 1, nz: 0, ox: width / 2, oz: 0, rotY: 0 },
+        { nx: -1, nz: 0, ox: -width / 2, oz: 0, rotY: Math.PI },
+        { nx: 0, nz: 1, ox: 0, oz: depth / 2, rotY: Math.PI / 2 },
+        { nx: 0, nz: -1, ox: 0, oz: -depth / 2, rotY: -Math.PI / 2 },
+      ];
+      const winW = 1.4; const winH = 1.8;
+      const winSpacingX = 2.2; const winSpacingZ = 2.6;
+      const rows = Math.floor(height / winSpacingZ);
+      const colsX = Math.floor(width / winSpacingX);
+      const colsZ = Math.floor(depth / winSpacingX);
+
+      for (const face of faces) {
+        const winCols = face.nx !== 0 ? colsX : colsZ;
+        for (let r = 1; r < rows; r++) {
+          const wy = -height / 2 + 2.5 + r * winSpacingZ;
+          for (let c = 0; c < winCols; c++) {
+            const wx = face.nx !== 0 ? -width / 2 + 1.5 + c * winSpacingX : -depth / 2 + 1.5 + c * winSpacingX;
+            const lit = Math.random() < 0.3;
+            const ox = face.ox + face.nx * (wx + 0.05);
+            const oz = face.oz + face.nz * (wx + 0.05);
+            const oy = wy + winH / 2;
+            tempObject.position.set(ox, oy, oz);
+            tempObject.rotation.set(0, face.rotY, 0);
+            tempObject.scale.set(winW, winH, 1); tempObject.updateMatrix();
+            const target = lit ? chunkLitWindows[ci] : chunkDarkWindows[ci];
+            if (target.count < MAX_WINDOWS_PER_CHUNK) {
+              if (lit) target.mesh.setMatrixAt(target.count++, tempObject.matrix);
+              else target.mesh.setMatrixAt(target.count++, tempObject.matrix);
+            }
+          }
+        }
+      }
+
+      bCount++;
+    }
+  }
+
+  // Finalize counts
+  for (let i = 0; i < chunkBuildings.length; i++) {
+    const cb = chunkBuildings[i];
+    cb.mesh.count = cb.count;
+    cb.mesh.instanceMatrix.needsUpdate = true;
+    if (cb.mesh.instanceColor) cb.mesh.instanceColor.needsUpdate = true;
+    const clw = chunkLitWindows[i];
+    clw.mesh.count = clw.count;
+    clw.mesh.instanceMatrix.needsUpdate = true;
+    const cdw = chunkDarkWindows[i];
+    cdw.mesh.count = cdw.count;
+    cdw.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  worldGroup.userData = worldGroup.userData || {};
+  worldGroup.userData.chunkBuildings = chunkBuildings;
+  worldGroup.userData.chunkGroups = chunkGroups;
 }
 
 function addPalm(x, z, scale = 1) {
@@ -144,9 +310,8 @@ function buildPalmInstances(worldGroup) {
   if (!palmRecords.length) return;
   const trunkGeo = new THREE.CylinderGeometry(.22, .36, 5.2, 7);
   const leafGeo = new THREE.ConeGeometry(.45, 4.8, 5, 1);
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x28634d, roughness: .84, side: THREE.DoubleSide });
   const trunks = new THREE.InstancedMesh(trunkGeo, shared.trunk, palmRecords.length);
-  const leaves = new THREE.InstancedMesh(leafGeo, leafMat, palmRecords.length * 7);
+  const leaves = new THREE.InstancedMesh(leafGeo, shared.palm, palmRecords.length * 7);
   trunks.castShadow = false; leaves.castShadow = false;
   let leafIndex = 0;
   for (let i = 0; i < palmRecords.length; i++) {
@@ -166,67 +331,112 @@ function buildPalmInstances(worldGroup) {
   worldGroup.add(trunks, leaves);
 }
 
-function addStreetFurniture(worldGroup) {
-  const rand = (min, max) => min + Math.random() * (max - min);
-  for (let i = 0; i < 22; i++) {
-    const x = -98 + Math.random() * 20;
-    const z = -112 + i * 10 + rand(-2, 2);
-    addPalm(x, z, rand(.82, 1.08));
-  }
-  for (let i = 0; i < 12; i++) {
-    const x = -48 + (i % 4) * 14;
-    const z = -42 + Math.floor(i / 4) * 35;
-    addPalm(x, z, rand(.76, .95));
-  }
-  buildPalmInstances(worldGroup);
-
+function addStreetlights(worldGroup, scene) {
   const poleGeo = new THREE.CylinderGeometry(.09, .13, 5.6, 6);
   const poleMat = mat(0x34414a, .5, .38);
   const armGeo = new THREE.BoxGeometry(1.7, .12, .12);
   const lampGeo = new THREE.SphereGeometry(.24, 8, 6);
   const lampMat = new THREE.MeshStandardMaterial({ color: 0xffd29b, emissive: 0xff9f63, emissiveIntensity: 1.4 });
+
   const positions = [];
+  const rand = (min, max) => min + Math.random() * (max - min);
   for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
-    if (Math.random() < .35) continue;
-    positions.push({ x: i * ROAD_GAP + 8.3, z: j * ROAD_GAP + 8.3 });
+    if (Math.random() < 0.3) continue;
+    positions.push({ x: i * ROAD_GAP + (i > 0 ? 8.3 : -8.3), z: j * ROAD_GAP + (j > 0 ? 8.3 : -8.3) });
   }
+
   const poles = new THREE.InstancedMesh(poleGeo, poleMat, positions.length);
   const arms = new THREE.InstancedMesh(armGeo, poleMat, positions.length);
   const lamps = new THREE.InstancedMesh(lampGeo, lampMat, positions.length);
   positions.forEach((p, i) => {
-    tempObject.position.set(p.x, 2.8, p.z); tempObject.rotation.set(0, 0, 0); tempObject.scale.set(1,1,1); tempObject.updateMatrix(); poles.setMatrixAt(i, tempObject.matrix);
-    tempObject.position.set(p.x + .7, 5.35, p.z); tempObject.updateMatrix(); arms.setMatrixAt(i, tempObject.matrix);
-    tempObject.position.set(p.x + 1.45, 5.2, p.z); tempObject.updateMatrix(); lamps.setMatrixAt(i, tempObject.matrix);
+    tempObject.position.set(p.x, 2.8, p.z); tempObject.rotation.set(0, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); poles.setMatrixAt(i, tempObject.matrix);
+    tempObject.position.set(p.x + (p.x > 0 ? 1.45 : -1.45), 5.35, p.z); tempObject.updateMatrix(); arms.setMatrixAt(i, tempObject.matrix);
+    tempObject.position.set(p.x + (p.x > 0 ? 2.9 : -2.9), 5.2, p.z); tempObject.updateMatrix(); lamps.setMatrixAt(i, tempObject.matrix);
   });
   poles.instanceMatrix.needsUpdate = true; arms.instanceMatrix.needsUpdate = true; lamps.instanceMatrix.needsUpdate = true;
   worldGroup.add(poles, arms, lamps);
-  for (const p of [{x:-91,z:-72},{x:-91,z:32},{x:-45,z:2},{x:53,z:-45}]) {
-    const glow = new THREE.PointLight(0xffa66e, .42, 12, 2); glow.position.set(p.x,5.1,p.z); worldGroup.add(glow);
-  }
+
+  const lampLights = [];
+  positions.forEach((p) => {
+    const glow = new THREE.PointLight(0xffa66e, 0, 14, 2);
+    glow.position.set(p.x + (p.x > 0 ? 2.9 : -2.9), 5.1, p.z);
+    worldGroup.add(glow);
+    lampLights.push(glow);
+  });
+  worldGroup.userData = worldGroup.userData || {};
+  worldGroup.userData.streetlightLights = lampLights;
 }
 
-function collidesWithBuildings(pos, radius = .65) {
+function addStreetFurniture(worldGroup) {
+  const rand = (min, max) => min + Math.random() * (max - min);
+
+  const benchGeo = new THREE.BoxGeometry(1.6, 0.5, 0.7);
+  const benchMat = mat(0x5d6574, 0.8);
+  const benchRecords = [];
+  for (let i = -3; i <= 3; i++) {
+    const z = i * ROAD_GAP;
+    benchRecords.push({ x: -108, z: z + 4, rot: Math.PI / 2 });
+    benchRecords.push({ x: 108, z: z - 4, rot: -Math.PI / 2 });
+    benchRecords.push({ x: z + 4, z: -108, rot: 0 });
+    benchRecords.push({ x: z - 4, z: 108, rot: Math.PI });
+  }
+  const benches = new THREE.InstancedMesh(benchGeo, benchMat, benchRecords.length);
+  benchRecords.forEach((b, i) => {
+    tempObject.position.set(b.x, 0.25, b.z); tempObject.rotation.set(0, b.rot, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); benches.setMatrixAt(i, tempObject.matrix);
+  });
+  benches.instanceMatrix.needsUpdate = true; worldGroup.add(benches);
+
+  for (let i = 0; i < 26; i++) {
+    const x = -112 + Math.random() * 24;
+    const z = -112 + i * 10 + rand(-3, 3);
+    addPalm(x, z, rand(0.8, 1.1));
+  }
+  for (let i = 0; i < 14; i++) {
+    const x = -52 + (i % 4) * 16;
+    const z = -42 + Math.floor(i / 4) * 40;
+    addPalm(x, z, rand(0.7, 0.95));
+  }
+  buildPalmInstances(worldGroup);
+}
+
+function addMarinaSign(worldGroup) {
+  const signCanvas = document.createElement('canvas'); signCanvas.width = 512; signCanvas.height = 128;
+  const sctx = signCanvas.getContext('2d'); sctx.fillStyle = '#172b39'; sctx.fillRect(0, 0, 512, 128); sctx.strokeStyle = '#ffb58d'; sctx.lineWidth = 5; sctx.strokeRect(5, 5, 502, 118);
+  sctx.fillStyle = '#ffe0bd'; sctx.font = '800 43px Arial'; sctx.textAlign = 'center'; sctx.fillText('SOLARA MARINA', 256, 78);
+  const signTexture = new THREE.CanvasTexture(signCanvas); signTexture.colorSpace = THREE.SRGBColorSpace;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(13, 0.12, 2.8), mat(0x263b48)); board.position.set(-78, 6, -112); worldGroup.add(board);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(12.8, 2.4), new THREE.MeshBasicMaterial({ map: signTexture })); sign.position.set(-78, 6, -110.54); worldGroup.add(sign);
+}
+
+function addDistantSkyline(worldGroup) {
+  const skylineMat = mat(0x2c3540, 0.95);
+  const skylineGeo = new THREE.BoxGeometry(1, 1, 1);
+  const skyline = new THREE.InstancedMesh(skylineGeo, skylineMat, 12);
+  let si = 0;
+  const farX = [-150, 150];
+  for (const fx of farX) {
+    for (let i = 0; i < 6; i++) {
+      const height = 28 + Math.random() * 42;
+      const depth = 6 + Math.random() * 10;
+      const z = -90 + i * 36 + (Math.random() - 0.5) * 8;
+      tempObject.position.set(fx, height / 2, z);
+      tempObject.rotation.set(0, 0, 0);
+      tempObject.scale.set(depth, height, depth);
+      tempObject.updateMatrix();
+      skyline.setMatrixAt(si++, tempObject.matrix);
+    }
+  }
+  skyline.count = si; skyline.instanceMatrix.needsUpdate = true;
+  worldGroup.add(skyline);
+  skylineRecords.push(skyline);
+}
+
+function collidesWithBuildings(pos, radius = 0.65) {
   if (Math.abs(pos.x) > 120 || Math.abs(pos.z) > 120) return true;
   for (const b of buildingCollision) {
     if (Math.abs(pos.x - b.x) < b.hx + radius && Math.abs(pos.z - b.z) < b.hz + radius) return true;
   }
   return false;
-}
-
-function addMarinaSign(worldGroup) {
-  const signCanvas = document.createElement('canvas'); signCanvas.width = 512; signCanvas.height = 128;
-  const sctx = signCanvas.getContext('2d'); sctx.fillStyle = '#172b39'; sctx.fillRect(0,0,512,128); sctx.strokeStyle = '#ffb58d'; sctx.lineWidth = 5; sctx.strokeRect(5,5,502,118);
-  sctx.fillStyle = '#ffe0bd'; sctx.font = '800 43px Arial'; sctx.textAlign = 'center'; sctx.fillText('SOLARA MARINA', 256, 78);
-  const signTexture = new THREE.CanvasTexture(signCanvas); signTexture.colorSpace = THREE.SRGBColorSpace;
-  const board = new THREE.Mesh(new THREE.BoxGeometry(13,.12,2.8), mat(0x263b48)); board.position.set(-68,6,-110); worldGroup.add(board);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(12.8,2.4), new THREE.MeshBasicMaterial({ map: signTexture })); sign.position.set(-68,6,-108.54); worldGroup.add(sign);
-}
-
-function addSunAndHalo(worldGroup) {
-  const sunBall = new THREE.Mesh(new THREE.SphereGeometry(7.5, 24, 16), new THREE.MeshBasicMaterial({ color: 0xffbd8f }));
-  sunBall.position.set(-80, 65, -145); worldGroup.add(sunBall);
-  const halo = new THREE.Mesh(new THREE.SphereGeometry(12, 20, 16), new THREE.MeshBasicMaterial({ color: 0xffa57e, transparent: true, opacity: .12, side: THREE.BackSide }));
-  halo.position.copy(sunBall.position); worldGroup.add(halo);
 }
 
 export class WorldBuilder {
@@ -237,13 +447,17 @@ export class WorldBuilder {
 
   build() {
     addGroundAndCoast(this.worldGroup, this.scene);
-    addBuildings(this.worldGroup);
+    addBuildings(this.worldGroup, this.scene);
+    addStreetlights(this.worldGroup, this.scene);
     addStreetFurniture(this.worldGroup);
-    addSunAndHalo(this.worldGroup);
+    addDistantSkyline(this.worldGroup);
     addMarinaSign(this.worldGroup);
   }
 
   getBuildingCollision() { return buildingCollision; }
   getWaterUniforms() { return this.worldGroup.userData && this.worldGroup.userData.waterUniforms; }
+  getStreetlightLights() { return this.worldGroup.userData && this.worldGroup.userData.streetlightLights; }
+  getTrafficLights() { return this.worldGroup.userData && this.worldGroup.userData.trafficLights; }
+  getChunkGroups() { return this.worldGroup.userData && this.worldGroup.userData.chunkGroups; }
   collidesWithBuildings(pos, radius) { return collidesWithBuildings(pos, radius); }
 }
