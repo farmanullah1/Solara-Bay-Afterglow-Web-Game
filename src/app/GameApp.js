@@ -63,7 +63,7 @@ export class GameApp {
     this.playerCar.position.set(5, 0, 53);
     this.playerCar.userData.defId = 'vehicle.coupe';
     this.renderer.scene.add(this.playerCar);
-    this.carState = { velocity: 0, yaw: 0, steer: 0, maxSpeed: coupeDef.maxSpeed, boost: 0, health: coupeDef.health, damaged: false, engineOn: false, gear: 1, defName: coupeDef.name };
+    this.carState = { velocity: 0, yaw: 0, steer: 0, maxSpeed: coupeDef.maxSpeed, boost: 100, boosting: false, health: coupeDef.health, damaged: false, engineOn: false, gear: 1, rpm: 0, drift: 0, defName: coupeDef.name };
     this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, coupeDef);
     this.vehicle.state = this.carState;
     this.vehicle.setEngine(true);
@@ -381,15 +381,6 @@ export class GameApp {
       this.playerState.inVehicle = true; this.player.visible = false; this.playerCar.userData.playerInCar = true;
       this.carState.velocity = 0; this.cameraController.setInVehicle(true);
       this.vehicle.setEngine(true);
-
-    // Speedboat moored at Marina Pier + Coastal Regatta time trial
-    this.boatMesh = makeBoat();
-    this.boatMesh.position.set(-131, -0.2, -28);
-    this.boatMesh.rotation.y = -Math.PI / 2;
-    this.renderer.scene.add(this.boatMesh);
-    this.boat = new BoatController(this.boatMesh);
-    this.boat.state.yaw = -Math.PI / 2;
-    this.regatta = { active: false, index: 0, timer: 0, buoys: [], coords: [[-155, -28], [-185, -70], [-215, -10], [-180, 65], [-145, 25]] };
       this.hud.toast('VEHICLE ACQUIRED');
     } else if (this.player.position.distanceTo(this.boatMesh.position) < 15.0) {
       this.playerState.inBoat = true;
@@ -432,14 +423,6 @@ export class GameApp {
     this.vehicle.state = this.carState;
     this.vehicle.setEngine(true);
 
-    // Speedboat moored at Marina Pier + Coastal Regatta time trial
-    this.boatMesh = makeBoat();
-    this.boatMesh.position.set(-131, -0.2, -28);
-    this.boatMesh.rotation.y = -Math.PI / 2;
-    this.renderer.scene.add(this.boatMesh);
-    this.boat = new BoatController(this.boatMesh);
-    this.boat.state.yaw = -Math.PI / 2;
-    this.regatta = { active: false, index: 0, timer: 0, buoys: [], coords: [[-155, -28], [-185, -70], [-215, -10], [-180, 65], [-145, 25]] };
     this.playerState.inVehicle = true;
     this.player.visible = false;
     this.playerCar.userData.playerInCar = true;
@@ -1026,6 +1009,14 @@ export class GameApp {
   updateHUD() {
     const weaponName = this.combat ? this.combat.getWeapon().name : null;
     const activeState = this.playerState.inBoat ? { velocity: this.boat.state.velocity, health: 100, defName: 'MARINA SPEEDBOAT' } : this.carState;
+    if (this.playerState.inVehicle) {
+      this.carState.boost = this.vehicle.getBoost();
+      this.carState.boosting = this.vehicle.isBoosting();
+      this.carState.gear = this.vehicle.getGear();
+      this.carState.rpm = this.vehicle.getRPM();
+      this.carState.drift = this.vehicle.getDrift();
+      this.carState.maxSpeed = this.vehicle.getMaxSpeed();
+    }
     this.hud.update(this.playerState, activeState, this.mission, this.districtFor(this.getFocusPosition()), weaponName);
     this.hud.setWanted(this.playerState.wanted);
   }

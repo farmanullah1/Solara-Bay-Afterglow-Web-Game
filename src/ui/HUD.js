@@ -15,10 +15,26 @@ export class HUD {
       ui.health.style.width = `${carState.health}%`;
       ui.healthValue.textContent = `${Math.round(carState.health)}%`;
       ui.health.style.background = carState.health < 40 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#ffb48a,#be9cff)';
+      // Boost bar
+      const boostFill = ui.boostFill;
+      if (boostFill) {
+        const pct = Math.round((carState.boost || 0) / 100 * 100);
+        boostFill.style.width = `${pct}%`;
+        boostFill.classList.toggle('boosting', !!carState.boosting);
+      }
+      // Gear readout
+      const gearVal = ui.gearValue;
+      if (gearVal) {
+        gearVal.textContent = `G${carState.gear || 1}`;
+      }
     } else {
       ui.health.style.width = `${playerState.health}%`;
       ui.healthValue.textContent = `${Math.round(playerState.health)}%`;
       ui.health.style.background = playerState.health < 30 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#9dd9c8,#d4e5ae)';
+      const boostFill = ui.boostFill;
+      if (boostFill) { boostFill.style.width = '0%'; boostFill.classList.remove('boosting'); }
+      const gearVal = ui.gearValue;
+      if (gearVal) { gearVal.textContent = 'G1'; }
     }
     const speed = (playerState.inVehicle || playerState.inBoat) ? Math.abs(carState.velocity) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
     ui.speed.textContent = String(Math.round(speed)).padStart(2, '0');

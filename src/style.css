@@ -56,6 +56,14 @@ body.reduced-motion *{animation:none !important;transition:none !important}
 .combat-feedback{position:absolute;z-index:7;left:50%;top:40%;transform:translate(-50%,-50%);pointer-events:none;font:800 20px 'DM Mono',monospace;letter-spacing:.1em;text-transform:uppercase;text-shadow:0 2px 8px #000}
 .combat-feedback.hit{color:#4ade80;text-shadow:0 0 15px #4ade80;animation:combat-hit .3s ease-out}
 .combat-feedback.miss{color:#ff6b6b;text-shadow:0 0 15px #ff6b6b;animation:combat-miss .3s ease-out}
+
+/* ---- Vehicle HUD: boost bar & gear ---- */
+.vehicle-readout{display:flex;align-items:center;gap:10px}
+.gear-value{font:800 9px 'DM Mono',monospace;color:#ffd0aa;letter-spacing:.1em;min-width:24px;text-align:center}
+.boost-bar{width:64px;height:5px;background:rgba(255,255,255,.12);border-radius:2px;overflow:hidden;margin-left:6px}
+.boost-fill{width:100%;height:100%;background:linear-gradient(90deg,#ffb48a,#ffe0c6);border-radius:2px;transform:scaleX(1);transform-origin:left;transition:width .15s,background .15s}
+.boost-fill.boosting{background:linear-gradient(90deg,#ff4d4d,#ff6b6b);box-shadow:0 0 10px #ff4d4d;animation:boost-pulse .4s infinite alternate}
+@keyframes boost-pulse{from{opacity:1}to{opacity:.5}}
 .damage-numbers{position:absolute;z-index:8;inset:0;pointer-events:none}
 .damage-number{position:absolute;font:700 14px 'DM Mono',monospace;letter-spacing:.05em;pointer-events:none;z-index:9;animation:damage-float 1.2s ease-out forwards}
 .damage-number.player{color:#ff6b6b;text-shadow:0 0 10px #ff6b6b}

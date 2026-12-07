@@ -83,6 +83,10 @@ export class InputManager {
     return this.isPressed('ShiftLeft') || this.isPressed('ShiftRight');
   }
 
+  boostHeld() {
+    return this.isPressed('ShiftLeft') || this.isPressed('ShiftRight');
+  }
+
   throttleHeld() {
     return this.isPressed('KeyW') || this.isPressed('ArrowUp');
   }
