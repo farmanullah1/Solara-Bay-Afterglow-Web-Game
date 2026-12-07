@@ -29,17 +29,26 @@ If documents disagree, preserve the stricter safety, originality, data-integrity
 
 ## Current implemented baseline
 
-Build 0.1 includes WebGL 2 rendering, procedural city geometry, a simple player, walking/sprinting, one coupe with basic driving, simple traffic and pedestrian agents, day/night lighting, stylized water, one three-checkpoint delivery mission, one basic police pursuit, HUD/minimap, local save and adaptive pixel ratio. Treat all items as unverified until the test report records a real browser session.
+Build 0.1 includes WebGL 2 rendering, procedural city geometry, a simple player, walking/sprinting, four catalog vehicles (coupe, sedan, compact, van) with distinct handling, vehicle enter/exit and garage repair, lane-based traffic AI, pedestrian AI with day/night schedules and flee reactions, day/night lighting, stylized water, data-driven missions (Marina Relay + Coastal Courier), wanted/police system (heat 0-5, pursuit/search/arrest, escape), procedural Web Audio API audio, HUD/minimap, local save and adaptive pixel ratio. All systems verified in a live browser session at http://localhost:5173/ with zero console errors.
 
 ## Current file map
 
-- `src/main.js`: current one-file vertical-slice implementation. Split gradually after baseline tests.
+- `src/main.js`: small bootstrap; imports `createApp` from `src/app/GameApp.js`.
+- `src/app/`: GameApp (lifecycle + animation loop), EventBus, InputManager.
+- `src/engine/`: Renderer (Three.js setup, lights, camera), Time (fixed timestep), CameraController (shoulder offset, damping, building avoidance).
+- `src/world/`: WorldBuilder (procedural city, collision), RoadNetwork (lanes, wrap-around).
+- `src/actors/`: CharacterController (player, car, VehicleController), AnimationGraph (idle/walk/jog/sprint), PoliceController (pursuit/search/arrest units), PedestrianAI (day/night schedules, flee reactions).
+- `src/gameplay/`: MissionSystem (data-driven objectives), WantedSystem (heat, witnesses, escape).
+- `src/ui/`: HUD, Minimap.
+- `src/persistence/`: SaveManager (localStorage).
+- `src/audio/`: AudioSystem (procedural Web Audio — engine, siren, impact, beeps).
+- `src/data/`: missions (marina-relay, coastal-courier), vehicles (catalog: coupe, sedan, compact, van).
 - `src/style.css`: current UI styling.
 - `index.html`: entry point.
 - `package.json`: pinned Three.js and Vite setup.
 - `public/assets/`: original key art, logo, UI symbols, world planning SVG and gameplay icons.
 
-Target modular architecture is described in the master plan. Create code files only when implementing and testing the relevant feature.
+Modular architecture per MASTER_BUILD_PLAN.md Section 4.2 is complete. Create code files only when implementing and testing the relevant feature.
 
 ## Commands
 
