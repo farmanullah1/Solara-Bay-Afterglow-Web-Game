@@ -240,11 +240,11 @@ function addGroundAndCoast(worldGroup, scene) {
     }
   }
 
-  const tlGeo = new THREE.BoxGeometry(0.5, 1.4, 0.4);
-  const tlRed = new THREE.MeshStandardMaterial({ color: 0xff4d4d, emissive: 0x661a1a, emissiveIntensity: 2 });
-  const tlGreen = new THREE.MeshStandardMaterial({ color: 0x4dff4d, emissive: 0x661a1a, emissiveIntensity: 2 });
-  const trafficLights = new THREE.InstancedMesh(tlGeo, tlRed, 24);
+  const tlGeo = new THREE.BoxGeometry(0.45, 1.35, 0.38);
+  const tlMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const trafficLights = new THREE.InstancedMesh(tlGeo, tlMat, 100);
   trafficLights.castShadow = false;
+  const tlCoords = [];
   let tli = 0;
   for (let i = -2; i <= 2; i++) {
     for (let j = -2; j <= 2; j++) {
@@ -256,11 +256,19 @@ function addGroundAndCoast(worldGroup, scene) {
         { x: x + 10, z: z + 10, rot: Math.PI }, { x: x - 10, z: z + 10, rot: -Math.PI / 2 },
       ];
       for (const c of corners) {
-        tempObject.position.set(c.x, 0.7, c.z); tempObject.rotation.set(0, c.rot, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); trafficLights.setMatrixAt(tli++, tempObject.matrix);
+        if (tli >= 100) break;
+        tempObject.position.set(c.x, 0.7, c.z); tempObject.rotation.set(0, c.rot, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix();
+        trafficLights.setMatrixAt(tli, tempObject.matrix);
+        trafficLights.setColorAt(tli, new THREE.Color(0xff4444));
+        tlCoords.push({ jx: x, jz: z, idx: tli });
+        tli++;
       }
     }
   }
-  trafficLights.count = tli; trafficLights.instanceMatrix.needsUpdate = true;
+  trafficLights.count = tli;
+  trafficLights.instanceMatrix.needsUpdate = true;
+  if (trafficLights.instanceColor) trafficLights.instanceColor.needsUpdate = true;
+  trafficLights.userData.tlCoords = tlCoords;
   worldGroup.add(trafficLights);
   worldGroup.userData = worldGroup.userData || {};
   worldGroup.userData.trafficLights = trafficLights;

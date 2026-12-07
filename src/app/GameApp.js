@@ -1732,7 +1732,19 @@ export class GameApp {
     // Traffic light state updates
     if (this.junctions.length) {
       updateJunctionLights(this.junctions, dt);
-      // TODO: drive traffic light emissive colors from junction.lightState
+      const tl = this.worldBuilder.getTrafficLights();
+      if (tl && tl.userData.tlCoords && tl.instanceColor) {
+        const green = this._tlGreen || (this._tlGreen = new THREE.Color(0x44ff77));
+        const red = this._tlRed || (this._tlRed = new THREE.Color(0xff4444));
+        const coords = tl.userData.tlCoords;
+        for (let i = 0; i < coords.length; i++) {
+          const c = coords[i];
+          const junc = this.junctions.find(j => j.x === c.jx && j.z === c.jz);
+          const isGreen = junc ? junc.lightState === 'ns_green' : true;
+          tl.setColorAt(c.idx, (i % 2 === 0 ? isGreen : !isGreen) ? green : red);
+        }
+        tl.instanceColor.needsUpdate = true;
+      }
     }
   }
 
