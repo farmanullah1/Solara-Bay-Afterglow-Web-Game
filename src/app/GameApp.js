@@ -5,6 +5,9 @@ import { CameraController } from '../engine/CameraController.js';
 import { WeatherSystem } from '../engine/WeatherSystem.js';
 import { ParticleEffects } from '../engine/ParticleEffects.js';
 import { PhysicsWorld } from '../engine/PhysicsWorld.js';
+import { RagdollPool } from '../engine/RagdollPool.js';
+import { SpatialGrid2D } from '../engine/SpatialGrid.js';
+import { SeededRandom, SIM_SEEDS } from '../engine/SeededRandom.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, CharacterController, VehicleController, resolveVehicleExitPosition } from '../actors/CharacterController.js';
 import { MOVEMENT_CONFIG } from '../data/movement-config.js';
@@ -76,8 +79,15 @@ export class GameApp {
     this.particles = new ParticleEffects(this.renderer.scene);
     /** @type {PhysicsWorld} Physics simulation world */
     this.physics = new PhysicsWorld(this.worldBuilder, this.renderer.scene);
+    /** @type {RagdollPool} Pooled articulated ragdoll manager */
+    this.ragdollPool = new RagdollPool(this.renderer.scene, this.physics, 6);
+    this.physics.ragdollPool = this.ragdollPool;
+    /** @type {SpatialGrid2D} Broadphase spatial grid for traffic avoidance */
+    this.trafficGrid = new SpatialGrid2D(18);
+    this._trafficQueryOut = [];
+    this._npcQueryOut = [];
     /** @type {FixedTimer} Fixed timestep manager */
-    this.timer = new FixedTimer(60, 5);
+    this.timer = new FixedTimer(60, 4, 0.1);
     /** @type {CameraSettings} Camera sensitivity, inversion, and shake settings */
     this.cameraSettings = new CameraSettings();
     /** @type {InputManager} Input handling system */
@@ -374,10 +384,12 @@ export class GameApp {
     try {
       this._wireUI();
       this.worldBuilder.build();
+      this.physics.initStreetProps(SIM_SEEDS.props);
+      await this.physics.init().catch((err) => { console.warn('Rapier WASM init fallback:', err); });
       this.streamer = new WorldStreamer(this.renderer.scene);
       this.streamer.bindChunkMeshGroups(this.worldBuilder.getChunkGroups(), this.worldBuilder.getChunkDetailGroups());
       this.junctions = buildJunctions(252, 30, 16);
-      this.pedestrianAI = new PedestrianAI(this.worldBuilder, this.junctions);
+      this.pedestrianAI = new PedestrianAI(this.worldBuilder, this.junctions, SIM_SEEDS.pedestrians);
       this.addGarage();
       this.addParkedVehicles();
       this.addRegattaBuoys();
@@ -540,12 +552,13 @@ export class GameApp {
     this.trafficHeadlightMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.45, .14, .12), headGlowMat, count);
     this.trafficTaillightMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.45, .14, .12), tailGlowMat, count);
     const bodyColors = [0x7396a6, 0xc6a16b, 0x5f6f87, 0xb9bab1, 0x3e796f];
-    const rand = (min, max) => min + Math.random() * (max - min);
+    const rng = new SeededRandom(SIM_SEEDS.traffic);
+    const rand = (min, max) => rng.range(min, max);
     const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
     const tempObject = new THREE.Object3D();
     const lanes = buildRoadNetwork(252, 30, 6);
     for (let i = 0; i < count; i++) {
-      const lane = lanes[Math.floor(Math.random() * lanes.length)];
+      const lane = lanes[Math.floor(rng.next() * lanes.length)];
       const t = rand(lane.min + 10, lane.max - 10);
       const lateral = lane.dir > 0 ? 3.2 : -3.2;
       let x, z, yaw;
@@ -1278,6 +1291,9 @@ export class GameApp {
       const ctxAction = this.character.triggerContextualAction();
       if (ctxAction) {
         if (ctxAction.kind === 'door') {
+          if (this.physics && ctxAction.affordance?.id) {
+            this.physics.setDoorColliderOpen(ctxAction.affordance.id, Boolean(ctxAction.affordance.isOpen));
+          }
           audio.playBeep(ctxAction.affordance?.isOpen ? 540 : 410, 'triangle', 0.09);
           this.hud.toast(ctxAction.affordance?.isOpen ? 'DOOR OPENED' : 'DOOR CLOSED');
         } else {
@@ -1781,6 +1797,12 @@ export class GameApp {
     const inVehicle = this.playerState.inVehicle;
     const playerSpeed = inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
 
+    this.trafficGrid.clear();
+    for (let i = 0; i < this.traffic.length; i++) {
+      const tr = this.traffic[i];
+      this.trafficGrid.insert(tr, tr.position.x, tr.position.z, 1.8);
+    }
+
     for (let i = 0; i < this.traffic.length; i++) {
       const t = this.traffic[i];
       let speed = t.speed;
@@ -1818,14 +1840,15 @@ export class GameApp {
           }
         }
 
-        // --- Obstacle avoidance: other traffic ---
-        for (let j = 0; j < this.traffic.length; j++) {
-          if (j === i) continue;
-          const other = this.traffic[j];
+        // --- Spatial-grid neighbor avoidance ---
+        const nearCars = this.trafficGrid.queryRadius(t.position.x, t.position.z, 6.0, this._trafficQueryOut);
+        for (let j = 0; j < nearCars.length; j++) {
+          const other = nearCars[j];
+          if (other === t) continue;
           const dx = t.position.x - other.position.x;
           const dz = t.position.z - other.position.z;
           const d = Math.sqrt(dx * dx + dz * dz);
-          if (d < 5) {
+          if (d < 5 && d > 0.001) {
             speed *= 0.5;
             const awayX = dx / d;
             const awayZ = dz / d;
@@ -1912,29 +1935,52 @@ export class GameApp {
     const playerSpeed = this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
     this.pedestrianAI.update(dt, this.gameSeconds, focus, playerSpeed);
     const npcs = this.pedestrianAI.getNPCs();
-    const tempObject = this._tempObj;
-    for (let i = 0; i < npcs.length; i++) {
-      const npc = npcs[i];
-      npc.phase += dt * 5;
-      const bob = Math.abs(Math.sin(npc.phase)) * .055;
-      if (this.playerState.inVehicle && this.physics) {
-        const dx = npc.position.x - this.playerCar.position.x;
-        const dz = npc.position.z - this.playerCar.position.z;
-        if (dx * dx + dz * dz < 2.9) {
-          const speed = Math.hypot(this.vehicle.velVec.x, this.vehicle.velVec.z);
-          if (speed > 2.5) {
-            const awayX = dx / Math.max(0.1, Math.hypot(dx, dz));
-            const awayZ = dz / Math.max(0.1, Math.hypot(dx, dz));
-            npc.position.x += awayX * 1.4;
-            npc.position.z += awayZ * 1.4;
-            npc.state = 'flee';
-            npc.stateTimer = 6.0;
-            npc.fleeFrom = this.playerCar.position.clone();
-            wantedSystem.reportEvent('pedestrian_hit', npc.position, 0.35, 1.5);
+
+    // Spatial-grid query for vehicle-pedestrian collisions (no N-body loop)
+    if (this.playerState.inVehicle && this.physics) {
+      const speed = Math.hypot(this.vehicle.velVec.x, this.vehicle.velVec.z);
+      if (speed > 2.5) {
+        const hitCandidates = this.pedestrianAI.queryNearby(this.playerCar.position.x, this.playerCar.position.z, 2.2, this._npcQueryOut);
+        for (let k = 0; k < hitCandidates.length; k++) {
+          const npc = hitCandidates[k];
+          if (npc.dead) continue;
+          const dx = npc.position.x - this.playerCar.position.x;
+          const dz = npc.position.z - this.playerCar.position.z;
+          if (dx * dx + dz * dz < 2.9) {
+            const d = Math.max(0.1, Math.hypot(dx, dz));
+            const awayX = dx / d;
+            const awayZ = dz / d;
+            if (speed > 7.5 && this.ragdollPool) {
+              npc.dead = true;
+              const imp = new THREE.Vector3(this.vehicle.velVec.x * 0.8 + awayX * 5, 3.8, this.vehicle.velVec.z * 0.8 + awayZ * 5);
+              this.ragdollPool.spawn(npc.position, imp, 0x476b8b, npc.direction || 0);
+              wantedSystem.reportEvent('pedestrian_hit', npc.position, 0.55, 2.5);
+            } else {
+              npc.position.x += awayX * 1.4;
+              npc.position.z += awayZ * 1.4;
+              npc.state = 'flee';
+              npc.stateTimer = 6.0;
+              npc.fleeFrom = this.playerCar.position.clone();
+              wantedSystem.reportEvent('pedestrian_hit', npc.position, 0.35, 1.5);
+            }
             audio.playImpact();
           }
         }
       }
+    }
+
+    const tempObject = this._tempObj;
+    for (let i = 0; i < npcs.length; i++) {
+      const npc = npcs[i];
+      if (npc.dead) {
+        tempObject.position.set(0, -50, 0);
+        tempObject.scale.set(0, 0, 0);
+        tempObject.updateMatrix();
+        this.pedestrianBodyMesh.setMatrixAt(i, tempObject.matrix);
+        this.pedestrianHeadMesh.setMatrixAt(i, tempObject.matrix);
+        continue;
+      }
+      const bob = Math.abs(Math.sin(npc.phase)) * .055;
       tempObject.position.set(npc.position.x, .53 + bob, npc.position.z); tempObject.rotation.set(0, npc.direction, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); this.pedestrianBodyMesh.setMatrixAt(i, tempObject.matrix);
       tempObject.position.set(npc.position.x, 1.17 + bob, npc.position.z); tempObject.updateMatrix(); this.pedestrianHeadMesh.setMatrixAt(i, tempObject.matrix);
     }
@@ -2301,7 +2347,7 @@ export class GameApp {
           this.vehicle.update(fixedDt, this.input, wetness);
         }
         this.boat.update(fixedDt, this.input, this.totalTime);
-        if (this.physics) this.physics.updateProps(fixedDt);
+        if (this.physics) this.physics.step(fixedDt);
         if (this.worldBuilder && this.worldBuilder.updateDoors) this.worldBuilder.updateDoors(fixedDt);
       }
       if (this.playerState.inVehicle && this.carState.waterDamaged) {
@@ -2385,28 +2431,19 @@ export class GameApp {
       this.updateDensity(dt);
       this.dialogue.update(dt);
 
-      // Witness reports: pedestrians report crimes (reckless driving, collisions)
+      // Witness reports via SpatialGrid2D (never scans entire city crowd)
       const focus = this.getFocusPosition();
-      const npcs = this.pedestrianAI.getNPCs();
-      const playerSpeed = this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
-
-      // Reckless driving: pedestrians within 10m report when player is fast
       if (this.playerState.inVehicle && Math.abs(this.carState.velocity) > 7) {
-        for (const npc of npcs) {
-          if (npc.position.distanceTo(focus) < 10) {
-            wantedSystem.reportEvent('reckless_driving', npc.position, 0.3, 3.0);
-            break; // one report per frame
-          }
+        const witnesses = this.pedestrianAI.queryNearby(focus.x, focus.z, 10, this._npcQueryOut);
+        if (witnesses.length > 0) {
+          wantedSystem.reportEvent('reckless_driving', witnesses[0].position, 0.3, 3.0);
         }
       }
 
-      // Traffic collisions: nearby pedestrians witness player crashes
       if (this.carState.damaged) {
-        for (const npc of npcs) {
-          if (npc.position.distanceTo(focus) < 8) {
-            wantedSystem.reportEvent('collision_witnessed', npc.position, 0.2, 2.5);
-            break;
-          }
+        const witnesses = this.pedestrianAI.queryNearby(focus.x, focus.z, 8, this._npcQueryOut);
+        if (witnesses.length > 0) {
+          wantedSystem.reportEvent('collision_witnessed', witnesses[0].position, 0.2, 2.5);
         }
       }
 

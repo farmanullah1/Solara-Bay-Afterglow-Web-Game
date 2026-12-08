@@ -3,7 +3,7 @@ import { getWeapon, getTargetHealth, equipmentCatalog } from '../../data/combat/
 import { wantedSystem } from '../WantedSystem.js';
 import { audio } from '../../audio/AudioSystem.js';
 import { BulletDecals } from '../../engine/BulletDecals.js';
-import { ObjectPool } from '../../engine/ObjectPool.js';
+import { BulletSystem } from '../../engine/BulletSystem.js';
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const tempVec = new THREE.Vector3();
@@ -51,9 +51,17 @@ export class CombatSystem {
     }
     this.casingMesh.instanceMatrix.needsUpdate = true;
 
-    // Bullet decals for impact marks
+    // Bullet decals & raycast tracer system
     /** @type {BulletDecals|null} Bullet decal system */
-    this.bulletDecals = new BulletDecals(this.app.renderer.scene, 40);
+    this.bulletDecals = new BulletDecals(this.app.renderer.scene, 48);
+    /** @type {BulletSystem|null} Pooled bullet tracer & raycast system */
+    this.bulletSystem = new BulletSystem(
+      this.app.renderer.scene,
+      this.app.physics,
+      this.bulletDecals,
+      this.app.particles,
+      32,
+    );
 
     // Target tracking
     this.pedestrians = []; // { mesh, health, maxHealth, position, direction, type }
@@ -72,6 +80,14 @@ export class CombatSystem {
   uninstall() {
     window.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('keydown', this._onKeyDown);
+    if (this.bulletDecals) {
+      this.bulletDecals.dispose();
+      this.bulletDecals = null;
+    }
+    if (this.bulletSystem) {
+      this.bulletSystem.dispose();
+      this.bulletSystem = null;
+    }
   }
 
   _onMouseDown(e) {
@@ -160,95 +176,123 @@ export class CombatSystem {
     if (this.app.audioManager) this.app.audioManager.duckForSfx();
 
     // Perform hit detection
-    const focus = this.app.getFocusPosition();
     const yaw = isRanged ? this.app.input.cameraYaw : this.app.playerState.yaw;
     const hitRange = weapon.range;
-    const hitAngle = isRanged ? Math.PI / 10 : Math.PI / 3; // tighter cone for ranged, 60 deg for melee
+    const hitAngle = isRanged ? Math.PI / 10 : Math.PI / 3;
 
-    const forward = v3(Math.sin(yaw), 0, Math.cos(yaw));
+    const pitch = isRanged ? (this.app.input.cameraPitch || 0) : 0;
+    const forward = isRanged
+      ? v3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch) * 0.65, Math.cos(yaw) * Math.cos(pitch)).normalize()
+      : v3(Math.sin(yaw), 0, Math.cos(yaw));
     const playerPos = this.app.player.position.clone();
-    playerPos.y += 1.0; // aim at chest height
+    playerPos.y += 1.25;
 
     let hitSomething = false;
+    const npcs = this.app.pedestrianAI ? this.app.pedestrianAI.getNPCs() : [];
+    const policeUnits = this.app.police ? this.app.police.getUnits() : [];
 
-    // Check pedestrians
-    const npcs = this.app.pedestrianAI.getNPCs();
-    for (const npc of npcs) {
-      if (npc.state === 'flee') continue;
-      const toTarget = v3(npc.position.x - playerPos.x, 0, npc.position.z - playerPos.z);
-      const dist = toTarget.length();
-      if (dist > hitRange) continue;
-      // Angle check
-      toTarget.normalize();
-      const dot = forward.dot(toTarget);
-      if (dot < Math.cos(hitAngle / 2)) continue;
-      // Line of sight (simple building check)
-      if (this.app.worldBuilder.collidesWithBuildings(v3((playerPos.x + npc.position.x) / 2, 1, (playerPos.z + npc.position.z) / 2), 0.4)) continue;
-
-      this.applyDamageToNPC(npc, weapon);
-      hitSomething = true;
-      break; // one hit per attack
-    }
-
-    // Check police
-    if (!hitSomething) {
-      for (const unit of this.app.police.getUnits()) {
-        if (unit.state === 'idle') continue;
-        const toTarget = v3(unit.mesh.position.x - playerPos.x, 0, unit.mesh.position.z - playerPos.z);
+    if (isRanged && this.bulletSystem) {
+      const origin = playerPos.clone().addScaledVector(forward, 0.55);
+      const vehicles = [
+        this.app.playerCar,
+        ...(Array.isArray(this.app.parkedVehicles) ? this.app.parkedVehicles : []),
+      ].filter(Boolean);
+      const hit = this.bulletSystem.fire({
+        origin,
+        direction: forward,
+        maxRange: hitRange,
+        npcs,
+        policeUnits,
+        vehicles,
+        worldBuilder: this.app.worldBuilder,
+        damage: weapon.damage,
+        impulse: Math.max(6, (weapon.knockback || 2) * 3.2),
+      });
+      if (hit.type === 'npc' && hit.target) {
+        this.applyDamageToNPC(hit.target, weapon, forward);
+        hitSomething = true;
+      } else if (hit.type === 'police' && hit.target) {
+        this.applyDamageToPolice(hit.target, weapon);
+        hitSomething = true;
+      } else if (hit.type === 'prop' || hit.type === 'vehicle' || hit.type === 'world') {
+        hitSomething = hit.type === 'prop';
+      }
+    } else {
+      for (const npc of npcs) {
+        if (npc.dead || npc.state === 'flee') continue;
+        const toTarget = v3(npc.position.x - playerPos.x, 0, npc.position.z - playerPos.z);
         const dist = toTarget.length();
         if (dist > hitRange) continue;
         toTarget.normalize();
         const dot = forward.dot(toTarget);
         if (dot < Math.cos(hitAngle / 2)) continue;
-        if (this.app.worldBuilder.collidesWithBuildings(v3((playerPos.x + unit.mesh.position.x) / 2, 1, (playerPos.z + unit.mesh.position.z) / 2), 0.4)) continue;
+        if (this.app.worldBuilder.collidesWithBuildings(v3((playerPos.x + npc.position.x) / 2, 1, (playerPos.z + npc.position.z) / 2), 0.4)) continue;
 
-        this.applyDamageToPolice(unit, weapon);
+        this.applyDamageToNPC(npc, weapon, forward);
         hitSomething = true;
         break;
+      }
+
+      if (!hitSomething) {
+        for (const unit of policeUnits) {
+          if (unit.state === 'idle') continue;
+          const toTarget = v3(unit.mesh.position.x - playerPos.x, 0, unit.mesh.position.z - playerPos.z);
+          const dist = toTarget.length();
+          if (dist > hitRange) continue;
+          toTarget.normalize();
+          const dot = forward.dot(toTarget);
+          if (dot < Math.cos(hitAngle / 2)) continue;
+          if (this.app.worldBuilder.collidesWithBuildings(v3((playerPos.x + unit.mesh.position.x) / 2, 1, (playerPos.z + unit.mesh.position.z) / 2), 0.4)) continue;
+
+          this.applyDamageToPolice(unit, weapon);
+          hitSomething = true;
+          break;
+        }
       }
     }
 
     if (!hitSomething) {
-      audio.playBeep(200, 'sine', 0.05); // miss sound
+      audio.playBeep(200, 'sine', 0.05);
     }
 
     this.app.hud.showCombatHit(hitSomething);
   }
 
-  applyDamageToNPC(npc, weapon) {
-    const health = npc.health || getTargetHealth('pedestrian');
+  applyDamageToNPC(npc, weapon, hitDir = null) {
+    if (npc.dead) return;
+    const health = npc.health ?? getTargetHealth('pedestrian');
     const newHealth = Math.max(0, health - weapon.damage);
     npc.health = newHealth;
 
-    // Knockback
-    const away = v3(npc.position.x - this.app.player.position.x, 0, npc.position.z - this.app.player.position.z).normalize();
+    const away = hitDir
+      ? hitDir.clone().setY(0).normalize()
+      : v3(npc.position.x - this.app.player.position.x, 0, npc.position.z - this.app.player.position.z).normalize();
     npc.position.x += away.x * weapon.knockback;
     npc.position.z += away.z * weapon.knockback;
 
-    // Wanted level for assault
     wantedSystem.addHeat(equipmentCatalog.combat.wantedOnAssault, npc.position);
 
     if (newHealth <= 0) {
-      // Pedestrian downed - flee permanently
+      npc.dead = true;
       npc.state = 'flee';
-      npc.stateTimer = 999;
-      npc.fleeFrom = this.app.player.position.clone();
-      npc.speed = 2.0;
+      npc.stateTimer = 0;
+      if (this.app.ragdollPool) {
+        const imp = away.clone().multiplyScalar(Math.max(4, weapon.knockback * 2.5));
+        imp.y = 2.6;
+        this.app.ragdollPool.spawn(npc.position, imp, 0x476b8b, npc.direction || 0);
+      }
       audio.playBeep(150, 'sine', 0.3);
       this.app.hud.toast('TARGET DOWN');
     } else {
-      // Flee temporarily
       npc.state = 'flee';
       npc.stateTimer = 3.0;
       npc.fleeFrom = this.app.player.position.clone();
       audio.playBeep(300, 'sine', 0.15);
       this.app.hud.showDamageNumber(weapon.damage, npc.position);
     }
-    // Add bullet decal at hit position
     if (this.bulletDecals) {
       const hitPos = v3(npc.position.x, npc.position.y + 1.0, npc.position.z);
-      const normal = v3(npc.position.x - this.app.player.position.x, 0, npc.position.z - this.app.player.position.z).normalize();
-      this.bulletDecals.addPoint(hitPos.x, hitPos.y, hitPos.z, normal);
+      this.bulletDecals.addPoint(hitPos.x, hitPos.y, hitPos.z, away.clone().negate());
     }
   }
 
@@ -449,6 +493,9 @@ export class CombatSystem {
         unit.mesh.userData.health = getTargetHealth('police');
       }
     }
+
+    if (this.bulletDecals) this.bulletDecals.update(dt);
+    if (this.bulletSystem) this.bulletSystem.update(dt);
   }
 
   getWeapon() { return getWeapon(this.weaponId); }

@@ -4,6 +4,7 @@ import { AnimationGraph } from './AnimationGraph.js';
 import { audio } from '../audio/AudioSystem.js';
 import { makeHumanoid as makeSkeletonHumanoid, outfitFromSaveRecord } from './CharacterModel.js';
 import { MOVEMENT_CONFIG, mergeMovementConfig } from '../data/movement-config.js';
+import { RaycastVehicleController } from './RaycastVehicleController.js';
 
 const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
@@ -174,6 +175,7 @@ export class CharacterController {
       justRecovered: false,
       lastLanding: null,
       raycastGrounded: false,
+      groundSupportCount: 5,
     };
     this.mesh.position.set(0, 0, 53);
     this.verticalVel = 0;
@@ -270,29 +272,65 @@ export class CharacterController {
       }
     }
 
-    // Check walkable authored meshes via Three.js Raycaster
+    // Multi-ray ground detection (center + 4 edge rim probes) across Three.js walkable meshes & Rapier world
+    let supportCount = 0;
     const walkables = !inInterior ? this._getWalkableList() : [];
+    const probeOffsets = [
+      [0, 0],
+      [0.32, 0],
+      [-0.32, 0],
+      [0, 0.32],
+      [0, -0.32],
+    ];
+
     if (walkables.length > 0) {
       const castStartY = Math.max(currentY, groundY) + this.config.stepping.maxClimbableLedgeHeight + 0.6;
-      _rayOrigin.set(x, castStartY, z);
-      this._raycaster.set(_rayOrigin, _rayDir);
-      this._raycaster.near = 0.01;
-      this._raycaster.far = castStartY + 4.0;
-      const hits = this._raycaster.intersectObjects(walkables, true);
-      for (let i = 0; i < hits.length; i++) {
-        const hit = hits[i];
-        const hitY = hit.point.y;
-        // Only snap onto surfaces at or within steppable reach above feet
-        if (hitY <= currentY + this.config.stepping.maxStepHeight + 0.08 && hitY >= groundY - 0.05) {
-          groundY = hitY;
+      let walkableCenterHit = false;
+      let walkableHits = 0;
+      let bestWalkY = groundY;
+      for (let pIdx = 0; pIdx < probeOffsets.length; pIdx++) {
+        const [ox, oz] = probeOffsets[pIdx];
+        _rayOrigin.set(x + ox, castStartY, z + oz);
+        this._raycaster.set(_rayOrigin, _rayDir);
+        this._raycaster.near = 0.01;
+        this._raycaster.far = castStartY + 4.0;
+        const hits = this._raycaster.intersectObjects(walkables, true);
+        for (let i = 0; i < hits.length; i++) {
+          const hit = hits[i];
+          const hitY = hit.point.y;
+          if (hitY <= currentY + this.config.stepping.maxStepHeight + 0.08 && hitY >= groundY - 0.05) {
+            walkableHits++;
+            if (pIdx === 0) walkableCenterHit = true;
+            if (hitY > bestWalkY) bestWalkY = hitY;
+            if (pIdx === 0 && hit.face && hit.object) {
+              _worldNormalMat.getNormalMatrix(hit.object.matrixWorld);
+              _slopeNormal.copy(hit.face.normal).applyMatrix3(_worldNormalMat).normalize();
+              if (_slopeNormal.y < 0) _slopeNormal.negate();
+              slopeDeg = Math.acos(clamp(_slopeNormal.y, -1, 1)) * (180 / Math.PI);
+            }
+            break;
+          }
+        }
+      }
+      // Require center support OR at least 2 edge rays to prevent false grounding on a thin edge
+      if (walkableCenterHit || walkableHits >= 2) {
+        groundY = bestWalkY;
+        raycastHit = true;
+        supportCount = Math.max(supportCount, walkableHits);
+      }
+    }
+
+    if (!inInterior && this.physics && typeof this.physics.castGroundProbe === 'function' && this.physics.isWasmReady()) {
+      const probe = this.physics.castGroundProbe(x, currentY, z, 0.34, 1.6);
+      if (probe && probe.grounded && probe.groundY !== null) {
+        if (probe.groundY >= groundY - 0.05 && probe.groundY <= currentY + this.config.stepping.maxStepHeight + 0.08) {
+          groundY = probe.groundY;
           raycastHit = true;
-          if (hit.face && hit.object) {
-            _worldNormalMat.getNormalMatrix(hit.object.matrixWorld);
-            _slopeNormal.copy(hit.face.normal).applyMatrix3(_worldNormalMat).normalize();
-            if (_slopeNormal.y < 0) _slopeNormal.negate();
+          supportCount = Math.max(supportCount, probe.hitCount);
+          if (probe.normal && slopeDeg < 1) {
+            _slopeNormal.copy(probe.normal);
             slopeDeg = Math.acos(clamp(_slopeNormal.y, -1, 1)) * (180 / Math.PI);
           }
-          break;
         }
       }
     }
@@ -308,6 +346,7 @@ export class CharacterController {
           if (currentY >= topY - this.config.stepping.maxStepHeight - 0.05 && topY > groundY) {
             groundY = topY;
             raycastHit = true;
+            supportCount = Math.max(supportCount, 3);
           }
         }
       }
@@ -328,6 +367,7 @@ export class CharacterController {
     return {
       groundY,
       raycastHit,
+      supportCount: raycastHit ? supportCount : 5,
       slopeDeg,
       normal: _slopeNormal,
       surfaceType,
@@ -696,8 +736,19 @@ export class CharacterController {
       }
     }
 
-    this.mesh.position.x += this.state.velocity.x * safeDt;
-    this.mesh.position.z += this.state.velocity.z * safeDt;
+    const desiredDx = this.state.velocity.x * safeDt;
+    const desiredDz = this.state.velocity.z * safeDt;
+    const capsuleMove = (!inInterior && this.physics && typeof this.physics.movePlayerCapsule === 'function' && this.physics.isWasmReady())
+      ? this.physics.movePlayerCapsule(this.mesh.position, { x: desiredDx, y: 0, z: desiredDz })
+      : null;
+
+    if (capsuleMove) {
+      this.mesh.position.x += capsuleMove.dx;
+      this.mesh.position.z += capsuleMove.dz;
+    } else {
+      this.mesh.position.x += desiredDx;
+      this.mesh.position.z += desiredDz;
+    }
     if (steppedY !== null && steppedY > this.mesh.position.y) {
       this.mesh.position.y = lerp(this.mesh.position.y, steppedY, expBlend(this.config.stepping.stepSmoothRate, safeDt));
     }
@@ -723,8 +774,8 @@ export class CharacterController {
       if (!inInterior) this.physics.collideWithProps(this.mesh.position, this.state.velocity, 0.5);
     } else if (!inInterior && this.worldBuilder && this.worldBuilder.collidesWithBuildings) {
       if (this.worldBuilder.collidesWithBuildings(v3(this.mesh.position.x, this.mesh.position.y, this.mesh.position.z), postureCfg.colliderRadius, { allowWater: true, y: this.mesh.position.y })) {
-        this.mesh.position.x -= this.state.velocity.x * safeDt;
-        this.mesh.position.z -= this.state.velocity.z * safeDt;
+        this.mesh.position.x -= desiredDx;
+        this.mesh.position.z -= desiredDz;
         this.state.velocity.set(0, 0, 0);
       }
     }
@@ -779,6 +830,7 @@ export class CharacterController {
       this.state.slopeAngleDeg = postSample.slopeDeg;
       this.state.surfaceType = postSample.surfaceType;
       this.state.raycastGrounded = postSample.raycastHit;
+      this.state.groundSupportCount = postSample.supportCount ?? 5;
 
       const frEarly = this.config.fallRecovery;
       const outOfWorldNow = this.mesh.position.y < frEarly.outOfWorldY ||
@@ -902,7 +954,10 @@ export class VehicleController {
       damaged: false,
       engineOn: false,
       gear: 1,
+      groundedWheels: 4,
+      raycastSuspended: true,
     };
+    this.raycastVehicle = new RaycastVehicleController(this.def, this.worldBuilder, this.physics);
   }
 
   setEngine(on) {
@@ -951,16 +1006,17 @@ export class VehicleController {
   }
 
   update(dt, input, wetness = 0) {
-    this.updateDoor(dt);
+    const safeDt = clamp(dt || 1 / 60, 0.0005, 0.05);
+    this.updateDoor(safeDt);
     if (!this.mesh.userData.playerInCar) {
-      this.velVec.multiplyScalar(Math.max(0, 1 - dt * 1.4));
-      this.state.velocity = lerp(this.state.velocity, 0, dt * 0.8);
+      this.velVec.multiplyScalar(Math.max(0, 1 - safeDt * 1.4));
+      this.state.velocity = lerp(this.state.velocity, 0, safeDt * 0.8);
       this.state.engineOn = false;
       return;
     }
     if (!this.state.engineOn) {
-      this.velVec.multiplyScalar(Math.max(0, 1 - dt * 1.0));
-      this.state.velocity = lerp(this.state.velocity, 0, dt * 0.5);
+      this.velVec.multiplyScalar(Math.max(0, 1 - safeDt * 1.0));
+      this.state.velocity = lerp(this.state.velocity, 0, safeDt * 0.5);
       return;
     }
     const throttle = input.throttleHeld();
@@ -970,9 +1026,9 @@ export class VehicleController {
     const wantBoost = input.sprintHeld() && throttle && this.state.boost > 5;
     this.state.boosting = wantBoost;
     if (wantBoost) {
-      this.state.boost = Math.max(0, this.state.boost - 34 * dt);
+      this.state.boost = Math.max(0, this.state.boost - 34 * safeDt);
     } else {
-      this.state.boost = Math.min(100, this.state.boost + 14 * dt);
+      this.state.boost = Math.min(100, this.state.boost + 14 * safeDt);
     }
 
     const boostMult = wantBoost ? 1.38 : 1.0;
@@ -983,31 +1039,37 @@ export class VehicleController {
     let lateralSpeed = this.velVec.dot(right);
     const prevVel = forwardSpeed;
 
+    const susp = this.raycastVehicle.suspension;
     const accel = throttle ? this.def.acceleration * boostMult : reverse ? -17 : 0;
-    forwardSpeed += accel * dt;
+    forwardSpeed += accel * safeDt;
 
     const isDrifting = (braking && Math.abs(forwardSpeed) > 9 && Math.abs(steerInput) > 0.1) || Math.abs(lateralSpeed) > 4.5;
     const drag = (braking && !isDrifting) ? this.def.brakeForce : (isDrifting ? 1.05 : (throttle || reverse ? 0.65 : 1.55));
-    forwardSpeed *= Math.max(0, 1 - dt * drag);
+    forwardSpeed *= Math.max(0, 1 - safeDt * drag);
     forwardSpeed = clamp(forwardSpeed, this.def.reverseMax, this.def.maxSpeed * boostMult);
 
-    const baseGrip = (braking ? 2.1 : 7.8) * (1 - wetness * 0.42);
-    lateralSpeed *= Math.max(0, 1 - dt * baseGrip);
+    const baseGrip = (braking ? (susp.driftGrip || 2.1) : (susp.lateralGrip || 7.8)) * (1 - wetness * 0.42);
+    lateralSpeed *= Math.max(0, 1 - safeDt * baseGrip);
 
-    this.state.steer = lerp(this.state.steer, steerInput, clamp(dt * this.def.steerRate, 0, 1));
+    this.state.steer = lerp(this.state.steer, steerInput, clamp(safeDt * this.def.steerRate, 0, 1));
     const traction = clamp(Math.abs(forwardSpeed) / 8, this.def.tractionMin, this.def.tractionMax);
     const driftTurnMult = (braking && Math.abs(forwardSpeed) > 9) ? 1.45 : 1.0;
     if (Math.abs(forwardSpeed) > 0.6) {
-      this.state.yaw += this.state.steer * dt * this.def.steerMult * driftTurnMult * Math.sign(forwardSpeed) * traction;
+      this.state.yaw += this.state.steer * safeDt * this.def.steerMult * driftTurnMult * Math.sign(forwardSpeed) * traction;
     }
 
     const newForward = v3(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
     const newRight = v3(Math.cos(this.state.yaw), 0, -Math.sin(this.state.yaw));
     this.velVec.copy(newForward).multiplyScalar(forwardSpeed).addScaledVector(newRight, lateralSpeed);
+    // Clamp horizontal speed to prevent physics explosion after stalls
+    const maxHorizSpeed = (this.def.maxSpeed || 42) * 1.55;
+    if (this.velVec.length() > maxHorizSpeed) {
+      this.velVec.setLength(maxHorizSpeed);
+    }
     this.state.velocity = forwardSpeed;
 
     if (isDrifting) {
-      this.state.driftTime += dt;
+      this.state.driftTime += safeDt;
     } else if (this.state.driftTime > 0.8) {
       this.state.lastDriftReward = Math.min(250, Math.round(this.state.driftTime * 45));
       this.state.driftTime = 0;
@@ -1015,15 +1077,8 @@ export class VehicleController {
       this.state.driftTime = 0;
     }
 
-    this.mesh.rotation.y = this.state.yaw;
-    const accelDelta = (forwardSpeed - prevVel) / Math.max(dt, 0.001);
-    const targetPitch = this.state.airborne ? clamp(-this.state.verticalVel * 0.025, -0.32, 0.25) : clamp(-accelDelta * 0.0022, -0.06, 0.06);
-    const targetRoll = clamp((this.state.steer * (Math.abs(forwardSpeed) / this.def.maxSpeed) * 0.09) + lateralSpeed * 0.008, -0.12, 0.12);
-    this.mesh.rotation.x = lerp(this.mesh.rotation.x, targetPitch, clamp(dt * 8, 0, 1));
-    this.mesh.rotation.z = lerp(this.mesh.rotation.z, targetRoll, clamp(dt * 8, 0, 1));
-
-    this.mesh.position.x += this.velVec.x * dt;
-    this.mesh.position.z += this.velVec.z * dt;
+    this.mesh.position.x += this.velVec.x * safeDt;
+    this.mesh.position.z += this.velVec.z * safeDt;
 
     if (this.physics) {
       const impact = this.physics.resolveBuildingCollision(this.mesh.position, this.velVec, 1.38, 0.28, { allowWater: true });
@@ -1039,8 +1094,8 @@ export class VehicleController {
       this.physics.collideWithProps(this.mesh.position, this.velVec, 1.38);
       this.state.velocity = this.velVec.dot(newForward);
     } else if (this.worldBuilder.collidesWithBuildings(this.mesh.position, 1.38, { allowWater: true })) {
-      this.mesh.position.x -= this.velVec.x * dt;
-      this.mesh.position.z -= this.velVec.z * dt;
+      this.mesh.position.x -= this.velVec.x * safeDt;
+      this.mesh.position.z -= this.velVec.z * safeDt;
       this.velVec.multiplyScalar(-0.25);
       this.state.velocity *= -0.25;
       this.takeDamage(5);
@@ -1057,11 +1112,11 @@ export class VehicleController {
       this.state.waterDamaged = false;
     }
     const wheels = this.mesh.userData.wheels || [];
-    for (const wheel of wheels) wheel.rotation.x += this.state.velocity * dt * 1.6;
+    for (const wheel of wheels) wheel.rotation.x += this.state.velocity * safeDt * 1.6;
 
     const speedRatio = Math.abs(this.state.velocity) / Math.max(this.state.maxSpeed, 1);
     const targetRPM = Math.min(1, speedRatio * 1.18);
-    this.state.rpm = lerp(this.state.rpm, targetRPM, dt * 8);
+    this.state.rpm = lerp(this.state.rpm, targetRPM, safeDt * 8);
     const gears = [0, 0.16, 0.34, 0.52, 0.70, 0.88];
     let gear = 1;
     for (let g = gears.length - 1; g >= 1; g--) {
@@ -1069,39 +1124,12 @@ export class VehicleController {
     }
     this.state.gear = gear;
 
-    let groundY = 0;
-    const ramps = this.worldBuilder.getStuntRamps ? this.worldBuilder.getStuntRamps() : [];
-    for (const r of ramps) {
-      const dx = this.mesh.position.x - r.x;
-      const dz = this.mesh.position.z - r.z;
-      if (Math.abs(dx) < r.hx && Math.abs(dz) < r.hz) {
-        const t = clamp((dz + r.hz) / (r.hz * 2), 0, 1);
-        groundY = Math.max(groundY, t * r.height);
-        if (t > 0.78 && Math.abs(this.state.velocity) > 13 && !this.state.airborne) {
-          this.state.verticalVel = Math.min(13, Math.abs(this.state.velocity) * 0.42);
-          this.state.airborne = true;
-          this.state.airTime = 0;
-        }
-      }
-    }
-
-    if (this.state.airborne || this.mesh.position.y > groundY + 0.05) {
-      this.state.airborne = true;
-      this.state.airTime += dt;
-      this.state.verticalVel -= 22 * dt;
-      this.mesh.position.y += this.state.verticalVel * dt;
-      if (this.mesh.position.y <= groundY) {
-        this.mesh.position.y = groundY;
-        if (this.state.airTime > 0.55) {
-          this.state.lastStuntReward = Math.min(450, Math.round(this.state.airTime * 180));
-        }
-        this.state.verticalVel = 0;
-        this.state.airborne = false;
-        this.state.airTime = 0;
-      }
-    } else {
-      this.mesh.position.y = lerp(this.mesh.position.y, groundY, clamp(dt * 14, 0, 1));
-    }
+    const accelDelta = (forwardSpeed - prevVel) / Math.max(safeDt, 0.001);
+    const suspOut = this.raycastVehicle.stepSuspension(safeDt, this.mesh.position, this.state.yaw, this.state, accelDelta, lateralSpeed);
+    this.state.groundedWheels = suspOut.groundedWheels;
+    this.mesh.rotation.y = this.state.yaw;
+    this.mesh.rotation.x = lerp(this.mesh.rotation.x, suspOut.targetPitch, clamp(safeDt * 10, 0, 1));
+    this.mesh.rotation.z = lerp(this.mesh.rotation.z, suspOut.targetRoll, clamp(safeDt * 10, 0, 1));
   }
 
   getHealth() { return this.state.health; }

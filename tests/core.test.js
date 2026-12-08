@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 globalThis.window = globalThis.window || {
+  performance: globalThis.performance,
+  crypto: globalThis.crypto,
   AudioContext: class {
     constructor() { this.currentTime = 0; this.destination = {}; }
     resume() {}
@@ -718,5 +720,171 @@ test('MovementDebugOverlay formats telemetry cleanly', async () => {
   dbg.dispose();
 });
 
+test('Rapier PhysicsWorld initializes async WASM, tracks collider owners/disposal, moves capsule, and passes multi-ray ground probes', async () => {
+  const { PhysicsWorld, COLLISION_LAYERS } = await import('../src/engine/PhysicsWorld.js');
+  const { PHYSICS_EVALUATION, measurePhysicsStepCost } = await import('../src/engine/PhysicsEvaluation.js');
 
+  assert.equal(PHYSICS_EVALUATION.selectedEngine, '@dimforge/rapier3d-compat');
+  assert.equal(PHYSICS_EVALUATION.license, 'Apache-2.0');
 
+  const wb = {
+    getBuildingCollision: () => [
+      { x: 10, z: 0, hx: 2, hz: 2, h: 8 },
+    ],
+    getStuntRamps: () => [],
+  };
+  const scene = new THREE.Scene();
+  const pw = new PhysicsWorld(wb, scene);
+  pw.initStreetProps(202604);
+  await pw.init();
+
+  assert.equal(pw.isWasmReady(), true);
+  assert.ok(pw.getOwnedColliderCount() > 5);
+  assert.ok(pw.playerCollider && pw.getColliderOwner(pw.playerCollider.handle)?.ownerId === 'player.capsule');
+
+  // Verify explicit owner registration & clean disposal
+  const col = pw.rapierWorld.createCollider(pw.RAPIER.ColliderDesc.ball(0.4));
+  pw.registerOwner('test.trigger', 'trigger', { tag: 'zone' }, COLLISION_LAYERS.TRIGGERS, null, [col]);
+  assert.equal(pw.getColliderOwner(col.handle)?.ownerType, 'trigger');
+  const beforeCount = pw.getOwnedColliderCount();
+  assert.equal(pw.unregisterOwner('test.trigger'), true);
+  assert.equal(pw.getColliderOwner(col.handle), null);
+  assert.equal(pw.getOwnedColliderCount(), beforeCount - 1);
+
+  // Capsule movement blocked by static building at x=10 (hx=2 => wall at x=8)
+  const moveRes = pw.movePlayerCapsule(new THREE.Vector3(7.4, 0, 0), new THREE.Vector3(2.5, 0, 0));
+  assert.ok(moveRes !== null);
+  assert.ok(moveRes.dx < 1.0, `capsule should collide with building wall, got dx=${moveRes.dx}`);
+
+  // Multi-ray ground probe: solid ground vs empty void
+  const solidProbe = pw.castGroundProbe(0, 0, 0, 0.34, 1.5);
+  assert.equal(solidProbe.grounded, true);
+  assert.ok(solidProbe.hitCount >= 4);
+  const voidProbe = pw.castGroundProbe(-220, 0, 0, 0.34, 1.5);
+  assert.equal(voidProbe.grounded, false);
+
+  // Benchmark step cost sanity check
+  const bench = measurePhysicsStepCost(pw, 15);
+  assert.equal(bench.backend, 'rapier-wasm');
+  assert.ok(bench.avgMs < 10, `Rapier step avgMs should stay well under frame budget, got ${bench.avgMs}`);
+
+  pw.dispose();
+  assert.equal(pw.getOwnedColliderCount(), 0);
+  assert.equal(pw.isWasmReady(), false);
+});
+
+test('RaycastVehicleController tunes suspension & anti-roll per class and FixedTimer clamps stall deltas', async () => {
+  const { RaycastVehicleController } = await import('../src/actors/RaycastVehicleController.js');
+  const { vehicleCatalog } = await import('../src/data/vehicles/vehicle-catalog.js');
+  const { FixedTimer } = await import('../src/engine/Time.js');
+
+  const coupeDef = vehicleCatalog['vehicle.coupe'];
+  const vanDef = vehicleCatalog['vehicle.van'];
+  assert.ok(coupeDef?.suspension?.stiffness < vanDef?.suspension?.stiffness);
+  assert.ok(coupeDef?.suspension?.antiRollStiffness > vanDef?.suspension?.antiRollStiffness);
+
+  const wb = {
+    groundHeightAt: (x) => (x > 0 ? 0.35 : 0.0),
+    getStuntRamps: () => [],
+  };
+  const rvc = new RaycastVehicleController(coupeDef, wb, null);
+  const pos = new THREE.Vector3(0, 0.2, 0);
+  const state = { velocity: 18, steer: 0.3, verticalVel: 0, airborne: false, airTime: 0, lastStuntReward: 0 };
+  const res = rvc.stepSuspension(1 / 60, pos, 0, state, 5, 3);
+  assert.equal(res.groundedWheels, 4);
+  assert.ok(rvc.wheelStates[1].compression !== rvc.wheelStates[0].compression, 'split-height surface should compress right wheels differently');
+  assert.ok(rvc.wheelStates[0].antiRollForce !== 0, 'anti-roll bar must apply opposing force across axle');
+  assert.ok(Math.abs(res.targetRoll) <= coupeDef.suspension.maxRollRad);
+
+  // FixedTimer frame-delta clamp & catch-up cap on tab resume
+  const timer = new FixedTimer(60, 4, 0.1);
+  const first = timer.tick(0);
+  assert.equal(first.steps, 0);
+  const stall = timer.tick(2500); // 2.5s stall -> clamped to 0.1s (6 steps worth), capped at 4 steps, excess discarded
+  assert.equal(stall.clamped, true);
+  assert.equal(stall.steps, 4);
+  assert.equal(timer.clampedStalls, 1);
+  assert.ok(timer.accumulator < timer.targetDt);
+});
+
+test('Destructibles pool debris, RagdollPool bounds active count & settles collision, BulletSystem caps decals, and SpatialGrid/SeededRandom work deterministically', async () => {
+  const { PhysicsWorld, COLLISION_LAYERS } = await import('../src/engine/PhysicsWorld.js');
+  const { RagdollPool } = await import('../src/engine/RagdollPool.js');
+  const { BulletDecals } = await import('../src/engine/BulletDecals.js');
+  const { BulletSystem } = await import('../src/engine/BulletSystem.js');
+  const { ParticleEffects } = await import('../src/engine/ParticleEffects.js');
+  const { SpatialGrid2D } = await import('../src/engine/SpatialGrid.js');
+  const { SeededRandom, SIM_SEEDS } = await import('../src/engine/SeededRandom.js');
+
+  const scene = new THREE.Scene();
+  const pw = new PhysicsWorld({ getBuildingCollision: () => [], getStuntRamps: () => [] }, scene);
+  pw.initStreetProps(SIM_SEEDS.props);
+  await pw.init();
+
+  // Destructible crate breaks into pooled debris capped at max and cleans up over time
+  const crate = pw.props.find((p) => p.kind === 'crate');
+  assert.ok(crate);
+  for (let i = 0; i < 10; i++) {
+    pw.debrisPool.spawnBurst(0, 1, 0, new THREE.Vector3(1, 2, 0), 8, 0xc29866);
+  }
+  assert.ok(pw.debrisPool.activeCount <= pw.debrisPool.max);
+  const broken = pw.applyImpulseToProp(crate, new THREE.Vector3(12, 2, 0), 50);
+  assert.equal(broken, true);
+  assert.equal(crate.destroyed, true);
+  for (let t = 0; t < 60; t++) pw.debrisPool.update(0.05);
+  assert.equal(pw.debrisPool.activeCount, 0, 'debris should expire after timeout');
+
+  // BulletSystem + BulletDecals cap + sparks
+  const decals = new BulletDecals(scene, 10, 1.5);
+  const particles = new ParticleEffects(scene);
+  const bullets = new BulletSystem(scene, pw, decals, particles, 8);
+  for (let i = 0; i < 15; i++) {
+    bullets.fire({
+      origin: new THREE.Vector3(0, 2, 0),
+      direction: new THREE.Vector3(0, -1, 0),
+      maxRange: 20,
+    });
+  }
+  assert.ok(decals.activeCount <= 10, `decals must stay capped at <=10, got ${decals.activeCount}`);
+  for (let t = 0; t < 40; t++) decals.update(0.05);
+  assert.equal(decals.activeCount, 0, 'decals must fade and retire');
+
+  // RagdollPool bounded count + settled collision disables gameplay-critical layers
+  const ragdolls = new RagdollPool(scene, pw, 3);
+  pw.ragdollPool = ragdolls;
+  for (let i = 0; i < 5; i++) {
+    ragdolls.spawn(new THREE.Vector3(i * 2, 0.2, 5), new THREE.Vector3(3, 2, 0));
+  }
+  assert.equal(ragdolls.getActiveCount(), 3, 'ragdoll pool must strictly bound active ragdolls');
+  const firstSlot = ragdolls.slots.find((s) => s.active);
+  assert.equal(firstSlot.settled, false);
+  for (let i = 0; i < 30; i++) pw.step(0.05); // 1.5s > settleTime (1.15s)
+  assert.equal(firstSlot.settled, true);
+  const settledGroup = firstSlot.rapierParts.torso.col.collisionGroups();
+  const filterMask = settledGroup & 0xffff;
+  assert.equal(filterMask & COLLISION_LAYERS.PLAYER, 0, 'settled ragdoll must ignore player');
+  assert.equal(filterMask & COLLISION_LAYERS.VEHICLES, 0, 'settled ragdoll must ignore vehicles');
+  assert.ok((filterMask & COLLISION_LAYERS.WORLD_STATIC) !== 0, 'settled ragdoll must still rest on static world');
+
+  // SpatialGrid2D nearby query
+  const grid = new SpatialGrid2D(10);
+  const nearObj = { id: 'near' };
+  const farObj = { id: 'far' };
+  grid.insert(nearObj, 3, 4, 1);
+  grid.insert(farObj, 95, 95, 1);
+  const hits = grid.queryRadius(0, 0, 12);
+  assert.ok(hits.includes(nearObj));
+  assert.ok(!hits.includes(farObj));
+
+  // SeededRandom determinism
+  const r1 = new SeededRandom(SIM_SEEDS.traffic);
+  const r2 = new SeededRandom(SIM_SEEDS.traffic);
+  const seq1 = [r1.next(), r1.range(0, 100), r1.int(0, 50)];
+  const seq2 = [r2.next(), r2.range(0, 100), r2.int(0, 50)];
+  assert.deepEqual(seq1, seq2);
+
+  bullets.dispose();
+  decals.dispose();
+  particles.dispose();
+  pw.dispose();
+});
