@@ -1,0 +1,3547 @@
+# SOLARA BAY: AFTERGLOW
+## Master Game Bible, Build Plan, NVIDIA Nemotron Prompt Pack & Complete Starter Source
+
+**Document version:** 2.0  
+**Project build:** 0.1.0 vertical slice / Version 2.0 production specification  
+**Date:** 3 December 2026  
+**Target:** Desktop-first browser game, with mobile compatibility planned after input and rendering work  
+**Primary implementation model:** NVIDIA Nemotron 3.5 Super VL  
+**Engine direction:** Three.js / WebGL 2 / JavaScript ES modules / Vite  
+**Project type:** Original open-world action-driving sandbox
+
+> **Purpose of this file:** This is the single master instruction document for continuing the game. It contains the game bible, feature specification, technical architecture, production sequence, model prompts, performance rules, testing criteria, original SVG source, and the first playable source code. Treat the project ZIP as the executable project and this document as its source of truth. Version 2.0 adds the complete gameplay expansion bible, deeper technical requirements, content targets, overlooked systems, release gates and the V2 Nemotron prompt pack. The current executable prototype remains build 0.1.0.
+
+---
+
+## 0. Non-negotiable project rules
+
+1. **Make an original game.** Use the breadth of systems in classic open-world crime-action games as a genre benchmark. Do not reproduce another game's map, named characters, plot, mission scripts, dialogue, logos, UI, music, sound recordings, textures, models, or other recognizable protected expression. This project has its own city, cast, factions, story, vehicles, brands, landmarks, and sound identity.
+2. **Do not call the current prototype a finished game.** Build 0.1 is a playable technical slice. It is not a full campaign and does not yet contain the complete feature set in this document.
+3. **Do not replace working code with mockups.** Preserve the running project, controls, save format, and all working systems. Refactor in small verified steps. Use git commits or a clean backup before major changes.
+4. **No fake buttons or dead UI.** Every visible interactive control must work, be explicitly marked unavailable, or be removed until implemented. Never present placeholder functionality as complete.
+5. **No fake “perfect FPS” claims.** Measure real frame time on target devices. Smoothness is a target supported by budgets, adaptive quality and testing—not a guarantee that can be made without knowing the user's hardware and browser.
+6. **Optimize while building.** Do not wait until the city is full before introducing instancing, level of detail, world chunks, pooled entities, texture budgets, visibility culling, profiling and device quality presets.
+7. **No giant monolithic source file after the prototype.** `src/main.js` is intentionally one-file scaffolding for the first slice. As the project grows, split it into modules with clear contracts and tests.
+8. **No unlicensed third-party assets.** Use original assets, public-domain assets, or assets with a license that permits the intended commercial use. Record source, license, attribution and modification information in `ASSET_LICENSES.md`.
+9. **No network requirement for core gameplay.** The shipped single-player game should load and save locally after its assets are installed. Do not add login, analytics, cloud save, tracking or third-party advertising by default.
+10. **Keep the world readable and fun.** Prioritize responsive movement, good vehicle handling, clear objectives, useful map navigation, believable city activity and mission variety over decorative complexity.
+
+### 0.1 Scope reality and quality target
+
+A complete open-world game with the systemic breadth of a commercial title involves a large team, custom art and animation, level design, mission writing, physics, audio, QA and extensive optimization. One Markdown file cannot honestly contain a finished commercial-scale world or guarantee that it will run perfectly on every PC. The work delivered here is the **runnable foundation and the full production blueprint**. NVIDIA Nemotron should extend the project one verified milestone at a time.
+
+The ambition is modern browser visuals that exceed the visual quality of a 2002-era 3D game. That requires high-quality original 3D character and vehicle models, consistent art direction, physically plausible lighting, material authoring, animation, post-processing and efficient streaming. The current procedural city is deliberately a low-cost greybox-style world; it is not yet at that final art target. Do not disguise that gap with screenshots or marketing claims.
+
+---
+
+## 1. Game identity and creative direction
+
+### 1.1 Working title
+
+**SOLARA BAY: AFTERGLOW**
+
+Tagline: **The coast is calling.**
+
+A fictional coastal city in 1986: a sun-washed harbour, glowing night districts, palm-lined avenues, old neighbourhoods, industrial docks, hill roads, neon signs, street markets, private marinas and a developing high-rise skyline.
+
+### 1.2 Core fantasy
+
+The player arrives in Solara Bay with little money, a few contacts and a complicated past. They explore a dense, reactive city, take jobs, build relationships, earn money, acquire vehicles and properties, uncover a wider smuggling conspiracy, and decide how visible or discreet they want to be.
+
+The experience should support several play styles:
+
+- **Story player:** follows authored missions, character arcs and faction consequences.
+- **Free-roam player:** drives, explores, finds secrets, discovers locations and creates their own activities.
+- **Collector:** finds vehicles, customizes them, purchases safehouses and completes collections.
+- **Challenge player:** pursues time trials, stunt challenges, delivery records, races and skill medals.
+- **World observer:** enjoys ambient traffic, pedestrians, radio, weather, sunsets and the changing city.
+
+### 1.3 Original story premise
+
+**Protagonist:** Eli Navarro, a former harbour mechanic returning to Solara Bay after years away. He discovers that the marina where his family worked is being forced into a quiet takeover by a private logistics group. A small repair job pulls him into a network of debt, smuggling, political influence and rival crews.
+
+**Supporting cast (working names; all may be revised as original writing develops):**
+
+- **Tessa Ward:** practical owner of a struggling garage and Eli's first ally.
+- **Dario Quill:** late-night radio host who trades information for favours.
+- **Captain Imani Cross:** detective investigating the port's criminal supply chain.
+- **Rhea Solis:** marina operator trying to protect local boat owners.
+- **Victor Sable:** polished logistics executive whose public business hides a private operation.
+
+These characters are new creative material for this project. Do not copy personalities, dialogue, outfits, biographies or story beats from existing games, films or TV series.
+
+### 1.4 Districts and city layout
+
+The first full world should be a connected city made of streaming districts. District names are original and provisional.
+
+| District | Visual identity | World role | Systems to showcase |
+|---|---|---|---|
+| Marina Crescent | Boardwalk, yachts, low-rise shops, sea walls and palms | Starting district and early missions | Boating, courier jobs, garage, waterfront races |
+| Old Lantern | Narrow streets, older buildings, local shops, market alleys | Dense pedestrian district | On-foot exploration, contacts, shops, foot pursuits |
+| Glassline | High-rise skyline, plazas, hotels and corporate towers | Wealth and power centre | Luxury vehicles, security, high-value missions |
+| Palmetto Heights | Residential blocks, villas, hillside roads | Safehouses and local life | Properties, custom garages, neighbourhood jobs |
+| Breakwater Works | Container yards, warehouses, cranes and rail sidings | Industrial port and story conflict | Cargo missions, stealth routes, heavy vehicles |
+| Sunfield Airstrip | Hangars, open runways, service roads | Later-game transport hub | Aircraft, flight challenges and long-distance missions |
+| Coral Keys | Small islands and bridges beyond the harbour | Late-game exploration | Boats, hidden items, races and scenic routes |
+
+**World layout principles:** readable landmarks, multiple route choices, clear district silhouettes, short travel times between early-game locations, hidden shortcuts, pedestrian cut-throughs, coastline views and vehicle variety. Build a small high-quality district first; expand through modular chunks rather than one giant unstructured scene.
+
+### 1.5 Visual identity
+
+- Warm sunset amber, coral, dusty rose, petrol blue, deep navy and restrained neon violet.
+- Modern PBR materials with art-directed roughness; avoid making every surface glossy.
+- Layered skyline: low-rise foreground, mid-rise district silhouettes and a distant skyline.
+- Strong day/night contrast without crushing shadow detail.
+- Deliberate fog and atmospheric perspective; do not use fog to hide broken LOD transitions.
+- Consistent original typography, icon family, signage and vehicle branding.
+- Smooth camera acceleration, subtle camera damping, suspension response, tyre movement, cloth/hair secondary motion and ambient animation.
+- Animation should support the game's feel, not compete with readability or consume unnecessary frame time.
+
+### 1.6 Original concept art
+
+The included generated image is a visual direction reference for lighting, waterfront composition, colour palette and city mood. It is not a final game render and must not be copied as a texture for every building.
+
+![Solara Bay original concept art](public/assets/solara-bay-key-art.webp)
+
+Original image files:
+
+- `public/assets/solara-bay-key-art.webp` — compressed in-game start-screen background.
+- `public/assets/solara-bay-key-art.png` — higher-quality original source image.
+- `public/assets/solara-mark.svg` — original emblem.
+- `public/assets/solara-wordmark.svg` — original title lockup.
+- `public/assets/ui-icons.svg` — reusable SVG symbol sheet.
+
+---
+
+## 2. Feature specification — full-game target
+
+This is the long-term target, not a claim that all features already exist. Use the implementation status column to determine what is actually working today.
+
+| System | Full-game requirement | Build 0.1 status |
+|---|---|---|
+| Open world | Connected coastal city, multiple districts, interiors, roads, bridges, coastline and discoverable locations | Small procedural district only |
+| On-foot movement | Walk, sprint, jump, crouch, climb where authored, interact, fall recovery, responsive third-person control | Basic walk and sprint |
+| Character | Original player model, animation state machine, facial identity, outfit variants and smooth transitions | Primitive procedural character |
+| Vehicles | Cars, motorcycles, utility vehicles, boats and aircraft with distinct handling | One drivable arcade coupe |
+| Vehicle interaction | Enter/exit, door animations, seat choice where applicable, engine states, lights, radio, handbrake, damage and repair | Enter/exit, throttle, steering and braking; simplified |
+| Traffic | Lane-aware routing, traffic lights, yielding, collisions, vehicle diversity and density scaling | Small looping traffic set |
+| Pedestrians | Spawn scheduling, routes, idles, reactions, conversations, flee/help/call authorities behaviours | Simple wandering agents |
+| Police response | Heat levels, witness logic, pursuit vehicles, search zones, roadblocks, arrest/escape and heat cooldown | One basic pursuing police car; mission sets one star |
+| Missions | Main story, side jobs, branching objectives, checkpoints, timers, fail/retry, cutscenes and rewards | One three-checkpoint relay job |
+| Combat | Contextual melee, original ranged-weapon system, aiming, cover, hit reactions, damage, ammo and accessibility settings | Not implemented |
+| Factions | Distinct groups, territory influence, reputation, mission access and consequences | Not implemented |
+| Economy | Cash, payouts, stores, repair, property, vehicle purchases, upgrades and recurring income | Cash counter and mission reward only |
+| Properties | Safehouses, garages, storage, wardrobe, save points and unlockable interiors | Not implemented |
+| Shops | Clothing, vehicle repair/customization, food, equipment and convenience stores | Not implemented |
+| World activities | Races, time trials, stunt routes, courier tasks, taxi jobs, cargo runs, hidden finds and mini-games | Not implemented |
+| Water | Shoreline transitions, waves, boat physics, docks, swimming and water damage rules | Stylized animated water plane only |
+| Aircraft | Ground handling, takeoff, flight, landing, camera and control assist | Not implemented |
+| World simulation | Day/night, weather, ambient audio, traffic schedule, crowd density and district variation | Basic light cycle and water animation |
+| Map/navigation | Full map, minimap, markers, GPS route guidance, discovered locations and route choices | Minimap only |
+| UI | Pause, map, mission details, phone/menu, settings, vehicle UI, save/load and accessibility | HUD, start, pause and completion screens |
+| Audio | Original score, radio stations, ambience, vehicle sounds, footsteps, UI and spatial mixing | No authored audio yet |
+| Persistence | Versioned local saves, settings, save migration, corruption handling and multiple slots | Single localStorage save |
+| Accessibility | Remappable controls, subtitles, UI scale, colour options, reduced motion, camera sensitivity and aim assist settings | Not implemented |
+| Quality | Stable frame pacing, device tiers, memory budgets, profiling and regression tests | Initial pixel-ratio fallback only |
+
+### 2.1 Classic open-world system coverage checklist
+
+The full-game objective is to reproduce the *breadth of play systems* expected from a classic open-world crime-action sandbox, while keeping all expression, implementation and content original. This list is broader than the current prototype and should be treated as a long-term requirements checklist.
+
+| Capability family | Required original implementation | Status |
+|---|---|---|
+| Main story | Multi-chapter story campaign, mission contacts, cutscenes, dialogue, unlocks and finale | Planned |
+| Mission variety | Driving, racing, pursuit, escape, delivery, collection, escort, combat, stealth/search and timed jobs | One simple route mission only |
+| Side missions | Taxi-style passenger jobs, emergency-response challenges, courier routes, port/warehouse jobs, street races and stunt challenges | Planned |
+| City activities | Time trials, race events, vehicle challenges, hidden routes, collectible hunts and district challenges | Planned |
+| Map exploration | Open streets, alleys, coast, piers, bridges, hills, industrial zones, shortcuts and discoverable landmarks | Small procedural area |
+| Vehicle classes | Compact cars, sedans, sports cars, muscle-style cars, vans, trucks, motorcycles, boats and aircraft | One coupe + simplified traffic |
+| Vehicle features | Enter/exit, ownership, storage, repair, damage, paint, performance upgrades, lights, handling profiles and vehicle-specific activities | Basic enter/exit and driving |
+| Player abilities | Walk, run, sprint, jump, crouch, interact, climb/ledge actions where authored and contextual movement | Walk + sprint |
+| Combat and equipment | Melee, ranged equipment, pickups, ammo, aiming, damage, health, armour if used, cover and enemy reactions | Planned |
+| Police and law | Patrols, witnessed events, wanted escalation, pursuit, search, roadblocks, arrest/fines and escape | One basic chase demonstration |
+| Factions | Distinct crews, rivalries, territory influence, mission access and reputation consequences | Planned |
+| Properties and businesses | Safehouses, garages, purchasable locations, business missions, storage and income loops | Planned |
+| Shops and services | Clothing, repair, paint/customization, equipment, food/health services and vehicle purchases | Planned |
+| Collectables | Hidden packages/caches, unique discoveries, stunt markers and district completion sets | Planned |
+| Player progression | Money, health, equipment, outfits, owned transport, mission ratings, stats and unlocks | Cash / health only |
+| World population | Pedestrians, traffic, vendors, patrols, ambient groups and context reactions | Basic wanderers + looping traffic |
+| World simulation | Time of day, weather states, lighting changes, district schedules, waterfront ambience and traffic density | Day/night + shader water |
+| Interiors | Shops, garage, safehouse, mission spaces and selected public interiors | Not implemented |
+| Audio | Original radio stations, licensed/original songs, talk segments, ambience, vehicle sound and spatial effects | Not implemented |
+| HUD/navigation | Radar/minimap, full map, mission route, cash, health, wanted level, vehicle speed and interaction feedback | Minimap + HUD |
+| Saving | Multiple local slots, autosave, manual save, schema migration and offline persistence | One basic local save |
+| Replayability | Replayed jobs, personal bests, challenge scores, free-roam sandbox and optional post-game goals | Planned |
+
+Do not add every feature at once. Build each as a coherent system and verify it against the related phase acceptance gates. A feature counts as done only when it has real gameplay, a UI path, save behaviour where relevant, error handling and a test—not merely a menu item.
+
+### 2.2 Core loop
+
+1. Explore a district and discover a person, location or activity.
+2. Accept an objective with clear stakes and a readable destination.
+3. Choose how to complete it: drive, walk, use a shortcut, change vehicle or prepare equipment.
+4. React to the world: traffic, pedestrians, police heat, weather, time and hazards.
+5. Complete objectives, receive money/reputation/unlocks and update story state.
+6. Use rewards to acquire/customize vehicles, access properties, unlock new districts and discover new activities.
+7. Return to free roam with persistent progress.
+
+### 2.3 Mission taxonomy
+
+Build a reusable mission framework, not one-off hard-coded scripts. Mission definitions should be data-driven and support:
+
+- Contact/start trigger.
+- Preconditions (story flag, time, owned vehicle, district access, reputation).
+- Intro dialogue or short cinematic.
+- Objective graph: reach, follow, collect, deliver, protect, race, escape, search, interact, use vehicle, survive or timed challenge.
+- Optional bonus conditions.
+- Fail conditions and retry points.
+- Reward data: cash, reputation, unlock, story flag, item.
+- Post-mission consequences and world-state updates.
+
+Every objective must expose state to the HUD and save system. Mission logic must not live inside the render loop as tangled conditionals.
+
+### 2.4 Police / heat taxonomy
+
+Use a readable escalation model. The player should understand why authorities are responding and what reduces heat.
+
+- Witness system: NPC sight line/distance and reporting delay.
+- Evidence rules: loud disturbance, vehicle theft, restricted-zone entry, attack or mission event.
+- Heat levels: visual escalation and dispatch profile change by level.
+- Search: police investigate the last known position instead of tracking the player perfectly through walls.
+- Escape: break line of sight, leave a search radius, change vehicle or use authored hiding locations.
+- Consequences: arrest/fine, vehicle impound or temporary mission failure, balanced so frustration is low.
+
+No omniscient police AI. Use perception and world-state data so it feels fair.
+
+---
+
+## 3. Playable prototype delivered in this project
+
+### 3.1 What works in build 0.1
+
+- WebGL 2 rendering via Three.js.
+- Procedural roads, instanced buildings, coastline, docks, palms, lamps and a city sign.
+- Simple third-person character made from original procedural geometry.
+- Keyboard movement and sprint.
+- One original coupe model assembled from geometry; F enters/exits.
+- Arcade throttle, reverse, steering, handbrake and simple building collision.
+- Small traffic fleet and wandering pedestrian agents.
+- Animated stylized water shader and day/night lighting cycle.
+- One contact marker and a three-checkpoint delivery mission.
+- One basic police pursuit vehicle during that mission.
+- Cash, health, wanted stars, speed, district, objective, minimap and clock HUD.
+- Mission reward and a completion overlay.
+- Local save in browser storage; P or pause menu saves.
+- FPS display toggle with F3 and a coarse adaptive pixel-ratio response to sustained low/high FPS.
+
+### 3.2 Controls
+
+| Key / input | Action |
+|---|---|
+| W / A / S / D or arrow keys | Walk / drive |
+| Mouse | Rotate third-person camera after clicking the 3D viewport |
+| Shift | Sprint on foot |
+| F | Enter / exit the orange coupe |
+| E | Start the Marina Relay when near the contact |
+| Space | Handbrake / braking while driving |
+| Esc | Pause / resume |
+| P | Save local progress |
+| F3 | Toggle FPS display |
+
+### 3.3 Launch
+
+Requirements: Node.js 22.12 or newer and npm. A desktop Chromium/Firefox browser with WebGL 2 and hardware acceleration is recommended.
+
+```bash
+cd solara-bay-webgame
+npm install
+npm run dev
+```
+
+Open the local development URL printed by Vite (normally `http://localhost:5173`). For a production bundle:
+
+```bash
+npm run build
+npm run preview
+```
+
+### 3.4 First-play instructions
+
+1. Start the app and press **ENTER SOLARA**.
+2. Click inside the 3D scene to capture the mouse for camera movement. Press Esc to release/pause.
+3. Walk with WASD. Hold Shift to sprint.
+4. Press F near the orange coupe to enter or exit.
+5. Approach the orange contact marker near the start area and press E to accept **Marina Relay**.
+6. Follow the purple checkpoint ring shown in the world and minimap. Complete all three checkpoints before the timer expires.
+7. The starter police vehicle will pursue during the job. Completing the route pays a cash reward.
+8. Press P or open Pause and select **Save Local Progress**.
+
+### 3.5 Known prototype limitations
+
+- The city is a small generated area, not a full traversable multi-district world.
+- The player, vehicles, traffic and pedestrians use primitive procedural meshes. They are placeholders for original production models and rigs.
+- Collision and driving are arcade approximations, not a full rigid-body simulation.
+- Traffic does not yet obey traffic lights or avoid the player with a complete decision system.
+- Pedestrians wander; they do not yet have full social behaviour, witness logic or navigation around the whole city.
+- Police pursuit is simplistic and exists to prove the gameplay loop.
+- Only one mission is implemented. There is no full campaign, branching dialogue or cutscene pipeline.
+- Combat, weapons, cover, inventory, property, shops, customisation, boats, aircraft, swimming, radio, authored soundtrack, voice acting and multiplayer are not implemented.
+- There is no mobile touch-control layer in build 0.1.
+- The generated splash image is a concept visual; the runtime city does not yet match that render fidelity.
+- A complete browser build could not be compiled in this environment because dependency installation did not finish. JavaScript syntax was checked, but the project still needs `npm install`, `npm run build` and browser QA on the target machine.
+
+---
+
+## 4. Technical stack and architecture
+
+### 4.1 Current dependency baseline
+
+| Tool | Version | Purpose |
+|---|---:|---|
+| Node.js | 22.12+ | Development runtime and package tooling |
+| Vite | 8.4.1 | Dev server and production bundler |
+| Three.js | 0.187.0 | WebGL rendering, scene graph, geometry, cameras and materials |
+| JavaScript | ES2022 modules | Game runtime |
+| Browser APIs | WebGL 2, Pointer Lock, localStorage, requestAnimationFrame through renderer loop | Rendering, mouse look and local persistence |
+
+Version research snapshot: [Three.js npm package](https://www.npmjs.com/package/three), [Three.js WebGLRenderer reference](https://threejs.org/docs/pages/WebGLRenderer), [Vite npm package](https://www.npmjs.com/package/vite), [MDN WebGL best practices](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices), [MDN Pointer Lock](https://developer.mozilla.org/en-US/docs/Web/API/Pointer_Lock_API), [MDN requestAnimationFrame](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame).
+
+Check these sources again before upgrading. Pin exact tested versions in `package.json` and commit `package-lock.json`. Do not update engine dependencies in the middle of a feature task without building and testing.
+
+### 4.2 Runtime layers
+
+Split the prototype into these modules as the next architectural milestone:
+
+```text
+src/
+  app/
+    GameApp.js              # Lifecycle, start/pause/resume/dispose
+    GameState.js            # Global state machine and state transitions
+    EventBus.js             # Typed event names and payload contracts
+    InputManager.js         # Keyboard, mouse, pointer lock, future touch/gamepad
+    SettingsManager.js      # Quality, audio, controls, accessibility
+  engine/
+    Renderer.js             # Three.js setup, resize, context recovery, quality
+    Time.js                 # Fixed update accumulator, frame delta and pause
+    AssetManager.js         # Loading, caching, disposal, progress
+    WorldStreamer.js        # Chunk visibility, load/unload and LOD
+    EntityRegistry.js       # Entity ownership and lifecycle
+    ObjectPool.js           # Reusable projectiles, effects and agents
+    PerformanceMonitor.js   # Frame-time, draw-call, memory and long-task metrics
+  world/
+    WorldBuilder.js         # District and city assembly
+    DistrictConfig.js       # Data-only district definitions
+    RoadNetwork.js          # Lanes, intersections and route graph
+    SpawnDirector.js        # Traffic/pedestrian density and schedules
+    WeatherSystem.js        # Weather state and transitions
+    DayNightSystem.js       # Sun, sky, fog, ambient and lamp profiles
+  actors/
+    CharacterController.js  # Player movement, locomotion and camera target
+    CharacterAnimator.js    # Animation graph and transition blending
+    VehicleController.js    # Arcade/physics vehicle abstraction
+    VehicleCatalog.js       # Vehicle data and unlocks
+    PedestrianAI.js         # Utility/finite-state agent behaviour
+    TrafficAI.js            # Lane-following, junction and avoidance AI
+    PoliceAI.js             # Perception, search and pursuit state machine
+  gameplay/
+    InteractionSystem.js    # Context prompts and action dispatch
+    MissionSystem.js       # Mission state machine and objective graph
+    MissionDefinitions/     # Data-driven mission files
+    WantedSystem.js         # Witnesses, heat, search and escape
+    CombatSystem.js         # Weapon/melee abstractions and damage routing
+    InventorySystem.js      # Items, equipment and pickups
+    EconomySystem.js        # Cash, shops, rewards and pricing
+    PropertySystem.js       # Safehouses, garages and storage
+    WorldActivitySystem.js  # Races, courier jobs, stunts and challenges
+  ui/
+    HUD.js                  # Health, cash, speed, wanted and objective
+    Minimap.js              # Player, route, contacts and icons
+    FrontendScreens.js      # Start, pause, settings, save slots
+    MapScreen.js             # Full map, legend and GPS route
+    MissionScreen.js        # Mission details, summary and rewards
+  persistence/
+    SaveManager.js          # Versioned schema, validation and migration
+    SaveSchema.js           # Explicit schema version and validators
+  audio/
+    AudioManager.js         # Bus routing, spatial emitters and user settings
+    RadioSystem.js          # Original tracks and station selection
+  data/
+    vehicles/
+    districts/
+    items/
+    missions/
+  main.js                  # Small bootstrap only
+```
+
+**Rule:** systems communicate through stable methods/events, not by mutating each other's internal objects. Keep the player controller independent from HUD markup. UI observes game state; gameplay never queries DOM text to decide what is happening.
+
+### 4.3 Core update architecture
+
+- Render as often as the browser permits through `WebGLRenderer.setAnimationLoop`.
+- Use a **fixed timestep** for physics and AI (initial target 1/60 second) with an accumulator and a cap on catch-up steps. Use interpolation for rendering transforms.
+- Clamp large frame deltas after tab switching, minimise/resume and long stalls.
+- Pause simulation and audio cleanly when the game is paused or the tab is hidden.
+- Separate input collection, fixed simulation update, presentation update and rendering.
+- Make mission/state transitions event-driven.
+- Ensure object creation/disposal is explicit. Reuse temporary vectors and matrices in hot loops to reduce garbage collection.
+
+### 4.4 Physics direction
+
+The current car is intentionally a lightweight arcade controller. For the full game, evaluate a maintained WASM-capable 3D physics engine such as Rapier and verify its current package, license, worker behaviour and browser support before adoption. Do not add a physics engine merely for prestige. Compare measured quality and cost against a custom simplified vehicle model. The player, vehicles, world collisions and ragdolls need consistent ownership and collision layers.
+
+### 4.5 Asset pipeline
+
+- Author characters, vehicles, props and modular buildings in Blender or an equivalent 3D tool.
+- Export glTF 2.0 / GLB with clean pivots, sensible scale, named materials and animation clips.
+- Use KTX2/Basis texture compression where supported; use Draco or Meshopt only after measuring load/decode cost and compatibility.
+- Build material atlases for repeated city assets where they reduce draw calls without producing unacceptable texture resolution.
+- Use mesh instancing for repeated props, lamps, vegetation, windows and distant crowds.
+- Keep texture sizes appropriate to projected screen size; do not ship 4K textures for objects that occupy 40 pixels.
+- Generate LOD0/LOD1/LOD2 for hero and large environment meshes. Distant building silhouettes can be impostors or simplified meshes.
+- Keep original Blender files, source textures and exports. Never overwrite source art with compressed runtime outputs.
+- Record credits and licenses in `ASSET_LICENSES.md`.
+
+### 4.6 World streaming
+
+The final world must not keep every district's full assets, collision and NPC logic active at once.
+
+- Divide the map into spatial chunks (initially evaluate 256m × 256m world units; determine final size after profiling).
+- Keep a ring of chunks around the player active. Stream adjacent chunks asynchronously.
+- Separate visual LOD from collision LOD and AI simulation LOD.
+- Use near/mid/far population tiers for pedestrians and traffic.
+- Keep a small persistent state record for mission-critical and player-owned entities outside the active region.
+- Make chunk transitions deterministic and avoid visible popping at major roads and skyline edges.
+- Add a loading budget: never parse/decode every asset synchronously during a frame.
+
+### 4.7 Save architecture
+
+Replace the single localStorage record before the game grows.
+
+- Version every save schema (`schemaVersion`).
+- Validate and clamp all values when loading; reject malformed structures safely.
+- Store player position, health, money, unlocked districts, story flags, completed missions, properties, owned vehicles, vehicle modifications, world activity records, settings and play time.
+- Use IndexedDB for larger state. Keep localStorage only for tiny preferences or migration flags.
+- Use two rotating save slots or an atomic write strategy to reduce corruption risk.
+- Add manual slots plus autosave checkpoints. Never autosave during a fragile partial mission transition.
+- Provide export/import as a user-initiated file operation if desired.
+- Make the app playable offline after the app bundle and assets have loaded.
+
+---
+
+## 5. Performance and visual-quality contract
+
+Smooth performance is a design requirement. Treat the following as initial targets that must be measured and tuned; they are not guarantees for unknown hardware.
+
+### 5.1 Initial target matrix
+
+| Tier | Example target | Resolution target | Frame-rate goal | Visual profile |
+|---|---|---:|---:|---|
+| High | Recent dedicated GPU / modern desktop | 1920×1080 | 60 FPS target, higher when available | Better shadows, reflections, particles and higher LOD distance |
+| Medium | Modern integrated GPU / mainstream laptop | 1600×900 internal or dynamic | 45–60 FPS target | Medium shadows, reduced density, selective post-processing |
+| Low | Older integrated graphics / power-limited laptop | 1280×720 internal or dynamic | 30 FPS stable target | Low shadows, fewer agents, short LOD distance and reduced effects |
+
+Measure the 1% low and frame-time consistency, not only average FPS. A stable 45 FPS can feel better than a fluctuating 60 FPS.
+
+### 5.2 Frame-time budgets
+
+- 60 FPS means approximately 16.67 ms total frame time.
+- 30 FPS means approximately 33.33 ms total frame time.
+- Keep average JavaScript simulation work small enough to leave GPU and browser overhead room. Establish actual budgets with profiling rather than making a fixed promise.
+- Avoid large synchronous asset decodes, DOM layout thrashing, synchronous GPU readbacks and unbounded particle creation.
+
+### 5.3 Rendering rules
+
+- Use `InstancedMesh` or merged static geometry for repeated architecture and props.
+- Reuse materials and geometries. Avoid one unique material per building/window.
+- Keep shadow casting to important near-field objects; use baked or simplified lighting for static district geometry where appropriate.
+- Use shadow distance and cascade quality appropriate to the active chunk.
+- Use fog/atmosphere to improve depth but do not use it as the only LOD strategy.
+- Set a capped device pixel ratio and adjust internal render resolution when GPU-bound.
+- Use frustum culling and chunk culling. Add occlusion culling only if measured benefit outweighs its CPU cost.
+- Prefer shader-side animation for simple repeated motion, but profile fragment cost.
+- Reuse render targets and dispose of old GPU resources.
+- Handle `webglcontextlost` / `webglcontextrestored` gracefully; show a recovery screen if restoration is not possible.
+
+### 5.4 CPU and simulation rules
+
+- Use a fixed timestep for physics and AI; do not make gameplay speed depend on monitor refresh rate.
+- Use a spatial grid/quadtree for nearby actors and collision queries; do not test every pedestrian against every object.
+- Update distant agents less often and simplify their decision logic.
+- Pool bullets, debris, tyre smoke, impact effects and transient UI objects.
+- Use deterministic random seeds for repeatable mission/traffic tests.
+- Keep allocations out of the hottest per-frame loops.
+- Use Web Workers for non-render-critical path searches, data processing or procedural generation where a measured win exists.
+
+### 5.5 Quality presets
+
+Implement `Auto`, `Low`, `Medium`, `High` and `Custom` profiles, with settings for:
+
+- Render scale / resolution multiplier.
+- Shadow resolution and shadow distance.
+- Ambient occlusion quality or off.
+- Reflection quality (screen-space / probe / planar only where justified).
+- Anti-aliasing option.
+- Texture quality.
+- View distance / LOD thresholds.
+- Traffic and pedestrian density.
+- Particle count and effect quality.
+- Water quality.
+- Motion blur, bloom, chromatic aberration and depth of field individually toggleable.
+- Reduced-motion accessibility mode.
+
+Do not turn on every post-processing effect by default. Strong blur, bloom and chromatic aberration can make a driving game harder to read and expensive to render.
+
+### 5.6 Performance acceptance gates
+
+Before merging a performance-sensitive milestone:
+
+1. Test a stationary view, fast driving, dense pedestrian area, police chase, mission completion and pause/resume.
+2. Record average FPS, 1% low, frame-time graph, draw calls, triangles, geometry count, texture count and memory where available.
+3. Compare Low/Medium/High profiles.
+4. Confirm no sustained memory growth during a 20-minute play session.
+5. Confirm no long main-thread stalls during chunk transitions.
+6. Confirm the game recovers from tab blur, resize and pause without large delta-time jumps.
+7. Document hardware, browser, OS, resolution and build commit with the measurements.
+
+---
+
+## 6. Detailed production roadmap
+
+Work in these phases. Complete and verify each phase before starting the next. Keep the game playable after every phase.
+
+### Phase 0 — Repository audit and baseline
+
+**Goal:** understand the existing project before touching it.
+
+- Read `MASTER_BUILD_PLAN.md`, `README.md`, all source and public assets.
+- Install dependencies and run the dev server.
+- Run production build and fix any build errors.
+- Test every current control and mission flow.
+- Record baseline FPS and draw calls at a fixed resolution.
+- Identify bugs and create a tracked issue list.
+- Commit the clean baseline.
+
+**Exit gate:** baseline starts, can be played, builds successfully and has a bug list.
+
+### Phase 1 — Modular engine foundation
+
+- Split `main.js` into app, engine, world, actors, gameplay, UI, persistence and audio modules according to Section 4.2.
+- Introduce a fixed-timestep update loop with interpolation.
+- Add safe lifecycle methods (`init`, `start`, `pause`, `resume`, `dispose`).
+- Add a central event bus and explicit state transitions.
+- Keep behaviour unchanged while refactoring.
+
+**Exit gate:** all current behaviours work after refactor; no circular module dependencies; build and smoke tests pass.
+
+### Phase 2 — Character movement and camera
+
+- Replace primitive body with an original rigged GLB character.
+- Add idle, walk, jog, sprint, turn, start/stop and stumble animations.
+- Use a responsive camera with shoulder offset, collision avoidance, damping and configurable sensitivity.
+- Add jump/crouch only after ground detection and movement constraints work.
+- Add optional mouse inversion and reduced camera shake.
+
+**Exit gate:** no clipping through city walls, reliable ground contact, responsive stops/turns and stable animation blending.
+
+### Phase 3 — Vehicle foundation
+
+- Create a shared vehicle controller interface and vehicle data definitions.
+- Upgrade the starter coupe to an original model with wheel pivots, lights, suspension animation, sound hooks and damage states.
+- Add several distinct vehicles: compact, sedan, sports coupe, utility van and motorcycle.
+- Add gear/engine state, acceleration curves, braking, handbrake, steering response, traction and collision response.
+- Add vehicle enter/exit alignment and door animation.
+- Introduce a vehicle garage and repair interaction.
+
+**Exit gate:** every vehicle handles distinctly, can be entered/exited reliably, and remains controllable at variable frame rates.
+
+### Phase 4 — City and district production
+
+- Build a district kit: road segments, intersections, sidewalks, storefronts, signage, streetlights, props and modular façades.
+- Author one high-quality district, not the entire city at greybox scale.
+- Add road graph, lane direction, junction metadata and pedestrian navigation.
+- Add chunk streaming, LODs, distant skyline and district entry transitions.
+- Add interiors for mission-critical buildings with predictable loading and navigation.
+
+**Exit gate:** one district looks cohesive, can stream in/out, and maintains target frame-time on Low and Medium profiles.
+
+### Phase 5 — Traffic and pedestrian life
+
+- Create traffic lane-following and junction behaviours.
+- Add traffic light state machine, yield rules, obstacle avoidance and crash recovery.
+- Add pedestrian route graph, crossings, idle points, group walking and district schedules.
+- Add density scheduler by district/time/weather and distance LOD.
+- Add ambient reactions to player driving and nearby events.
+
+**Exit gate:** traffic does not gridlock in standard routes; pedestrians do not constantly walk into walls; density scales down cleanly under load.
+
+### Phase 6 — Mission and dialogue framework
+
+- Implement data-driven mission definitions and objective graph.
+- Add mission contact interactions, preconditions, checkpoint routes, timers, fail/retry, optional goals and rewards.
+- Add dialogue UI with subtitle timing and speaker identity.
+- Add simple in-engine cutscene camera states.
+- Build an authoring pattern so the model can add missions without editing core mission engine code.
+
+**Exit gate:** at least five distinct mission templates use the same reusable system; save/load retains mission unlock states.
+
+### Phase 7 — Police and world response
+
+- Add witness perception and report events.
+- Add heat levels and escalation data.
+- Add police patrol, investigate, search, pursue, intercept, arrest and cool-down behaviours.
+- Add line-of-sight and last-known-position search logic.
+- Add roadblocks and backup only after performance profiling.
+
+**Exit gate:** police response is readable and fair; player can escape through intended tactics; AI does not know hidden player position.
+
+### Phase 8 — Combat, damage and equipment
+
+- Design original melee and ranged gameplay that fits the game's tone.
+- Add input abstraction, animation, hit detection, damage, health and recovery.
+- Add a limited equipment inventory with data-driven definitions.
+- Add reaction states, cover locations and enemy AI only after locomotion and navigation are reliable.
+- Provide options for camera shake, gore intensity (default restrained), aim sensitivity and controller support.
+
+**Exit gate:** combat is responsive, clearly readable, supports accessibility options and does not break mission states.
+
+### Phase 9 — Economy, properties and progression
+
+- Add money ledger, shop catalogues, prices, purchase validation and refunds where appropriate.
+- Add vehicle purchases, upgrades, paint, repair and garage storage.
+- Add safehouses, wardrobe, storage and save points.
+- Add reputation/faction standing and mission unlock rules.
+- Keep all progression data explicit and versioned.
+
+**Exit gate:** no negative money bugs, no duplicated rewards, save migration passes and unlock conditions are test-covered.
+
+### Phase 10 — Water, boats, aircraft and activities
+
+- Build a water interaction model and shoreline rules.
+- Add one boat class and one boat activity before adding a full fleet.
+- Add aircraft only after flight controls, camera and landing assist are usable.
+- Add races, time trials, courier jobs, stunt challenges, cargo deliveries and collectables as reusable activities.
+
+**Exit gate:** each transport mode has its own tuned control model and at least one meaningful activity.
+
+### Phase 11 — Audio and atmosphere
+
+- Commission or create original music; do not use tracks from existing game radio stations.
+- Implement audio buses: music, radio, ambience, world SFX, vehicle, UI and voice.
+- Add spatial audio for traffic, pedestrians, police sirens, waterfront and interiors.
+- Add ducking, distance attenuation, reverb zones and user mix controls.
+- Add subtitles for important dialogue and radio.
+
+**Exit gate:** audio does not clip, radio can be muted, mix settings persist and no external audio is loaded without a clear source/license.
+
+### Phase 12 — UI, map and accessibility
+
+- Add full map and route selection.
+- Add settings panel for graphics, audio, controls and accessibility.
+- Add control remapping and gamepad support.
+- Add subtitles, UI scale, high-contrast options and reduced-motion mode.
+- Ensure HUD is legible at 16:9, ultrawide and windowed sizes.
+
+**Exit gate:** no dead navigation, all controls explain themselves, keyboard and gamepad paths are tested.
+
+### Phase 13 — Final visual upgrade
+
+- Replace primitive city and actors systematically with final original assets.
+- Add physically based materials with tuned roughness/metalness.
+- Add high-quality lighting, carefully selected post-processing and reflection probes.
+- Add original effects for rain, wet roads, dust, tyre smoke, sparks and water spray.
+- Add high-quality animation and polish to camera transitions.
+- Audit performance after each asset batch.
+
+**Exit gate:** visual quality improves without exceeding performance budgets at each device tier.
+
+### Phase 14 — Release and regression
+
+- Build optimized static output.
+- Test on the real target browsers and hardware.
+- Verify local save, import/export if present, offline startup and asset paths under subdirectory hosting.
+- Run accessibility and security checks.
+- Create release notes and known-issues list.
+- Deploy a static web build and test the deployed build (not just dev server).
+
+**Exit gate:** clean build, no major console errors, no save loss, stable frame pacing and clear known limitations.
+
+---
+
+## 7. Data contracts and code conventions
+
+### 7.1 Naming and module rules
+
+- Use `PascalCase` for classes and `camelCase` for variables/functions.
+- Use singular names for one entity and plural names for collections.
+- Prefer small modules with one main responsibility.
+- Use JSDoc for public method arguments/return values until a typed migration is justified.
+- Do not create import cycles.
+- Do not use globals for gameplay state. Pass dependencies explicitly or use app services.
+- Keep UI strings in one place so future translation is possible.
+- Do not hide gameplay logic inside DOM callbacks.
+- Use explicit IDs for missions, characters, districts and vehicles. IDs must not depend on array order.
+
+### 7.2 Example mission data shape
+
+This is a contract example, not a completed mission. Expand only when the mission engine supports each field.
+
+```js
+export const marinaRelay = {
+  id: 'mission.marina-relay',
+  title: 'Marina Relay',
+  contactId: 'character.tessa-ward',
+  districtId: 'district.marina-crescent',
+  prerequisites: [],
+  timeLimitSeconds: 110,
+  objectives: [
+    { id: 'obj.route-1', type: 'reach', targetId: 'checkpoint.marina-01', optional: false },
+    { id: 'obj.route-2', type: 'reach', targetId: 'checkpoint.old-lantern-02', optional: false },
+    { id: 'obj.route-3', type: 'reach', targetId: 'checkpoint.garage-03', optional: false }
+  ],
+  rewards: { cash: 1250, reputation: 5, unlocks: [] },
+  failConditions: ['timer-expired', 'player-arrested'],
+  retry: { allow: true, checkpointRestart: true }
+};
+```
+
+### 7.3 Save-data example
+
+```json
+{
+  "schemaVersion": 1,
+  "profileId": "local-slot-1",
+  "player": { "position": [0, 0, 0], "health": 100, "cash": 2450 },
+  "progress": { "completedMissions": [], "storyFlags": [], "unlockedDistricts": ["district.marina-crescent"] },
+  "vehicles": { "owned": [], "garage": {} },
+  "properties": [],
+  "settings": { "quality": "auto", "masterVolume": 0.8, "reducedMotion": false }
+}
+```
+
+Treat save payloads as untrusted input even though the game is local. Validate types/ranges and migrate only known versions.
+
+### 7.4 Error handling
+
+- Fail gracefully if WebGL 2 is unavailable; provide a clear browser/hardware acceleration message.
+- Handle asset failures with an intentional retry/error state; don't silently leave missing meshes or dead UI.
+- Validate configuration before constructing the world.
+- Catch storage errors (private browsing/quota restrictions) and keep the game playable with save disabled.
+- Dispose GPU assets on scene/chunk removal.
+- Log developer diagnostics only in development; avoid noisy production logging.
+
+---
+
+## 8. Master operating prompt for NVIDIA Nemotron 3.5 Super VL
+
+Copy the prompt below first, then provide this repository and this Markdown file to the model. After the initial audit, run the phase prompts in Section 9 one at a time.
+
+```text
+You are the lead game engineer, technical designer, gameplay programmer, 3D web rendering engineer, optimization engineer and QA owner for SOLARA BAY: AFTERGLOW.
+
+MODEL CONTEXT: NVIDIA Nemotron 3.5 Super VL.
+PROJECT TYPE: Original desktop-first browser open-world action-driving sandbox using Three.js, WebGL 2, JavaScript ES modules and Vite.
+SOURCE OF TRUTH: MASTER_BUILD_PLAN.md, README.md, the current repository code, and the original assets under public/assets.
+
+YOUR MISSION
+Turn the existing playable vertical slice into a polished, original, technically robust open-world browser game. The broad system coverage may take inspiration from classic open-world crime-action games, but the game must have original characters, story, missions, city layout, dialogue, UI, brands, vehicle designs, art and audio. Do not copy protected assets or recognizable expression from an existing title.
+
+ABSOLUTE WORK RULES
+1. Inspect the entire repository before editing. Do not assume the plan describes code that does not exist. Report the real state first.
+2. Preserve all currently working features. Never delete a working system just to simplify a rewrite. Refactor incrementally and keep a rollback path.
+3. Never use dummy data, fake buttons, dead menus, TODO placeholders presented as finished features, or ellipses in place of requested implementation. If an item is not implemented, label it clearly as pending.
+4. Never claim the app builds, runs smoothly, or passes tests unless you actually ran the relevant commands and observed the result.
+5. Work in the requested phase only. Do not jump ahead to unrelated features.
+6. Before editing, state the exact files you intend to add/change and why. Then make the changes.
+7. After editing, run available static checks, tests and production build. Fix errors caused by your changes before reporting.
+8. If a build/test command cannot run because a dependency is missing or network is unavailable, say so and give the precise command that the developer must run. Do not invent a successful result.
+9. Keep frame-rate stability as a first-class requirement. Measure before and after. Do not add expensive visual effects without a quality setting and performance reason.
+10. Keep source modular, readable and documented. Avoid a new monolithic file. Reuse existing helpers and dependencies when sensible.
+11. Use the included concept art as colour, mood and composition guidance only. Do not attempt to convert one image into the entire world. Create original modular 3D assets or procedural geometry.
+12. Prefer original SVGs for logos and interface icons. Keep SVG paths editable, clean, responsive and free of third-party logos. For in-game 3D art, use Blender-ready models or procedurally generated geometry; a flat illustration is not a substitute for a rigged character or 3D vehicle.
+13. Do not load remote assets during core gameplay. Keep fonts, textures, models, audio and scripts local in the production build unless a documented reason requires a remote service.
+14. Keep game input independent from UI. Keep game state authoritative and let HUD/map/screens observe state.
+15. Keep save files versioned, validated and backwards-compatible. Never silently discard a user's save.
+16. Add/update tests and docs for every meaningful system.
+
+WORKFLOW
+A. Audit and summarise the current code, features, defects, performance risks and project tree.
+B. Make a small implementation plan with acceptance tests.
+C. Implement the phase in small coherent steps.
+D. Run syntax checks, tests, npm run build and a manual browser checklist when possible.
+E. Report changed files, actual outcomes, tests passed/failed/not run, known issues and next milestone.
+
+QUALITY BAR
+The game must feel coherent, responsive and original. Use fixed-step simulation where needed, interpolation, pooled objects, instancing, spatial queries, asynchronous loading, level of detail, chunk streaming and adaptive quality when supported by measured benefit. Handle resize, pause/resume, tab switching, local-save failure and WebGL context loss. Never sacrifice core game readability to decorative effects.
+
+START NOW WITH PHASE 0 ONLY: audit the repository and verify the current build. Do not implement the next phase until the audit and baseline results are reported.
+```
+
+---
+
+## 9. Prompt pack — run one prompt at a time
+
+**Important:** Give Nemotron the master prompt above once. Then send the following phase prompt in order. A phase is complete only when its acceptance criteria are met and you have reviewed the changed files.
+
+### Prompt 0 — Baseline audit
+
+```text
+PHASE 0 — BASELINE AUDIT
+Audit the full SOLARA BAY repository and compare implementation with MASTER_BUILD_PLAN.md. Do not modify gameplay code yet.
+
+Tasks:
+- Inspect every file and identify the true entry point, dependencies, assets, UI, controls, game systems and persistence behaviour.
+- Run npm install if dependencies are not installed, npm run build, and the dev server if possible.
+- Test start screen, walking, mouse look, car entry/exit, driving, interaction, mission start, all checkpoints, police chase, completion, save/load, pause/resume and resize.
+- Run static checks and report all console/runtime errors.
+- Measure baseline frame time, draw calls, triangles, geometry and texture counts in a defined test scene. State hardware/browser/resolution.
+- Create AUDIT_REPORT.md with a feature matrix: working, partially working, broken, not implemented.
+- Create a short prioritized bug list. Do not remove or rewrite features.
+
+Acceptance: the audit states exactly what was executed and what was not. No unsupported claims. No gameplay changes in this phase.
+```
+
+### Prompt 1 — Modular architecture without behaviour loss
+
+```text
+PHASE 1 — MODULAR ENGINE FOUNDATION
+Refactor the existing vertical slice into clean modules according to Section 4.2 of MASTER_BUILD_PLAN.md. Preserve every working control and gameplay behaviour.
+
+Implement app lifecycle, central GameState, EventBus, InputManager, Time/fixed-step accumulator, Renderer wrapper, PerformanceMonitor and explicit disposal. Keep `src/main.js` as a small bootstrap.
+
+Do not add new gameplay systems in this phase. Avoid broad rewrites. Create module contracts and JSDoc. Use fixed-step simulation for gameplay and interpolation for rendered transforms. Pause cleanly and clamp catch-up after tab switching.
+
+Acceptance: old prototype still plays; build passes; no circular imports; no duplicate listeners after restart; manual controls/mission/save checklist passes.
+```
+
+### Prompt 2 — Character, camera and animation
+
+```text
+PHASE 2 — CHARACTER AND CAMERA
+Upgrade the primitive player into an original, production-ready third-person character pipeline. Inspect existing player controller before changing it.
+
+Deliver: GLB character loading with a graceful local procedural fallback, rig/animation clip handling, idle/walk/jog/sprint/start/stop/turn blending, grounded movement, camera damping, camera collision avoidance, shoulder swap, sensitivity settings and optional camera shake control.
+
+Do not use a copyrighted game character or a model from an unknown license. If no valid original GLB is present, build a temporary original procedural rig and document the Blender export specification; do not fake a rigged asset by linking a still image.
+
+Acceptance: smooth animation transitions, consistent movement speed at 30/60/120 FPS, no camera wall clipping in the test district, no animation or asset-load crash.
+```
+
+### Prompt 3 — Vehicle foundation
+
+```text
+PHASE 3 — VEHICLE SYSTEM
+Replace the single hard-coded car logic with a reusable VehicleController and data-driven vehicle catalogue. Preserve the existing orange coupe as the first reference vehicle.
+
+Implement distinct handling parameters, engine state, acceleration, reverse, brakes, handbrake, steering response, speed display, wheel rotation, suspension response, headlights/brake lights, collision response, enter/exit alignment, camera follow and repair hooks. Add a compact, sedan, sports coupe, van and motorcycle only when their models and handling profiles are ready.
+
+Create vehicle definitions under src/data/vehicles. Keep all models original and license-tracked. Do not add fake selectable vehicles if the model is missing.
+
+Acceptance: every listed vehicle is actually drivable, has distinct handling, can be entered/exited without teleporting into geometry, and is stable at different frame rates. Include a repeatable test route.
+```
+
+### Prompt 4 — City kit, districts and streaming
+
+```text
+PHASE 4 — CITY PRODUCTION
+Build the original Solara Bay city from modular assets. Use the district plan in Section 1.4.
+
+First produce a polished Marina Crescent district with readable landmarks, sidewalks, intersections, shop fronts, waterfront, road signs, lighting, street props and one mission interior. Use original models and PBR materials. Then introduce chunk streaming, LOD0/LOD1/LOD2, async asset loading, unload/dispose and distant skyline silhouettes.
+
+Use InstancedMesh, shared materials, merged static meshes and texture atlases where they measurably reduce draw calls. Keep collision separate from render meshes. Do not place every asset in one giant scene file.
+
+Acceptance: the district has coherent art direction; chunk transitions do not stall or pop badly; collision and minimap match the visible layout; target Medium profile remains within the agreed frame budget.
+```
+
+### Prompt 5 — Traffic and pedestrians
+
+```text
+PHASE 5 — LIVING CITY
+Upgrade placeholder traffic and wandering pedestrians into scalable AI systems.
+
+Implement road graph, lane routing, direction, intersection rules, traffic lights, yielding, obstacle detection, recovery from blocked paths, pedestrian sidewalks/crossings, idle locations, group walking, district/time schedules, density scaling and simple contextual reactions.
+
+Use spatial partitioning and distance-based simulation LOD. Agents far from the player must be cheap to simulate. Use seeded deterministic behaviour for tests. The player must not be the only thing the NPCs react to.
+
+Acceptance: standard traffic routes do not deadlock; pedestrian navigation respects major obstacles; no excessive CPU load when the district is populated; density can be lowered from settings.
+```
+
+### Prompt 6 — Mission engine and narrative
+
+```text
+PHASE 6 — MISSION FRAMEWORK
+Create a reusable data-driven mission system. Do not hard-code new mission logic into main.js or the render loop.
+
+Support contact triggers, prerequisites, mission start state, objective graphs, reach/follow/collect/deliver/protect/race/escape/search/interact objectives, timers, optional conditions, fail/retry, checkpoint restart, dialogue, subtitle timing, reward grants and story flags. Add a mission summary screen and clear HUD objective updates.
+
+Build five original mission templates and at least three original missions in Marina Crescent/Old Lantern. Write original dialogue and avoid imitation of existing game characters or mission sequences.
+
+Acceptance: mission state is deterministic, save/load retains unlock/completion state, retry does not duplicate rewards, and each objective is testable independently.
+```
+
+### Prompt 7 — Police and witness system
+
+```text
+PHASE 7 — POLICE / WANTED SYSTEM
+Replace the one-car demonstration chase with a fair world-response system.
+
+Implement witness perception, report delay, heat levels, patrol/investigate/search/pursue/intercept/arrest/cooldown states, last-known-position logic, line-of-sight, pursuit distance, road awareness and clear HUD heat feedback. Do not let police track the player through walls or instantly know every position. Add performance-aware response tiers.
+
+Acceptance: test each heat level; demonstrate escape by breaking sight and leaving search radius; show what event raised heat; prove NPC/police logic is not omniscient; no police spawn directly in front of the player.
+```
+
+### Prompt 8 — Combat, damage and equipment
+
+```text
+PHASE 8 — COMBAT FOUNDATION
+Design an original combat system consistent with the game's tone. Add responsive melee first, then a small data-driven set of fictional ranged equipment if required by the story.
+
+Implement equipment slots, animation state, hit detection, damage routing, hit reactions, health/armour if designed, ammo/reload, pickup/drop, cover interaction and enemy AI using navigation/perception systems. Add accessibility controls for aim sensitivity, camera shake and reduced visual intensity. Keep violence effects restrained by default.
+
+Acceptance: no damage duplication, clear hit feedback, no input lock after interrupting an animation, ammo and health save correctly, and combat is frame-rate independent.
+```
+
+### Prompt 9 — Economy, property and customization
+
+```text
+PHASE 9 — ECONOMY AND PROGRESSION
+Implement a consistent money ledger, mission payout, shop catalogues, purchase validation, repair, vehicle ownership, garage storage, visual customization, safehouses, wardrobes, property unlocks and progression conditions.
+
+All transactions must be atomic from the game-state perspective and written to the save model. Use data-driven prices. Avoid fake shops or placeholder purchase buttons. Give the player a clear confirmation and result for every transaction.
+
+Acceptance: no negative/duplicated cash, no free purchase exploit, save migration passes, and purchased vehicles/properties persist after reload.
+```
+
+### Prompt 10 — World activities, boats and aircraft
+
+```text
+PHASE 10 — TRANSPORT AND SIDE ACTIVITIES
+Expand the world with reusable activity frameworks: races, courier routes, time trials, stunt challenges, cargo delivery, collectables and optional jobs. Add boats after the water system supports buoyancy/shore transitions. Add aircraft only after flight and landing controls are independently testable.
+
+Each activity must have a briefing, start trigger, objective, progress state, reward, fail/retry path and replay record. Use original routes and fictional brands. Avoid adding large vehicles that have no gameplay use.
+
+Acceptance: each activity is repeatable and score/reward results persist. Boat/aircraft movement is distinct and stable.
+```
+
+### Prompt 11 — Audio and radio
+
+```text
+PHASE 11 — ORIGINAL AUDIO
+Create the audio architecture: master/music/radio/ambience/world SFX/vehicle/voice/UI buses; spatial emitters; attenuation; reverb zones; ducking; pause/mute behaviour; subtitles; settings persistence.
+
+Use only original music, commissioned music or properly licensed tracks. Do not recreate, sample, remix or imitate a recognisable existing game's soundtrack or radio identity. Add placeholder-free sounds only when real licensed assets are present; otherwise clearly label missing audio as pending.
+
+Acceptance: each bus can be independently adjusted, audio does not clip, distance/indoor ambience behaves properly, and all licenses are documented.
+```
+
+### Prompt 12 — UI, map and accessibility
+
+```text
+PHASE 12 — COMPLETE GAME UI
+Expand the HUD and frontend into a coherent original interface. Add a full map with legend, discovered locations, mission markers, GPS route, settings, save slots, controls, audio, graphics and accessibility screens. Add gamepad/controller support and key remapping.
+
+Make all screens keyboard navigable, responsive and legible. Add subtitle size, UI scale, colour/contrast options, reduced motion, camera sensitivity and optional driving assists. Every button must have real behaviour or be explicitly disabled with a reason.
+
+Acceptance: no dead nav, no overflow at common aspect ratios, all settings persist, keyboard/gamepad operation both work, and reduced-motion actually removes/reduces the relevant effects.
+```
+
+### Prompt 13 — Visual quality and asset production
+
+```text
+PHASE 13 — ART QUALITY UPGRADE
+Compare the live game against the concept art and the art-direction rules. Identify the largest visual gaps and implement them in controlled batches.
+
+Replace primitives with original high-quality GLB models, consistent PBR material sets, detailed modular city assets, rigged characters, proper vehicle meshes and animation, realistic vegetation, water, wet surfaces, lighting and carefully tuned post-processing. Create LOD variants and compressed texture exports. Maintain original source files and license records.
+
+Do not attempt a fake improvement by placing a screenshot behind the game, drawing the whole map as a flat image, or adding a single giant texture. The player must still be moving through a real 3D world with collision and navigation.
+
+Acceptance: visual comparison demonstrates measurable improvement in model quality/material consistency/lighting; Low and Medium settings remain usable; no new major frame-time regression.
+```
+
+### Prompt 14 — Optimization and stability
+
+```text
+PHASE 14 — PERFORMANCE AUDIT
+Profile the full current game in stationary view, fast driving, dense traffic, populated market, police chase, combat, weather, chunk loading, pause/resume and long session.
+
+Find CPU and GPU bottlenecks. Implement only measured optimizations: batching, instancing, reuse/pooling, spatial queries, LOD, streaming, texture compression, adaptive resolution, shadow quality, simulation LOD and async work. Add memory and context-loss handling. Never use synchronous GPU readbacks in the hot path.
+
+Acceptance: provide before/after numbers, hardware/browser details, build hash, average FPS, 1% low, frame-time distribution, draw calls, triangles, texture/memory metrics and known bottlenecks. Do not claim “perfectly smooth” without evidence.
+```
+
+### Prompt 15 — QA, regression and release
+
+```text
+PHASE 15 — RELEASE READINESS
+Create and run a regression suite for boot, menu, input, character movement, vehicle entry/exit, driving, collision, mission start/progress/fail/retry/complete, police, economy, save/load/migration, settings, pause/resume, resize, offline load and WebGL recovery.
+
+Run npm install, npm run build and any project test/lint commands. Test production output under a subdirectory path and on target browsers. Verify all assets are local and correctly licensed. Check for dead UI, missing textures, console errors, unhandled promises, memory leaks and save corruption.
+
+Deliver release notes, setup instructions, known issues, performance test report and a clean project archive. Report exactly which tests ran and their results.
+
+Acceptance: no high-severity defects remain open; build succeeds; core flows work in production output; remaining limitations are documented honestly.
+```
+
+---
+
+## 10. Asset creation prompts for image / 3D / SVG workflows
+
+Use these prompts when asking the model or an art-generation tool for individual assets. The asset pipeline must create **usable assets**, not only attractive concept images.
+
+### 10.1 District concept-art prompt
+
+```text
+Create original concept art for SOLARA BAY: AFTERGLOW, a fictional 1986 coastal metropolis. Depict [DISTRICT NAME] at [TIME OF DAY] from [CAMERA ANGLE]. Follow the project's palette: sunset amber, coral, dusty rose, petrol blue, deep navy and restrained violet neon. Include original signage, architecture and vehicles only. Do not reproduce any existing game's map, landmarks, interface, logos, characters or recognizable compositions. The image is a mood and layout reference, not a final game texture. Clearly communicate road hierarchy, landmarks, skyline layers, material mood and navigable spaces.
+```
+
+### 10.2 3D asset brief template
+
+```text
+Create an original production-ready 3D asset for SOLARA BAY: AFTERGLOW.
+Asset: [NAME]
+Use: [gameplay / background / prop / vehicle / character]
+Scale: metres, Y-up, forward +Z unless the project asset convention specifies otherwise.
+Required deliverables: editable source project, clean GLB export, PBR textures, collision proxy, LODs where required, thumbnail, material notes and license/source metadata.
+Technical requirements: clean topology, correct pivot, no hidden duplicate meshes, efficient material count, sensible texture sizes, correct normals, no non-manifold geometry, named materials and no unnecessary internal geometry.
+Animation (if any): named clips, consistent root motion policy, loop metadata, transition notes and rig constraints.
+Never copy a recognizable protected design. Never provide only a rendered image when a real 3D asset is requested.
+```
+
+### 10.3 SVG icon prompt
+
+```text
+Create a coherent original SVG icon set for SOLARA BAY: AFTERGLOW. Each icon must use a 24x24 viewBox, simple paths, rounded joins, currentColor, no external fonts, no filters, no embedded raster, and no proprietary brand symbols. Provide semantic symbol IDs and keep strokes consistent. Required symbols: player, car, boat, aircraft, mission, map, cash, health, wanted, garage, property, radio, settings, save, pause, resume, target, checkpoint and warning. Deliver clean editable SVG source.
+```
+
+### 10.4 UI motion prompt
+
+```text
+Design motion for the existing SOLARA BAY UI. Keep motion purposeful and short: 160–260 ms for menu transitions, 100–180 ms for hover/focus feedback, 250–400 ms for major panels. Use opacity and transform rather than triggering repeated layout. Respect reduced-motion settings. Avoid constant pulsing, distracting shake or motion that obscures driving information. Describe timings, easing, trigger, exit behaviour and accessibility fallback for each animation.
+```
+
+### 10.5 Audio brief template
+
+```text
+Create an original audio asset for SOLARA BAY: AFTERGLOW. Asset: [NAME]. Context: [SCENE / VEHICLE / UI / DISTRICT]. Duration: [LENGTH]. Mood: warm coastal noir with an original 1980s-inspired electronic palette, but no imitation of an existing track, artist, film score or game radio. Deliver clean WAV source and compressed runtime format, sample rate/bit depth, loop points if applicable, loudness target, stems if useful, and license/ownership record.
+```
+
+---
+
+## 11. QA checklist
+
+### 11.1 Boot and renderer
+
+- [ ] App displays a useful WebGL 2 unsupported message when necessary.
+- [ ] Loading state reports progress or a useful failure; it never hangs silently.
+- [ ] Shader warm-up failure does not crash the whole game.
+- [ ] Canvas resizes correctly and does not stretch the camera.
+- [ ] Tab hide/show does not cause a huge movement/physics jump.
+- [ ] Pause stops simulation and resume restarts it cleanly.
+- [ ] WebGL context loss is detected and handled.
+
+### 11.2 Player and camera
+
+- [ ] WASD and arrow keys work.
+- [ ] Sprint changes speed without breaking animation.
+- [ ] Character collision stops wall penetration.
+- [ ] Camera mouse look works after a user gesture.
+- [ ] Pointer unlock/pause works with Esc.
+- [ ] Camera does not clip through close buildings/vehicles.
+- [ ] No stuck movement after window loses focus.
+
+### 11.3 Vehicle
+
+- [ ] F enters only within range.
+- [ ] F exits without placing the player inside a wall or car body.
+- [ ] Acceleration, reverse, steering and handbrake work.
+- [ ] Wheel motion follows vehicle speed.
+- [ ] Collision cannot launch the vehicle into infinity.
+- [ ] Vehicle camera remains usable after mouse input.
+
+### 11.4 Mission / police / progression
+
+- [ ] Mission starts only near its contact.
+- [ ] Checkpoints appear in world and map.
+- [ ] Checkpoint progression updates the objective.
+- [ ] Timer failure resets mission state correctly.
+- [ ] Completion grants reward exactly once.
+- [ ] Police pursuit stops after success/failure.
+- [ ] Save/load retains cash, health, position and completed-job count.
+
+### 11.5 UI / performance
+
+- [ ] HUD text is legible on 16:9 and narrow windows.
+- [ ] Minimap position tracks the player.
+- [ ] Pause/save/completion buttons work.
+- [ ] No dead controls or inaccessible keyboard focus.
+- [ ] No severe console errors or unhandled promise rejections.
+- [ ] Sustained performance is measured in at least three quality tiers.
+- [ ] Memory does not grow without bound in a 20-minute session.
+
+---
+
+## 12. Project file map
+
+```text
+solara-bay-webgame/
+├── index.html
+├── package.json
+├── vite.config.js
+├── README.md
+├── AGENT.md                         # handoff and operating rules for future coding agents
+├── MASTER_BUILD_PLAN.md             # master bible, V2 expansion, all prompts and complete source appendices
+├── V2_EXPANSION.md                  # standalone full gameplay/technical expansion bible
+├── NEMOTRON_PROMPT_PACK_V2.md       # standalone copy/paste milestone prompts
+├── ASSET_PRODUCTION_BIBLE.md        # exact original art/model/animation/audio asset briefs
+├── ASSET_LICENSES.md
+├── BUILD_STATUS.md
+├── public/assets/
+│   ├── solara-bay-key-art.png
+│   ├── solara-bay-key-art.webp
+│   ├── solara-mark.svg
+│   ├── solara-wordmark.svg
+│   ├── ui-icons.svg
+│   ├── solara-world-layout.svg      # original district planning diagram
+│   └── gameplay-icons.svg           # original gameplay icon symbols
+└── src/
+    ├── main.js                      # current playable vertical-slice logic
+    └── style.css                    # current responsive UI and motion styling
+```
+
+As the project grows, create the modular source tree described in Section 4.2. Keep the present vertical-slice files in the repository history so you can compare behaviour during refactoring.
+
+---
+
+## 13. Implementation status and release checklist
+
+| Deliverable | Status |
+|---|---|
+| Game concept and original identity | Drafted |
+| Master game bible | Included |
+| Full feature target matrix | Included |
+| Production phases and acceptance gates | Included |
+| NVIDIA Nemotron master prompt | Included |
+| Phase-by-phase copy/paste prompts | Included |
+| Art / SVG / audio prompt templates | Included |
+| Original key art | Included (PNG + WebP) |
+| Original logos / SVG symbols | Included |
+| Starter browser project | Included |
+| Walking + driving + mission vertical slice | Implemented in source; needs local browser verification |
+| npm production build | Not verified in this environment; dependency install did not complete |
+| Full GTA-scale game | Not complete; multi-phase production work remains |
+
+**Before calling the next build playable:** run `npm install`, `npm run build`, start `npm run dev`, complete the first-play instructions in Section 3.4, and fix all runtime errors. Then record browser/GPU/resolution and measured frame rate.
+
+---
+
+## 14. Appendix A — package.json
+
+```json
+{
+  "name": "solara-bay-afterglow",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "vite": "8.4.1"
+  }
+}
+```
+
+## 15. Appendix B — vite.config.js
+
+```js
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  base: './',
+  server: { host: '0.0.0.0', port: 5173, strictPort: true },
+  build: {
+    target: 'es2022',
+    sourcemap: true,
+    assetsInlineLimit: 4096,
+    chunkSizeWarningLimit: 1200
+  }
+});
+```
+
+## 16. Appendix C — index.html
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#07111e" />
+    <meta name="description" content="Solara Bay: Afterglow — an original open-world browser game prototype." />
+    <title>Solara Bay: Afterglow</title>
+    <style>:root{--start-image:url("./assets/solara-bay-key-art.webp")}</style>
+    <link rel="icon" type="image/svg+xml" href="./assets/solara-mark.svg" />
+  </head>
+  <body>
+    <div id="game-shell">
+      <canvas id="game-canvas" aria-label="Solara Bay 3D game view"></canvas>
+      <div id="vignette"></div>
+      <header class="topbar">
+        <div class="brand-lockup">
+          <img src="./assets/solara-mark.svg" alt="Solara Bay" class="brand-mark" />
+          <div><span class="brand-name">SOLARA BAY</span><span class="brand-sub">AFTERGLOW / 1986</span></div>
+        </div>
+        <div class="top-actions"><span id="clock-readout">19:42</span><span class="top-dot"></span><span id="district-label">MARINA DISTRICT</span><button id="pause-button" class="icon-button" aria-label="Pause game" title="Pause (Esc)">Ⅱ</button></div>
+      </header>
+
+      <section class="hud-left" aria-live="polite">
+        <div class="mission-eyebrow"><span class="eyebrow-line"></span> CURRENT OBJECTIVE</div>
+        <div id="mission-title">THE CITY IS YOURS</div>
+        <div id="mission-copy">Explore the waterfront. Find the orange coupe or take a walk.</div>
+        <div class="mission-progress"><span id="mission-progress-bar"></span></div>
+        <div id="mission-count" class="micro-copy">FREE ROAM · NO ACTIVE JOB</div>
+      </section>
+
+      <aside class="hud-right">
+        <div class="minimap-frame"><canvas id="minimap" width="220" height="220"></canvas><div class="map-north">N</div></div>
+        <div class="district-chip"><span class="pulse-dot"></span><span id="map-district">MARINA DISTRICT</span></div>
+      </aside>
+
+      <div class="hud-bottom-left">
+        <div class="stat-block"><span class="stat-label">CASH</span><span id="cash-value" class="stat-value">$2,450</span></div>
+        <div class="stat-block"><span class="stat-label">VITALS</span><div class="health-track"><span id="health-fill"></span></div><span id="health-value" class="stat-small">100%</span></div>
+      </div>
+
+      <div class="hud-bottom-right">
+        <div class="wanted-row" id="wanted-row" aria-label="Wanted level"><span class="wanted-label">HEAT</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span></div>
+        <div class="vehicle-readout"><span id="vehicle-state">ON FOOT</span><strong id="speed-value">0</strong><span class="speed-unit">KM/H</span></div>
+      </div>
+
+      <div id="interaction-prompt" class="interaction-prompt hidden"><kbd>F</kbd><span>ENTER VEHICLE</span></div>
+      <div id="toast" class="toast hidden"></div>
+      <div id="fps-counter" class="fps-counter">FPS --</div>
+
+      <section id="start-screen" class="screen-layer">
+        <div class="start-backdrop"></div>
+        <div class="start-content">
+          <div class="edition-tag"><span></span> AN ORIGINAL OPEN-WORLD SANDBOX</div>
+          <img src="./assets/solara-wordmark.svg" class="wordmark" alt="Solara Bay Afterglow" />
+          <p class="start-kicker">THE COAST IS CALLING.</p>
+          <p class="start-description">A city of neon evenings, open roads, restless ambitions and second chances. Your story starts at the waterline.</p>
+          <button id="start-button" class="primary-button"><span>ENTER SOLARA</span><b>↗</b></button>
+          <div class="start-footnote">PROTOTYPE BUILD 0.1 · DESKTOP KEYBOARD + MOUSE</div>
+        </div>
+        <div class="start-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE / DRIVE</span><span><kbd>F</kbd> VEHICLE</span><span><kbd>E</kbd> INTERACT</span><span><kbd>SHIFT</kbd> SPRINT</span><span><kbd>ESC</kbd> PAUSE</span></div>
+      </section>
+
+      <section id="pause-screen" class="screen-layer hidden">
+        <div class="pause-card">
+          <div class="edition-tag"><span></span> SOLARA BAY / PAUSED</div>
+          <h1>Take a breath.</h1>
+          <p>Your city will be right here.</p>
+          <button id="resume-button" class="primary-button"><span>RESUME GAME</span><b>↗</b></button>
+          <button id="save-button" class="secondary-button">SAVE LOCAL PROGRESS</button>
+          <div class="pause-hint">Press ESC to return to the streets.</div>
+        </div>
+      </section>
+
+      <section id="mission-complete" class="screen-layer hidden">
+        <div class="pause-card completion-card">
+          <div class="edition-tag"><span></span> JOB COMPLETE</div>
+          <h1>Clean run.</h1>
+          <p id="completion-copy">The city noticed. You made it count.</p>
+          <button id="continue-button" class="primary-button"><span>BACK TO THE CITY</span><b>↗</b></button>
+        </div>
+      </section>
+      <div id="loading-screen" class="loading-screen"><div class="loading-emblem">SB</div><span>BUILDING THE CITY</span><div class="loading-track"><i></i></div></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
+```
+
+## 17. Appendix D — src/main.js (complete prototype source)
+
+```js
+import * as THREE from 'three';
+import './style.css';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('game-canvas');
+const minimap = $('minimap');
+const mapCtx = minimap.getContext('2d');
+const ui = {
+  loading: $('loading-screen'), start: $('start-screen'), pause: $('pause-screen'), complete: $('mission-complete'),
+  startButton: $('start-button'), pauseButton: $('pause-button'), resumeButton: $('resume-button'), saveButton: $('save-button'), continueButton: $('continue-button'),
+  missionTitle: $('mission-title'), missionCopy: $('mission-copy'), missionProgress: $('mission-progress-bar'), missionCount: $('mission-count'),
+  cash: $('cash-value'), health: $('health-fill'), healthValue: $('health-value'), wanted: $('wanted-row'), vehicleState: $('vehicle-state'), speed: $('speed-value'),
+  prompt: $('interaction-prompt'), toast: $('toast'), clock: $('clock-readout'), district: $('district-label'), mapDistrict: $('map-district'), fps: $('fps-counter'), completionCopy: $('completion-copy')
+};
+
+const WORLD_SIZE = 252;
+const ROAD_GAP = 30;
+const ROAD_WIDTH = 12;
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (min, max) => min + Math.random() * (max - min);
+const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+} catch (error) {
+  const loading = $('loading-screen');
+  loading.innerHTML = '<div class="loading-emblem">!</div><span>WEBGL 2 IS UNAVAILABLE</span><small style="letter-spacing:0;color:#b9c2cf;max-width:320px;text-align:center">Enable hardware acceleration and use a modern browser with WebGL 2 support, then reload.</small>';
+  throw error;
+}
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf5a789);
+scene.fog = new THREE.FogExp2(0x9d7180, 0.0032);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 420);
+camera.position.set(0, 7, 64);
+
+const hemi = new THREE.HemisphereLight(0xffd9c0, 0x233247, 1.65);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffc59b, 3.1);
+sun.position.set(-75, 115, 55);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -115;
+sun.shadow.camera.right = 115;
+sun.shadow.camera.top = 115;
+sun.shadow.camera.bottom = -115;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 260;
+sun.shadow.bias = -0.00025;
+scene.add(sun);
+
+const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+const shared = {
+  ground: mat(0x777d7d), road: mat(0x202833, 0.96), sidewalk: mat(0xa0a2a0), lane: mat(0xf5d3a6, 0.7, 0.05),
+  white: mat(0xe9e9e4, 0.5), dark: mat(0x111722, 0.7), glass: new THREE.MeshPhysicalMaterial({ color: 0x5f9ca7, roughness: 0.22, metalness: 0.25, transparent: true, opacity: 0.78 }),
+  palm: mat(0x245d4e), trunk: mat(0x88654d),
+};
+
+const buildingCollision = [];
+const traffic = [];
+const pedestrians = [];
+const palmRecords = [];
+let trafficBodyMesh = null, trafficCabinMesh = null;
+let pedestrianBodyMesh = null, pedestrianHeadMesh = null;
+const tempObject = new THREE.Object3D();
+const worldGroup = new THREE.Group();
+scene.add(worldGroup);
+
+function createFacadeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 512;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 256, 512);
+  g.addColorStop(0, '#5d6574'); g.addColorStop(0.55, '#313d50'); g.addColorStop(1, '#182537');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 512);
+  ctx.fillStyle = 'rgba(255,255,255,.1)';
+  for (let x = 0; x <= 256; x += 64) ctx.fillRect(x, 0, 3, 512);
+  for (let y = 0; y <= 512; y += 64) ctx.fillRect(0, y, 256, 3);
+  for (let y = 12; y < 500; y += 32) {
+    for (let x = 10; x < 250; x += 32) {
+      const n = Math.random();
+      ctx.fillStyle = n > 0.35 ? (n > 0.8 ? 'rgba(255,205,148,.92)' : 'rgba(167,208,219,.54)') : 'rgba(9,17,30,.85)';
+      ctx.fillRect(x, y, 18, 19);
+      ctx.fillStyle = 'rgba(255,255,255,.13)'; ctx.fillRect(x + 2, y + 2, 14, 1);
+    }
+  }
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  return texture;
+}
+
+function addGroundAndCoast() {
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE), shared.ground);
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.16; ground.receiveShadow = true; worldGroup.add(ground);
+  const promenade = new THREE.Mesh(new THREE.PlaneGeometry(35, WORLD_SIZE), mat(0xb5a89b, 0.95));
+  promenade.rotation.x = -Math.PI / 2; promenade.position.set(-111, -0.105, 0); worldGroup.add(promenade);
+  const waterUniforms = { uTime: { value: 0 } };
+  const waterMat = new THREE.ShaderMaterial({
+    uniforms: waterUniforms,
+    vertexShader: `varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    fragmentShader: `uniform float uTime; varying vec2 vUv; void main(){float a=sin(vUv.x*42.0+uTime*0.55)*0.035+sin(vUv.y*65.0-uTime*0.7)*0.025;float glint=pow(max(0.0,sin((vUv.x+vUv.y)*72.0+uTime)),18.0)*0.11;vec3 deep=vec3(0.025,0.15,0.23);vec3 light=vec3(0.16,0.38,0.46);vec3 col=mix(deep,light,clamp(vUv.y*0.6+0.2+a+glint,0.0,1.0));gl_FragColor=vec4(col,1.0);}`
+  });
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(130, WORLD_SIZE + 25, 1, 1), waterMat);
+  water.rotation.x = -Math.PI / 2; water.position.set(-193, -0.24, 0); worldGroup.add(water);
+  worldGroup.userData.waterUniforms = waterUniforms;
+
+  // Road strips are batched into one mesh per direction.
+  const roadGeo = new THREE.PlaneGeometry(WORLD_SIZE, ROAD_WIDTH);
+  const roadsX = new THREE.InstancedMesh(roadGeo, shared.road, 7);
+  const roadsZ = new THREE.InstancedMesh(roadGeo, shared.road, 7);
+  for (let i = -3; i <= 3; i++) {
+    tempObject.position.set(0, -0.095, i * ROAD_GAP); tempObject.rotation.set(-Math.PI / 2, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); roadsX.setMatrixAt(i + 3, tempObject.matrix);
+    tempObject.position.set(i * ROAD_GAP, -0.094, 0); tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2); tempObject.updateMatrix(); roadsZ.setMatrixAt(i + 3, tempObject.matrix);
+  }
+  roadsX.instanceMatrix.needsUpdate = true; roadsZ.instanceMatrix.needsUpdate = true; worldGroup.add(roadsX, roadsZ);
+  const dashGeo = new THREE.BoxGeometry(3.2, 0.035, 0.16);
+  const dashCount = 7 * 16 * 2;
+  const dashes = new THREE.InstancedMesh(dashGeo, shared.lane, dashCount);
+  let d = 0;
+  for (let laneIndex = -3; laneIndex <= 3; laneIndex++) {
+    for (let k = -8; k < 8; k++) {
+      tempObject.position.set(k * 15 + 7.5, -0.06, laneIndex * ROAD_GAP); tempObject.rotation.set(0, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); dashes.setMatrixAt(d++, tempObject.matrix);
+      tempObject.position.set(laneIndex * ROAD_GAP, -0.06, k * 15 + 7.5); tempObject.rotation.set(0, Math.PI / 2, 0); tempObject.updateMatrix(); dashes.setMatrixAt(d++, tempObject.matrix);
+    }
+  }
+  dashes.count = d; dashes.instanceMatrix.needsUpdate = true; worldGroup.add(dashes);
+
+  // Boardwalk piers and small marina platforms.
+  for (let i = 0; i < 4; i++) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(10, 0.45, 24 + i * 4), mat(0x8a7969));
+    pier.position.set(-94, 0.05, -78 + i * 50); worldGroup.add(pier);
+    for (let j = 0; j < 5; j++) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(.22, .27, 2.6, 6), shared.trunk);
+      post.position.set(-98.7, -1.0, -86 + i * 50 + j * 5); worldGroup.add(post);
+    }
+  }
+}
+
+function addBuildings() {
+  const texture = createFacadeTexture();
+  const buildingMat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.88, metalness: 0.06 });
+  const maxBuildings = 80;
+  const buildings = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), buildingMat, maxBuildings);
+  buildings.castShadow = false; buildings.receiveShadow = true;
+  let count = 0;
+  const palettes = [0xc4a4a0, 0x91a6b2, 0xc6b78f, 0x9e95ba, 0xb0a49a, 0x849b93];
+  for (let bx = -4; bx < 4; bx++) {
+    for (let bz = -4; bz < 4; bz++) {
+      const centerX = bx * ROAD_GAP + ROAD_GAP / 2;
+      const centerZ = bz * ROAD_GAP + ROAD_GAP / 2;
+      if (centerX < -55 && Math.random() < 0.86) continue; // open promenade and beach edge
+      if (Math.abs(centerX) < 25 && Math.abs(centerZ) < 25 && Math.random() < 0.7) continue; // central civic plaza
+      const width = rand(8, 15.5), depth = rand(8, 15.5), height = rand(15, centerX > 45 ? 70 : 48);
+      const x = centerX + rand(-3.2, 3.2), z = centerZ + rand(-3.2, 3.2);
+      tempObject.position.set(x, height / 2 - 0.12, z);
+      tempObject.rotation.set(0, Math.round(rand(0, 3)) * Math.PI / 2, 0);
+      tempObject.scale.set(width, height, depth); tempObject.updateMatrix();
+      buildings.setMatrixAt(count, tempObject.matrix);
+      const palette = palettes[Math.floor(Math.random() * palettes.length)];
+      const tint = new THREE.Color(palette); tint.multiplyScalar(rand(.82, 1.12));
+      buildings.setColorAt(count, tint);
+      buildingCollision.push({ x, z, hx: width * .5 + 1.5, hz: depth * .5 + 1.5, h: height });
+      count++;
+    }
+  }
+  buildings.count = count; buildings.instanceMatrix.needsUpdate = true; if (buildings.instanceColor) buildings.instanceColor.needsUpdate = true;
+  worldGroup.add(buildings);
+
+  // Low-rise marina shops are built separately to break up the skyline.
+  for (let i = 0; i < 9; i++) {
+    const x = -77 + (i % 3) * 10, z = -90 + Math.floor(i / 3) * 72;
+    if (x < -62) {
+      const shop = new THREE.Mesh(new THREE.BoxGeometry(7, 5 + (i % 2) * 2, 9), mat([0xc78e77,0x8d9ca6,0xb6a084][i % 3]));
+      shop.position.set(x, shop.geometry.parameters.height / 2, z); shop.castShadow = true; worldGroup.add(shop);
+      buildingCollision.push({ x, z, hx: 4.8, hz: 5.8, h: 7 });
+    }
+  }
+}
+
+function addPalm(x, z, scale = 1) {
+  palmRecords.push({ x, z, scale, lean: rand(-.08, .08) });
+}
+
+function buildPalmInstances() {
+  if (!palmRecords.length) return;
+  const trunkGeo = new THREE.CylinderGeometry(.22, .36, 5.2, 7);
+  const leafGeo = new THREE.ConeGeometry(.45, 4.8, 5, 1);
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x28634d, roughness: .84, side: THREE.DoubleSide });
+  const trunks = new THREE.InstancedMesh(trunkGeo, shared.trunk, palmRecords.length);
+  const leaves = new THREE.InstancedMesh(leafGeo, leafMat, palmRecords.length * 7);
+  trunks.castShadow = false; leaves.castShadow = false;
+  let leafIndex = 0;
+  for (let i = 0; i < palmRecords.length; i++) {
+    const p = palmRecords[i];
+    tempObject.position.set(p.x, 2.5 * p.scale, p.z);
+    tempObject.rotation.set(0, 0, p.lean); tempObject.scale.set(p.scale, p.scale, p.scale); tempObject.updateMatrix();
+    trunks.setMatrixAt(i, tempObject.matrix);
+    for (let j = 0; j < 7; j++) {
+      const a = (j / 7) * Math.PI * 2;
+      tempObject.position.set(p.x + Math.cos(a) * 1.65 * p.scale, 5.15 * p.scale, p.z + Math.sin(a) * 1.65 * p.scale);
+      tempObject.rotation.set(Math.sin(a) * .72, a, -Math.cos(a) * .72);
+      tempObject.scale.set(p.scale, p.scale, p.scale); tempObject.updateMatrix();
+      leaves.setMatrixAt(leafIndex++, tempObject.matrix);
+    }
+  }
+  trunks.instanceMatrix.needsUpdate = true; leaves.instanceMatrix.needsUpdate = true;
+  worldGroup.add(trunks, leaves);
+}
+
+function addStreetFurniture() {
+  for (let i = 0; i < 22; i++) {
+    const x = -98 + Math.random() * 20;
+    const z = -112 + i * 10 + rand(-2, 2);
+    addPalm(x, z, rand(.82, 1.08));
+  }
+  for (let i = 0; i < 12; i++) {
+    const x = -48 + (i % 4) * 14;
+    const z = -42 + Math.floor(i / 4) * 35;
+    addPalm(x, z, rand(.76, .95));
+  }
+  buildPalmInstances();
+
+  // Repeated lamps are instanced; avoid dozens of real-time point lights.
+  const poleGeo = new THREE.CylinderGeometry(.09, .13, 5.6, 6);
+  const poleMat = mat(0x34414a, .5, .38);
+  const armGeo = new THREE.BoxGeometry(1.7, .12, .12);
+  const lampGeo = new THREE.SphereGeometry(.24, 8, 6);
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0xffd29b, emissive: 0xff9f63, emissiveIntensity: 1.4 });
+  const positions = [];
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+    if (Math.random() < .35) continue;
+    positions.push({ x: i * ROAD_GAP + 8.3, z: j * ROAD_GAP + 8.3 });
+  }
+  const poles = new THREE.InstancedMesh(poleGeo, poleMat, positions.length);
+  const arms = new THREE.InstancedMesh(armGeo, poleMat, positions.length);
+  const lamps = new THREE.InstancedMesh(lampGeo, lampMat, positions.length);
+  positions.forEach((p, i) => {
+    tempObject.position.set(p.x, 2.8, p.z); tempObject.rotation.set(0, 0, 0); tempObject.scale.set(1,1,1); tempObject.updateMatrix(); poles.setMatrixAt(i, tempObject.matrix);
+    tempObject.position.set(p.x + .7, 5.35, p.z); tempObject.updateMatrix(); arms.setMatrixAt(i, tempObject.matrix);
+    tempObject.position.set(p.x + 1.45, 5.2, p.z); tempObject.updateMatrix(); lamps.setMatrixAt(i, tempObject.matrix);
+  });
+  poles.instanceMatrix.needsUpdate = true; arms.instanceMatrix.needsUpdate = true; lamps.instanceMatrix.needsUpdate = true;
+  worldGroup.add(poles, arms, lamps);
+  // A few local lights add warmth without multiplying lights across the full grid.
+  for (const p of [{x:-91,z:-72},{x:-91,z:32},{x:-45,z:2},{x:53,z:-45}]) {
+    const glow = new THREE.PointLight(0xffa66e, .42, 12, 2); glow.position.set(p.x,5.1,p.z); worldGroup.add(glow);
+  }
+}
+
+function makeHumanoid(clothing = 0x315c67, isPlayer = false) {
+  const group = new THREE.Group();
+  const bodyMat = mat(clothing, .77, .02);
+  const skinMat = mat(0xd5a47f, .88);
+  const pantsMat = mat(0x202a36, .9);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(.64, .78, .36), bodyMat); torso.position.y = 1.28; torso.castShadow = true; group.add(torso);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(.22, 12, 10), skinMat); head.position.y = 1.86; head.castShadow = true; group.add(head);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(.225, 10, 7, 0, Math.PI * 2, 0, Math.PI * .54), mat(0x2a2020)); hair.position.y = 1.94; group.add(hair);
+  const hips = new THREE.Mesh(new THREE.BoxGeometry(.52, .24, .34), pantsMat); hips.position.y = .82; group.add(hips);
+  const limbGeo = new THREE.CylinderGeometry(.105, .13, .7, 7);
+  const armL = new THREE.Group(); armL.position.set(-.42, 1.55, 0); const armLM = new THREE.Mesh(limbGeo, skinMat); armLM.position.y = -.34; armL.add(armLM); group.add(armL);
+  const armR = new THREE.Group(); armR.position.set(.42, 1.55, 0); const armRM = new THREE.Mesh(limbGeo, skinMat); armRM.position.y = -.34; armR.add(armRM); group.add(armR);
+  const legGeo = new THREE.CylinderGeometry(.13, .14, .76, 7);
+  const legL = new THREE.Group(); legL.position.set(-.17, .76, 0); const legLM = new THREE.Mesh(legGeo, pantsMat); legLM.position.y = -.38; legL.add(legLM); group.add(legL);
+  const legR = new THREE.Group(); legR.position.set(.17, .76, 0); const legRM = new THREE.Mesh(legGeo, pantsMat); legRM.position.y = -.38; legR.add(legR);
+  group.add(legR);
+  group.userData = { armL, armR, legL, legR, torso, walkPhase: Math.random() * Math.PI * 2, isPlayer };
+  return group;
+}
+
+function makeCar(color = 0xd54d46, police = false) {
+  const group = new THREE.Group();
+  const paint = new THREE.MeshStandardMaterial({ color, roughness: .3, metalness: .48 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, .62, 4.15), paint);
+  body.position.y = .76; body.castShadow = true; group.add(body);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.64, .72, 2.12), mat(police ? 0x2b3540 : 0x7e9ca5, .26, .16, { transparent: true, opacity: .8 }));
+  cabin.position.set(0, 1.37, -.18); cabin.castShadow = true; group.add(cabin);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.62, .13, 1.8), paint); roof.position.set(0, 1.76, -.18); group.add(roof);
+  const bump = new THREE.Mesh(new THREE.BoxGeometry(2.16, .18, .3), mat(0x242d35, .55, .25));
+  bump.position.set(0, .48, 2.08); group.add(bump); const bump2 = bump.clone(); bump2.position.z = -2.08; group.add(bump2);
+  const wheelGeo = new THREE.CylinderGeometry(.42, .42, .28, 12);
+  const wheels = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const wheel = new THREE.Mesh(wheelGeo, mat(0x15191e, .95)); wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(sx * 1.08, .46, sz * 1.3); wheel.castShadow = true; group.add(wheel); wheels.push(wheel);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(.18, .18, .3, 10), mat(0x9da7aa, .35, .6)); hub.rotation.z = Math.PI / 2; hub.position.copy(wheel.position); group.add(hub);
+  }
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xffefcb, emissive: 0xffc36d, emissiveIntensity: .85 });
+  for (const x of [-.7, .7]) { const light = new THREE.Mesh(new THREE.BoxGeometry(.36, .18, .08), headMat); light.position.set(x, .84, 2.11); group.add(light); }
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff655d, emissive: 0xd83232, emissiveIntensity: .7 });
+  for (const x of [-.7, .7]) { const light = new THREE.Mesh(new THREE.BoxGeometry(.36, .18, .08), tailMat); light.position.set(x, .84, -2.11); group.add(light); }
+  if (police) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(.9, .15, .3), mat(0x1c2632)); bar.position.set(0, 1.88, -.15); group.add(bar);
+    const red = new THREE.Mesh(new THREE.BoxGeometry(.36, .14, .24), new THREE.MeshStandardMaterial({ color: 0xff404b, emissive: 0xff1026, emissiveIntensity: 1.7 })); red.position.set(-.25, 1.98, -.15); group.add(red);
+    const blue = new THREE.Mesh(new THREE.BoxGeometry(.36, .14, .24), new THREE.MeshStandardMaterial({ color: 0x409bff, emissive: 0x165aff, emissiveIntensity: 1.7 })); blue.position.set(.25, 1.98, -.15); group.add(blue);
+    group.userData.siren = [red, blue];
+  }
+  group.userData.wheels = wheels;
+  return group;
+}
+
+function buildCity() {
+  addGroundAndCoast();
+  addBuildings();
+  addStreetFurniture();
+  const sunBall = new THREE.Mesh(new THREE.SphereGeometry(7.5, 24, 16), new THREE.MeshBasicMaterial({ color: 0xffbd8f }));
+  sunBall.position.set(-80, 65, -145); worldGroup.add(sunBall);
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(12, 20, 16), new THREE.MeshBasicMaterial({ color: 0xffa57e, transparent: true, opacity: .12, side: THREE.BackSide }));
+  halo.position.copy(sunBall.position); worldGroup.add(halo);
+  // A low-rise marina sign; all lettering is original and generated locally.
+  const signCanvas = document.createElement('canvas'); signCanvas.width = 512; signCanvas.height = 128;
+  const sctx = signCanvas.getContext('2d'); sctx.fillStyle = '#172b39'; sctx.fillRect(0,0,512,128); sctx.strokeStyle = '#ffb58d'; sctx.lineWidth = 5; sctx.strokeRect(5,5,502,118);
+  sctx.fillStyle = '#ffe0bd'; sctx.font = '800 43px Arial'; sctx.textAlign = 'center'; sctx.fillText('SOLARA MARINA', 256, 78);
+  const signTexture = new THREE.CanvasTexture(signCanvas); signTexture.colorSpace = THREE.SRGBColorSpace;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(13,.12,2.8), mat(0x263b48)); board.position.set(-68,6,-110); worldGroup.add(board);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(12.8,2.4), new THREE.MeshBasicMaterial({ map: signTexture })); sign.position.set(-68,6,-108.54); worldGroup.add(sign);
+}
+
+function collidesWithBuildings(pos, radius = .65) {
+  if (Math.abs(pos.x) > 120 || Math.abs(pos.z) > 120) return true;
+  for (const b of buildingCollision) {
+    if (Math.abs(pos.x - b.x) < b.hx + radius && Math.abs(pos.z - b.z) < b.hz + radius) return true;
+  }
+  return false;
+}
+
+const player = makeHumanoid(0xc27d55, true);
+player.position.set(0, 0, 53); scene.add(player);
+const playerState = { velocity: v3(), yaw: 0, health: 100, cash: 2450, wanted: 0, inVehicle: false, moving: false };
+
+const playerCar = makeCar(0xd94d45, false);
+playerCar.position.set(5, 0, 53); scene.add(playerCar);
+const carState = { velocity: 0, yaw: 0, steer: 0, maxSpeed: 42, boost: 0 };
+
+const policeCar = makeCar(0x263c60, true); policeCar.visible = false; scene.add(policeCar);
+const policeState = { active: false, velocity: 0, lastSiren: 0 };
+
+function addTraffic() {
+  const count = 9;
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .42, metalness: .2 });
+  const cabinMat = new THREE.MeshStandardMaterial({ color: 0x638795, roughness: .28, metalness: .12, transparent: true, opacity: .78 });
+  trafficBodyMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9,.58,3.8), bodyMat, count);
+  trafficCabinMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.48,.62,1.9), cabinMat, count);
+  const bodyColors = [0x7396a6,0xc6a16b,0x5f6f87,0xb9bab1,0x3e796f];
+  for (let i = 0; i < count; i++) {
+    const axis = i % 2 === 0 ? 'x' : 'z';
+    const lane = (Math.floor(i / 2) % 5 - 2) * ROAD_GAP;
+    const dir = i % 3 === 0 ? -1 : 1;
+    const x = axis === 'x' ? rand(-112,112) : lane + (dir > 0 ? -3.2 : 3.2);
+    const z = axis === 'z' ? rand(-112,112) : lane + (dir > 0 ? 3.2 : -3.2);
+    const yaw = axis === 'x' ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (dir > 0 ? 0 : Math.PI);
+    traffic.push({ position: v3(x,0,z), axis, lane, dir, speed: rand(5,10), yaw, color: bodyColors[i % bodyColors.length], phase: Math.random()*10 });
+    tempObject.position.set(x,.36,z); tempObject.rotation.set(0,yaw,0); tempObject.scale.set(1,1,1); tempObject.updateMatrix(); trafficBodyMesh.setMatrixAt(i,tempObject.matrix);
+    tempObject.position.set(x,.91,z-.12); tempObject.updateMatrix(); trafficCabinMesh.setMatrixAt(i,tempObject.matrix);
+    trafficBodyMesh.setColorAt(i,new THREE.Color(bodyColors[i % bodyColors.length]));
+  }
+  trafficBodyMesh.instanceMatrix.needsUpdate = true; trafficCabinMesh.instanceMatrix.needsUpdate = true;
+  if (trafficBodyMesh.instanceColor) trafficBodyMesh.instanceColor.needsUpdate = true;
+  scene.add(trafficBodyMesh,trafficCabinMesh);
+}
+
+function addPedestrians() {
+  const count = 18;
+  const clothing = [0xb45e51,0x476b8b,0xd0ae74,0x647c5f,0x8d75a4,0x4d5968];
+  pedestrianBodyMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(.22,.62,3,6), new THREE.MeshStandardMaterial({color:0xffffff,roughness:.9}), count);
+  pedestrianHeadMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.17,8,6), mat(0xd5a47f,.88), count);
+  for (let i = 0; i < count; i++) {
+    let x = 0, z = 0, attempts = 0;
+    do { x = rand(-72,85); z = rand(-100,100); attempts++; } while (collidesWithBuildings(v3(x,0,z),.8) && attempts < 60);
+    const direction = rand(0,Math.PI*2);
+    pedestrians.push({ position:v3(x,0,z), direction, speed:rand(.35,1.1), change:rand(1,5), phase:Math.random()*6 });
+    tempObject.position.set(x,.53,z); tempObject.rotation.set(0,direction,0); tempObject.scale.set(1,1,1); tempObject.updateMatrix(); pedestrianBodyMesh.setMatrixAt(i,tempObject.matrix);
+    tempObject.position.set(x,1.17,z); tempObject.updateMatrix(); pedestrianHeadMesh.setMatrixAt(i,tempObject.matrix);
+    pedestrianBodyMesh.setColorAt(i,new THREE.Color(clothing[i%clothing.length]));
+  }
+  pedestrianBodyMesh.instanceMatrix.needsUpdate = true; pedestrianHeadMesh.instanceMatrix.needsUpdate = true;
+  if(pedestrianBodyMesh.instanceColor) pedestrianBodyMesh.instanceColor.needsUpdate=true;
+  scene.add(pedestrianBodyMesh,pedestrianHeadMesh);
+}
+
+function createMarker(color = 0xffb78e) {
+  const group = new THREE.Group();
+  const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .92, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 3.1, 40), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = .12; group.add(ring);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(.28, .65, 6.5, 12, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .16, side: THREE.DoubleSide })); beam.position.y = 3.3; group.add(beam);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(.28, 12, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .9 })); core.position.y = 1.1; group.add(core);
+  group.userData = { ring, beam, core, baseY: 0 };
+  scene.add(group); return group;
+}
+const missionContact = createMarker(0xffba8d); missionContact.position.set(-8, 0, 51);
+const checkpointMarker = createMarker(0xb8a0ff); checkpointMarker.visible = false;
+const checkpoints = [v3(60,0,-60), v3(-90,0,-90), v3(60,0,60)];
+const missionState = { active: false, index: 0, elapsed: 0, completed: 0 };
+
+function markerAnimate(marker, elapsed, offset = 0) {
+  if (!marker.visible) return;
+  marker.rotation.y = elapsed * .6 + offset;
+  marker.userData.core.position.y = 1.1 + Math.sin(elapsed * 2.2 + offset) * .28;
+  marker.userData.beam.material.opacity = .12 + (Math.sin(elapsed * 2.5 + offset) + 1) * .035;
+}
+
+function getFocusPosition() { return playerState.inVehicle ? playerCar.position : player.position; }
+function setWanted(level) {
+  playerState.wanted = clamp(level, 0, 5);
+  const stars = ui.wanted.querySelectorAll('.star');
+  stars.forEach((star, i) => star.classList.toggle('active', i < playerState.wanted));
+}
+function updateMissionUI() {
+  if (!missionState.active) {
+    ui.missionTitle.textContent = missionState.completed ? 'THE CITY IS STILL YOURS' : 'THE CITY IS YOURS';
+    ui.missionCopy.textContent = missionState.completed ? 'Take another lap, explore the marina or save your progress.' : 'Explore the waterfront. Find the orange coupe or take a walk.';
+    ui.missionProgress.style.width = missionState.completed ? '100%' : '0%';
+    ui.missionCount.textContent = missionState.completed ? `${missionState.completed} JOB COMPLETE · FREE ROAM` : 'FREE ROAM · NO ACTIVE JOB';
+  } else {
+    ui.missionTitle.textContent = 'MARINA RELAY';
+    ui.missionCopy.textContent = `Reach checkpoint ${missionState.index + 1} of ${checkpoints.length}. Keep moving and watch the road.`;
+    ui.missionProgress.style.width = `${(missionState.index / checkpoints.length) * 100}%`;
+    ui.missionCount.textContent = `ACTIVE JOB · ${Math.ceil(Math.max(0, 110 - missionState.elapsed))} SEC LEFT`;
+  }
+}
+
+let toastTimer = 0;
+function toast(message) {
+  ui.toast.textContent = message; ui.toast.classList.remove('hidden');
+  window.clearTimeout(toastTimer); toastTimer = window.setTimeout(() => ui.toast.classList.add('hidden'), 2600);
+}
+
+function saveGame() {
+  try {
+    const p = playerState.inVehicle ? playerCar.position : player.position;
+    const data = { cash: playerState.cash, health: playerState.health, x: p.x, z: p.z, yaw: playerState.inVehicle ? carState.yaw : playerState.yaw, completed: missionState.completed };
+    localStorage.setItem('solara-bay-save-v1', JSON.stringify(data));
+    toast('LOCAL PROGRESS SAVED');
+    return true;
+  } catch (err) {
+    console.warn('Could not save local game data:', err);
+    toast('SAVE UNAVAILABLE IN THIS BROWSER');
+    return false;
+  }
+}
+function loadGame() {
+  try {
+    const raw = localStorage.getItem('solara-bay-save-v1');
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    if (Number.isFinite(data.cash)) playerState.cash = clamp(data.cash, 0, 999999999);
+    if (Number.isFinite(data.health)) playerState.health = clamp(data.health, 1, 100);
+    if (Number.isFinite(data.x) && Number.isFinite(data.z)) {
+      const pos = v3(clamp(data.x, -115, 115), 0, clamp(data.z, -115, 115));
+      if (!collidesWithBuildings(pos, .8)) player.position.copy(pos);
+    }
+    if (Number.isFinite(data.yaw)) playerState.yaw = data.yaw;
+    if (Number.isFinite(data.completed)) missionState.completed = clamp(data.completed, 0, 999);
+  } catch (err) { console.warn('Ignoring invalid local save data:', err); }
+}
+
+function startMission() {
+  if (missionState.active) return;
+  missionState.active = true; missionState.index = 0; missionState.elapsed = 0;
+  missionContact.visible = false;
+  checkpointMarker.visible = true; checkpointMarker.position.copy(checkpoints[0]);
+  setWanted(1); policeCar.visible = true; policeState.active = true;
+  const spawnDir = v3().subVectors(getFocusPosition(), v3(-1,0,1)).normalize();
+  policeCar.position.copy(getFocusPosition()).addScaledVector(spawnDir, -42); policeCar.position.y = 0;
+  policeState.velocity = 0;
+  updateMissionUI(); toast('JOB ACCEPTED · MARINA RELAY');
+}
+
+function finishMission() {
+  missionState.active = false; missionState.completed++;
+  const reward = 1250 + Math.max(0, Math.round((110 - missionState.elapsed) * 7));
+  playerState.cash += reward; setWanted(0); policeState.active = false; policeCar.visible = false;
+  checkpointMarker.visible = false; missionContact.visible = true;
+  ui.completionCopy.textContent = `You cleared the Marina Relay and earned $${reward.toLocaleString('en-US')}. The city is open again.`;
+  ui.complete.classList.remove('hidden'); updateMissionUI(); saveGame();
+}
+
+const keys = Object.create(null);
+let running = false;
+let paused = false;
+let pointerLocked = false;
+let cameraYaw = 0;
+let cameraPitch = .18;
+let totalTime = 0;
+let gameSeconds = 19 * 3600 + 42 * 60;
+let fpsFrames = 0, fpsElapsed = 0, lastFps = 0;
+let lowFpsTime = 0, highFpsTime = 0;
+let adaptiveScale = Math.min(window.devicePixelRatio || 1, 1.5);
+let promptKind = '';
+
+function toggleVehicle() {
+  if (!running || paused || ui.complete.classList.contains('hidden') === false) return;
+  if (playerState.inVehicle) {
+    playerState.inVehicle = false;
+    const side = v3(Math.cos(carState.yaw), 0, -Math.sin(carState.yaw));
+    const candidate = playerCar.position.clone().addScaledVector(side, 2.1);
+    if (collidesWithBuildings(candidate, .7)) candidate.copy(playerCar.position).addScaledVector(side, -2.1);
+    player.position.set(candidate.x, 0, candidate.z); playerState.yaw = carState.yaw;
+    player.visible = true; playerCar.userData.playerInCar = false;
+    toast('YOU LEFT THE VEHICLE');
+  } else if (player.position.distanceTo(playerCar.position) < 5.5) {
+    playerState.inVehicle = true; player.visible = false; playerCar.userData.playerInCar = true;
+    carState.velocity = 0; toast('VEHICLE ACQUIRED');
+  } else {
+    toast('MOVE CLOSER TO THE COUPE');
+  }
+}
+
+function interact() {
+  if (!running || paused || !ui.complete.classList.contains('hidden')) return;
+  const pos = getFocusPosition();
+  if (!missionState.active && pos.distanceTo(missionContact.position) < 7.5) { startMission(); return; }
+  if (missionState.active) toast('FOLLOW THE PURPLE CHECKPOINT');
+  else toast('NOTHING TO INTERACT WITH HERE');
+}
+
+function enterPause() {
+  if (!running || paused) return;
+  paused = true; ui.pause.classList.remove('hidden');
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+function resumeGame() {
+  if (!running || !paused) return;
+  paused = false; ui.pause.classList.add('hidden');
+}
+
+window.addEventListener('keydown', (e) => {
+  if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  if (!keys[e.code]) {
+    if (e.code === 'Escape') { if (paused) resumeGame(); else enterPause(); }
+    if (e.code === 'KeyF') toggleVehicle();
+    if (e.code === 'KeyE') interact();
+    if (e.code === 'F3') { ui.fps.style.display = ui.fps.style.display === 'block' ? 'none' : 'block'; }
+    if (e.code === 'KeyP' && running) saveGame();
+  }
+  keys[e.code] = true;
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+window.addEventListener('blur', () => { if (running && !paused) enterPause(); });
+canvas.addEventListener('click', () => {
+  if (running && !paused && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+    try { const p = canvas.requestPointerLock(); if (p?.catch) p.catch(() => {}); } catch {}
+  }
+});
+document.addEventListener('pointerlockchange', () => { pointerLocked = document.pointerLockElement === canvas; });
+document.addEventListener('mousemove', (e) => {
+  if (!pointerLocked || paused) return;
+  cameraYaw -= e.movementX * .0022;
+  cameraPitch = clamp(cameraPitch + e.movementY * .0015, -.05, .58);
+});
+
+ui.startButton.addEventListener('click', () => {
+  ui.start.classList.add('hidden'); running = true; toast('WELCOME TO SOLARA BAY');
+});
+ui.pauseButton.addEventListener('click', enterPause);
+ui.resumeButton.addEventListener('click', resumeGame);
+ui.saveButton.addEventListener('click', saveGame);
+ui.continueButton.addEventListener('click', () => { ui.complete.classList.add('hidden'); });
+
+function updatePlayer(dt) {
+  if (playerState.inVehicle) return;
+  const forward = v3(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
+  const right = v3(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
+  const move = v3();
+  if (keys.KeyW || keys.ArrowUp) move.add(forward);
+  if (keys.KeyS || keys.ArrowDown) move.sub(forward);
+  if (keys.KeyD || keys.ArrowRight) move.add(right);
+  if (keys.KeyA || keys.ArrowLeft) move.sub(right);
+  playerState.moving = move.lengthSq() > .001;
+  if (playerState.moving) move.normalize();
+  const sprint = keys.ShiftLeft || keys.ShiftRight;
+  const targetSpeed = sprint ? 11.2 : 7.2;
+  const desired = move.multiplyScalar(targetSpeed);
+  const accel = playerState.moving ? 13 : 18;
+  playerState.velocity.x = lerp(playerState.velocity.x, desired.x, clamp(dt * accel, 0, 1));
+  playerState.velocity.z = lerp(playerState.velocity.z, desired.z, clamp(dt * accel, 0, 1));
+  const next = player.position.clone().addScaledVector(playerState.velocity, dt);
+  if (!collidesWithBuildings(v3(next.x,0,player.position.z), .48)) player.position.x = next.x; else playerState.velocity.x = 0;
+  if (!collidesWithBuildings(v3(player.position.x,0,next.z), .48)) player.position.z = next.z; else playerState.velocity.z = 0;
+  playerState.yaw = playerState.moving ? Math.atan2(playerState.velocity.x, playerState.velocity.z) : cameraYaw;
+  player.rotation.y = playerState.yaw;
+  const speed = Math.hypot(playerState.velocity.x, playerState.velocity.z);
+  const rig = player.userData;
+  rig.walkPhase += dt * (sprint ? 13 : 9) * (speed > .35 ? 1 : .12);
+  const swing = Math.sin(rig.walkPhase) * Math.min(.72, speed * .085);
+  rig.legL.rotation.x = swing; rig.legR.rotation.x = -swing;
+  rig.armL.rotation.x = -swing * .72; rig.armR.rotation.x = swing * .72;
+  rig.torso.rotation.z = playerState.moving ? Math.sin(rig.walkPhase * 2) * .025 : 0;
+}
+
+function updateCar(dt) {
+  if (!playerState.inVehicle) {
+    carState.velocity = lerp(carState.velocity, 0, dt * .8);
+    return;
+  }
+  const throttle = keys.KeyW || keys.ArrowUp;
+  const reverse = keys.KeyS || keys.ArrowDown;
+  const braking = keys.Space;
+  const steerInput = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+  const accel = throttle ? 25 : reverse ? -17 : 0;
+  carState.velocity += accel * dt;
+  carState.velocity *= Math.max(0, 1 - dt * (braking ? 4.8 : throttle || reverse ? .72 : 1.65));
+  carState.velocity = clamp(carState.velocity, -13, carState.maxSpeed);
+  carState.steer = lerp(carState.steer, steerInput, clamp(dt * 5.5, 0, 1));
+  if (Math.abs(carState.velocity) > .6) carState.yaw += carState.steer * dt * 1.55 * Math.sign(carState.velocity) * clamp(Math.abs(carState.velocity) / 8, .25, 1.25);
+  playerCar.rotation.y = carState.yaw;
+  const forward = v3(Math.sin(carState.yaw), 0, Math.cos(carState.yaw));
+  const candidate = playerCar.position.clone().addScaledVector(forward, carState.velocity * dt);
+  if (!collidesWithBuildings(candidate, 1.38)) playerCar.position.copy(candidate);
+  else { carState.velocity *= -.2; toast('COLLISION'); }
+  const wheels = playerCar.userData.wheels || [];
+  for (const wheel of wheels) wheel.rotation.x += carState.velocity * dt * 1.6;
+  cameraYaw = lerpAngle(cameraYaw, carState.yaw, clamp(dt * 1.6, 0, 1));
+}
+function lerpAngle(a,b,t){ let d = ((b-a+Math.PI*3)%(Math.PI*2))-Math.PI; return a+d*t; }
+
+function updateTraffic(dt) {
+  for (let i = 0; i < traffic.length; i++) {
+    const t = traffic[i];
+    if (t.axis === 'x') t.position.x += t.speed * t.dir * dt; else t.position.z += t.speed * t.dir * dt;
+    if (t.axis === 'x' && Math.abs(t.position.x) > 122) t.position.x = -122 * t.dir;
+    if (t.axis === 'z' && Math.abs(t.position.z) > 122) t.position.z = -122 * t.dir;
+    tempObject.position.set(t.position.x,.36,t.position.z); tempObject.rotation.set(0,t.yaw,0); tempObject.scale.set(1,1,1); tempObject.updateMatrix(); trafficBodyMesh.setMatrixAt(i,tempObject.matrix);
+    tempObject.position.set(t.position.x,.91,t.position.z-.12); tempObject.updateMatrix(); trafficCabinMesh.setMatrixAt(i,tempObject.matrix);
+  }
+  trafficBodyMesh.instanceMatrix.needsUpdate = true; trafficCabinMesh.instanceMatrix.needsUpdate = true;
+}
+
+function updatePedestrians(dt) {
+  for (let i = 0; i < pedestrians.length; i++) {
+    const npc = pedestrians[i];
+    npc.change -= dt;
+    if (npc.change <= 0) { npc.direction += rand(-1.3,1.3); npc.change = rand(2.5,6); }
+    const dx = Math.sin(npc.direction) * npc.speed * dt;
+    const dz = Math.cos(npc.direction) * npc.speed * dt;
+    const next = npc.position.clone().add(v3(dx,0,dz));
+    if (collidesWithBuildings(next,.45) || Math.abs(next.x) > 112 || Math.abs(next.z) > 112) npc.direction += Math.PI * rand(.65,1.35);
+    else npc.position.copy(next);
+    npc.phase += dt * 5;
+    const bob = Math.abs(Math.sin(npc.phase)) * .055;
+    tempObject.position.set(npc.position.x,.53+bob,npc.position.z); tempObject.rotation.set(0,npc.direction,0); tempObject.scale.set(1,1,1); tempObject.updateMatrix(); pedestrianBodyMesh.setMatrixAt(i,tempObject.matrix);
+    tempObject.position.set(npc.position.x,1.17+bob,npc.position.z); tempObject.updateMatrix(); pedestrianHeadMesh.setMatrixAt(i,tempObject.matrix);
+  }
+  pedestrianBodyMesh.instanceMatrix.needsUpdate = true; pedestrianHeadMesh.instanceMatrix.needsUpdate = true;
+}
+
+function updatePolice(dt) {
+  if (!policeState.active || !missionState.active) return;
+  const target = getFocusPosition();
+  const toTarget = v3(target.x - policeCar.position.x, 0, target.z - policeCar.position.z);
+  const distance = toTarget.length();
+  if (distance > 1) {
+    const desiredYaw = Math.atan2(toTarget.x, toTarget.z);
+    policeCar.rotation.y = lerpAngle(policeCar.rotation.y, desiredYaw, clamp(dt * 1.4, 0, 1));
+    policeState.velocity = lerp(policeState.velocity, 17, dt * .42);
+    const forward = v3(Math.sin(policeCar.rotation.y),0,Math.cos(policeCar.rotation.y));
+    const next = policeCar.position.clone().addScaledVector(forward, policeState.velocity * dt);
+    if (!collidesWithBuildings(next, 1.2)) policeCar.position.copy(next);
+    else { policeCar.rotation.y += rand(-1.6,1.6); policeState.velocity *= .65; }
+  }
+  policeState.lastSiren += dt;
+  if (policeState.lastSiren > .22) {
+    policeState.lastSiren = 0;
+    const [red,blue] = policeCar.userData.siren || [];
+    if (red && blue) { red.visible = Math.floor(totalTime * 8) % 2 === 0; blue.visible = !red.visible; }
+  }
+  if (distance < 4.5 && playerState.inVehicle) {
+    carState.velocity *= .988;
+  }
+}
+
+function updateMission(dt) {
+  if (!missionState.active) return;
+  missionState.elapsed += dt;
+  const pos = getFocusPosition();
+  const target = checkpoints[missionState.index];
+  if (pos.distanceTo(target) < 5.2) {
+    missionState.index++;
+    if (missionState.index >= checkpoints.length) { finishMission(); return; }
+    checkpointMarker.position.copy(checkpoints[missionState.index]);
+    updateMissionUI(); toast(`CHECKPOINT ${missionState.index}/${checkpoints.length}`);
+  }
+  if (missionState.elapsed > 110) {
+    missionState.active = false; checkpointMarker.visible = false; missionContact.visible = true;
+    policeState.active = false; policeCar.visible = false; setWanted(0); updateMissionUI(); toast('JOB FAILED · TIME EXPIRED');
+  }
+}
+
+function updatePrompt() {
+  if (!running || paused || !ui.complete.classList.contains('hidden')) { ui.prompt.classList.add('hidden'); return; }
+  const pos = getFocusPosition();
+  let label = '';
+  if (playerState.inVehicle) label = 'EXIT VEHICLE';
+  else if (pos.distanceTo(playerCar.position) < 5.5) label = 'ENTER VEHICLE';
+  else if (!missionState.active && pos.distanceTo(missionContact.position) < 7.5) label = 'START MARINA RELAY';
+  if (label) {
+    const key = label === 'EXIT VEHICLE' || label === 'ENTER VEHICLE' ? 'F' : 'E';
+    ui.prompt.innerHTML = `<kbd>${key}</kbd><span>${label}</span>`; ui.prompt.classList.remove('hidden');
+  } else ui.prompt.classList.add('hidden');
+}
+
+function updateCamera(dt) {
+  const target = getFocusPosition().clone(); target.y += playerState.inVehicle ? 1.2 : 1.45;
+  const distance = playerState.inVehicle ? 10.5 : 7.8;
+  const height = playerState.inVehicle ? 4.6 : 3.5;
+  const desired = v3(target.x - Math.sin(cameraYaw) * distance, target.y + height - cameraPitch * 2.4, target.z - Math.cos(cameraYaw) * distance);
+  const smooth = 1 - Math.pow(.001, dt);
+  camera.position.lerp(desired, smooth);
+  const look = target.clone().add(v3(Math.sin(cameraYaw) * 2, .25, Math.cos(cameraYaw) * 2));
+  camera.lookAt(look);
+}
+
+function updateWorldLighting(dt) {
+  const day = (Math.sin((gameSeconds / 86400) * Math.PI * 2 - Math.PI / 2) + 1) * .5;
+  const night = 1 - day;
+  const skyDay = new THREE.Color(0xefa78d), skyNight = new THREE.Color(0x111d39);
+  scene.background.copy(skyNight).lerp(skyDay, clamp(day * 1.1 + .03, 0, 1));
+  scene.fog.color.copy(new THREE.Color(0x172039)).lerp(new THREE.Color(0xe8a18a), clamp(day, 0, 1));
+  hemi.intensity = .62 + day * 1.14;
+  sun.intensity = .35 + day * 3.0;
+  sun.position.set(-70 + Math.cos(gameSeconds / 86400 * Math.PI * 2) * 40, 28 + day * 95, 45);
+  if (worldGroup.userData.waterUniforms) worldGroup.userData.waterUniforms.uTime.value = totalTime;
+  gameSeconds = (gameSeconds + dt * 6.5) % 86400;
+  const hours = Math.floor(gameSeconds / 3600), minutes = Math.floor((gameSeconds % 3600) / 60);
+  ui.clock.textContent = `${String(hours).padStart(2,'0')}:${String(minutes).padStart(2,'0')}`;
+}
+
+function districtFor(pos) {
+  if (pos.x < -58) return 'MARINA DISTRICT';
+  if (pos.z < -48) return 'OLD TOWN';
+  if (pos.x > 50) return 'NEON HEIGHTS';
+  if (Math.abs(pos.x) < 25 && Math.abs(pos.z) < 25) return 'CIVIC PLAZA';
+  return 'PALM AVENUE';
+}
+
+function updateHUD() {
+  ui.cash.textContent = `$${Math.round(playerState.cash).toLocaleString('en-US')}`;
+  ui.health.style.width = `${playerState.health}%`; ui.healthValue.textContent = `${Math.round(playerState.health)}%`;
+  const speed = playerState.inVehicle ? Math.abs(carState.velocity) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
+  ui.speed.textContent = String(Math.round(speed)).padStart(2,'0');
+  ui.vehicleState.textContent = playerState.inVehicle ? 'COUPE / SPORT' : 'ON FOOT';
+  const district = districtFor(getFocusPosition()); ui.district.textContent = district; ui.mapDistrict.textContent = district;
+  if (missionState.active) ui.missionCount.textContent = `ACTIVE JOB · ${Math.ceil(Math.max(0,110 - missionState.elapsed))} SEC LEFT`;
+}
+
+function drawMinimap() {
+  const ctx = mapCtx, w = minimap.width, h = minimap.height;
+  ctx.clearRect(0,0,w,h);
+  ctx.save(); ctx.beginPath(); ctx.arc(w/2,h/2,w/2-2,0,Math.PI*2); ctx.clip();
+  ctx.fillStyle = '#142b39'; ctx.fillRect(0,0,w,h);
+  const scale = w / WORLD_SIZE;
+  const map = (x,z) => [w/2 + x*scale, h/2 + z*scale];
+  const water = map(-190,0); ctx.fillStyle='#0b5061'; ctx.fillRect(0,0,Math.max(0,water[0]+62),h);
+  ctx.fillStyle='#7d8580'; const coast = map(-111,0); ctx.fillRect(coast[0]-2,0,5,h);
+  ctx.strokeStyle='rgba(214,220,217,.25)';ctx.lineWidth=5;
+  for(let i=-3;i<=3;i++){const p=i*ROAD_GAP;let a=map(-126,p),b=map(126,p);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();a=map(p,-126);b=map(p,126);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
+  ctx.fillStyle='rgba(255,205,158,.36)'; for(const b of buildingCollision){const p=map(b.x,b.z);ctx.fillRect(p[0]-2,p[1]-2,4,4);}
+  if(missionState.active){const p=map(checkpoints[missionState.index].x,checkpoints[missionState.index].z);ctx.beginPath();ctx.arc(p[0],p[1],5,0,Math.PI*2);ctx.fillStyle='#b8a0ff';ctx.fill();}
+  if(!missionState.active && missionContact.visible){const p=map(missionContact.position.x,missionContact.position.z);ctx.beginPath();ctx.arc(p[0],p[1],4,0,Math.PI*2);ctx.fillStyle='#ffb78e';ctx.fill();}
+  if(policeState.active){const p=map(policeCar.position.x,policeCar.position.z);ctx.fillStyle='#78b8ff';ctx.fillRect(p[0]-3,p[1]-3,6,6);}
+  const playerP=map(getFocusPosition().x,getFocusPosition().z);ctx.save();ctx.translate(playerP[0],playerP[1]);ctx.rotate(-(playerState.inVehicle?carState.yaw:playerState.yaw));ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(4.5,5);ctx.lineTo(0,3);ctx.lineTo(-4.5,5);ctx.closePath();ctx.fillStyle='#fff1d7';ctx.shadowColor='#ffbd91';ctx.shadowBlur=8;ctx.fill();ctx.restore();
+  ctx.restore();
+}
+
+function updatePerformance(dt) {
+  fpsFrames++; fpsElapsed += dt;
+  if (fpsElapsed >= .5) {
+    lastFps = Math.round(fpsFrames / fpsElapsed); ui.fps.textContent = `FPS ${lastFps}`; fpsFrames=0;fpsElapsed=0;
+    if (running && lastFps < 42) { lowFpsTime += .5; highFpsTime = 0; }
+    else if (lastFps > 57) { highFpsTime += .5; lowFpsTime = 0; }
+    else { lowFpsTime = Math.max(0,lowFpsTime-.5); highFpsTime=Math.max(0,highFpsTime-.5); }
+    if (lowFpsTime > 4 && adaptiveScale > .82) { adaptiveScale = Math.max(.82,adaptiveScale-.12); renderer.setPixelRatio(adaptiveScale); renderer.setSize(window.innerWidth,window.innerHeight,false); lowFpsTime=0; toast('GRAPHICS AUTO-ADJUSTED'); }
+    if (highFpsTime > 12 && adaptiveScale < Math.min(window.devicePixelRatio || 1,1.5)) { adaptiveScale = Math.min(Math.min(window.devicePixelRatio || 1,1.5),adaptiveScale+.08); renderer.setPixelRatio(adaptiveScale); renderer.setSize(window.innerWidth,window.innerHeight,false); highFpsTime=0; }
+  }
+}
+
+function animate(timeMs) {
+  const dt = Math.min(.05, Math.max(.001, clock.getDelta()));
+  if (!paused) totalTime += dt;
+  if (running && !paused && ui.complete.classList.contains('hidden')) {
+    updatePlayer(dt); updateCar(dt); updateTraffic(dt); updatePedestrians(dt); updatePolice(dt); updateMission(dt);
+  }
+  markerAnimate(missionContact,totalTime,0); markerAnimate(checkpointMarker,totalTime,1.7);
+  updateWorldLighting(paused ? 0 : dt);
+  if (running && !paused) { updateCamera(dt); updateHUD(); updatePrompt(); }
+  drawMinimap();
+  if (running && !paused) updatePerformance(dt);
+  renderer.render(scene,camera);
+}
+
+const clock = new THREE.Clock();
+function onResize() {
+  const w=window.innerWidth,h=window.innerHeight;
+  camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);
+  adaptiveScale=Math.min(adaptiveScale,Math.min(window.devicePixelRatio||1,1.5));
+}
+window.addEventListener('resize',onResize);
+
+async function init() {
+  buildCity(); addTraffic(); addPedestrians(); loadGame();
+  cameraYaw = playerState.yaw;
+  updateMissionUI(); updateHUD();
+  try { if (renderer.compileAsync) await renderer.compileAsync(scene,camera); }
+  catch (err) { console.warn('Shader warm-up skipped; game will continue:',err); }
+  ui.loading.style.opacity='0';
+  window.setTimeout(()=>ui.loading.remove(),550);
+  renderer.setAnimationLoop(animate);
+}
+
+init().catch((err)=>{
+  console.error('Solara Bay failed to initialize:',err);
+  ui.loading.innerHTML='<div class="loading-emblem">!</div><span>3D INITIALIZATION FAILED</span><small style="letter-spacing:0;color:#b9c2cf">Try updating your browser or enabling hardware acceleration.</small>';
+});
+```
+
+## 18. Appendix E — src/style.css (complete UI source)
+
+```css
+:root{font-family:Manrope,system-ui,sans-serif;color:#fff;background:#06101d;font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;--warm:#ffbd91;--lilac:#b7a0ff;--muted:rgba(235,231,245,.58);--line:rgba(255,255,255,.16)}
+*{box-sizing:border-box}html,body,#game-shell{width:100%;height:100%;margin:0;overflow:hidden}body{user-select:none;background:#06101d}button{font:inherit}#game-shell{position:relative;isolation:isolate}#game-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}#vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,transparent 40%,rgba(2,8,16,.22) 100%),linear-gradient(180deg,rgba(1,7,15,.34),transparent 23%,transparent 69%,rgba(1,7,15,.56));z-index:1}
+.topbar{position:absolute;z-index:4;top:0;left:0;right:0;height:82px;padding:20px 30px;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(180deg,rgba(2,8,17,.58),transparent)}.brand-lockup{display:flex;align-items:center;gap:11px}.brand-mark{width:38px;height:38px;filter:drop-shadow(0 0 12px rgba(255,143,130,.3))}.brand-lockup>div{display:grid;gap:3px}.brand-name{font-size:12px;font-weight:800;letter-spacing:.2em}.brand-sub{font:9px 'DM Mono',monospace;letter-spacing:.18em;color:rgba(255,255,255,.55)}.top-actions{display:flex;align-items:center;gap:15px;color:rgba(255,255,255,.66);font:10px 'DM Mono',monospace;letter-spacing:.13em}.top-actions #clock-readout{color:#ffe0c6}.top-dot{height:4px;width:4px;border-radius:50%;background:#ffad82;box-shadow:0 0 10px #ffad82}.icon-button{border:1px solid var(--line);background:rgba(6,14,27,.36);color:#fff;border-radius:50%;width:34px;height:34px;cursor:pointer;backdrop-filter:blur(10px);transition:.2s}.icon-button:hover{background:rgba(255,255,255,.14);transform:scale(1.06)}
+.hud-left{position:absolute;left:30px;top:112px;width:min(300px,34vw);z-index:3;text-shadow:0 2px 14px #06101d}.mission-eyebrow,.edition-tag{display:flex;align-items:center;gap:8px;font:9px 'DM Mono',monospace;letter-spacing:.2em;color:#ffd0aa}.eyebrow-line{width:19px;height:1px;background:#ffb38f;box-shadow:0 0 8px #ff9c87}.hud-left #mission-title{margin-top:10px;font-size:17px;font-weight:800;letter-spacing:.08em}.hud-left #mission-copy{font-size:11px;line-height:1.65;color:rgba(255,255,255,.67);margin-top:6px;max-width:265px}.mission-progress{height:2px;background:rgba(255,255,255,.18);margin-top:15px;width:210px;overflow:hidden}.mission-progress span{display:block;width:0;height:100%;background:linear-gradient(90deg,#ffb48a,#be9cff);box-shadow:0 0 10px #ffb48a;transition:width .35s}.micro-copy{margin-top:7px;font:9px 'DM Mono',monospace;letter-spacing:.14em;color:rgba(255,255,255,.48)}
+.hud-right{position:absolute;right:30px;top:104px;z-index:3;width:180px}.minimap-frame{position:relative;width:180px;height:180px;border:1px solid rgba(255,255,255,.35);border-radius:50%;overflow:hidden;background:rgba(4,12,22,.62);box-shadow:0 10px 38px rgba(0,0,0,.24),inset 0 0 0 6px rgba(255,255,255,.035);backdrop-filter:blur(6px)}#minimap{width:100%;height:100%;display:block}.map-north{position:absolute;top:9px;left:50%;transform:translateX(-50%);font:9px 'DM Mono',monospace;color:#ffcba5;text-shadow:0 1px 3px #000}.district-chip{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:9px;font:8px 'DM Mono',monospace;letter-spacing:.17em;color:rgba(255,255,255,.65)}.pulse-dot{width:5px;height:5px;border-radius:50%;background:#ffab83;box-shadow:0 0 0 4px rgba(255,171,131,.12),0 0 10px #ffab83;animation:pulse 2s infinite}
+.hud-bottom-left{position:absolute;z-index:3;left:30px;bottom:26px;display:flex;align-items:flex-end;gap:25px;text-shadow:0 2px 10px #000}.stat-block{display:grid;gap:5px}.stat-label{font:8px 'DM Mono',monospace;letter-spacing:.2em;color:rgba(255,255,255,.55)}.stat-value{font-size:19px;font-weight:800;letter-spacing:.03em;color:#fff}.health-track{width:120px;height:4px;background:rgba(255,255,255,.23);border-radius:10px;overflow:hidden;margin-top:4px}.health-track span{display:block;width:100%;height:100%;background:linear-gradient(90deg,#9dd9c8,#d4e5ae);transition:width .2s}.stat-small{font:9px 'DM Mono',monospace;color:rgba(255,255,255,.75)}
+.hud-bottom-right{position:absolute;z-index:3;right:30px;bottom:25px;text-align:right;text-shadow:0 2px 12px #000}.wanted-row{display:flex;justify-content:flex-end;align-items:center;gap:3px;margin-bottom:4px}.wanted-label{font:8px 'DM Mono',monospace;letter-spacing:.18em;color:rgba(255,255,255,.5);margin-right:8px}.star{font-size:16px;line-height:1;color:rgba(255,255,255,.32);transition:color .25s,text-shadow .25s}.star.active{color:#ffe6a6;text-shadow:0 0 10px #ffc66a}.vehicle-readout{display:flex;align-items:baseline;justify-content:flex-end;gap:7px}.vehicle-readout #vehicle-state{font:9px 'DM Mono',monospace;letter-spacing:.16em;color:rgba(255,255,255,.72);margin-right:8px}.vehicle-readout strong{font-size:28px;letter-spacing:-.05em}.speed-unit{font:8px 'DM Mono',monospace;letter-spacing:.1em;color:rgba(255,255,255,.55)}
+.interaction-prompt{position:absolute;z-index:5;left:50%;bottom:112px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:9px 14px;border:1px solid rgba(255,255,255,.28);border-radius:6px;background:rgba(4,11,20,.65);backdrop-filter:blur(12px);font:9px 'DM Mono',monospace;letter-spacing:.15em;animation:prompt-in .25s ease-out}.interaction-prompt kbd,.start-controls kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;border:1px solid rgba(255,255,255,.35);border-radius:4px;background:rgba(255,255,255,.1);font:9px 'DM Mono',monospace;color:#ffe0c6;padding:0 5px}.toast{position:absolute;z-index:6;left:50%;top:83px;transform:translateX(-50%);padding:10px 16px;border:1px solid rgba(255,194,156,.3);background:rgba(6,13,24,.78);backdrop-filter:blur(14px);color:#ffe0c6;font:9px 'DM Mono',monospace;letter-spacing:.12em;border-radius:4px;animation:toast-in .25s ease-out}.fps-counter{position:absolute;z-index:3;left:12px;top:12px;font:9px 'DM Mono',monospace;color:rgba(255,255,255,.52);display:none}
+.screen-layer{position:absolute;z-index:10;inset:0;display:grid;place-items:center;background:rgba(3,8,16,.3);backdrop-filter:blur(5px)}.start-backdrop{position:absolute;inset:0;background:linear-gradient(90deg,rgba(3,8,17,.93) 0%,rgba(4,10,20,.75) 42%,rgba(4,10,20,.1) 100%),linear-gradient(0deg,rgba(2,7,15,.5),transparent 45%),var(--start-image) center/cover;z-index:-1;transform:scale(1.02);animation:backdrop-drift 18s ease-in-out infinite alternate}.start-content{position:absolute;left:9%;top:50%;transform:translateY(-48%);width:min(480px,45vw);animation:start-enter .8s cubic-bezier(.2,.8,.2,1) both}.edition-tag{font-size:8px;color:#ffcfaa}.edition-tag>span{width:6px;height:6px;border-radius:50%;background:#ffb18c;box-shadow:0 0 10px #ffb18c}.wordmark{display:block;width:min(490px,100%);height:auto;margin:30px 0 18px -4px;filter:drop-shadow(0 12px 24px rgba(0,0,0,.3))}.start-kicker{font:10px 'DM Mono',monospace;letter-spacing:.34em;color:#ffcfaa;margin:0 0 12px}.start-description{max-width:355px;color:rgba(255,255,255,.68);font-size:12px;line-height:1.85;margin:0 0 25px}.primary-button{height:47px;padding:0 17px 0 20px;min-width:190px;display:flex;align-items:center;justify-content:space-between;gap:38px;border:0;border-radius:3px;background:linear-gradient(105deg,#ffd2a4,#ff9c83 57%,#b9a0ff);color:#1b1422;font:800 10px 'DM Mono',monospace;letter-spacing:.16em;cursor:pointer;box-shadow:0 8px 30px rgba(255,148,130,.2);transition:transform .2s,box-shadow .2s}.primary-button b{font-size:16px;font-weight:500}.primary-button:hover{transform:translateY(-2px);box-shadow:0 13px 34px rgba(255,148,130,.34)}.start-footnote{font:8px 'DM Mono',monospace;letter-spacing:.16em;color:rgba(255,255,255,.39);margin-top:26px}.start-controls{position:absolute;left:30px;bottom:25px;display:flex;flex-wrap:wrap;gap:18px;color:rgba(255,255,255,.54);font:8px 'DM Mono',monospace;letter-spacing:.08em}.start-controls span{display:flex;align-items:center;gap:4px}.start-controls kbd{min-width:18px;height:18px;font-size:8px}.pause-card{width:min(430px,90vw);padding:44px 42px 38px;border:1px solid rgba(255,255,255,.18);border-radius:8px;background:linear-gradient(145deg,rgba(20,28,45,.88),rgba(5,12,24,.91));box-shadow:0 30px 100px rgba(0,0,0,.45);backdrop-filter:blur(24px);animation:rise-in .32s ease-out}.pause-card h1{font-size:36px;letter-spacing:-.05em;margin:27px 0 6px}.pause-card p{font-size:12px;color:var(--muted);margin:0 0 24px}.pause-card .primary-button{width:100%}.secondary-button{width:100%;height:42px;margin-top:10px;border:1px solid var(--line);border-radius:3px;background:rgba(255,255,255,.05);color:#fff;font:9px 'DM Mono',monospace;letter-spacing:.14em;cursor:pointer}.secondary-button:hover{background:rgba(255,255,255,.1)}.pause-hint{margin-top:25px;text-align:center;color:rgba(255,255,255,.4);font:8px 'DM Mono',monospace;letter-spacing:.08em}.completion-card{border-color:rgba(255,195,156,.35)}.hidden{display:none!important}.loading-screen{position:absolute;z-index:20;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#07111e;color:#ffe0c6;font:9px 'DM Mono',monospace;letter-spacing:.22em;transition:opacity .5s}.loading-emblem{display:grid;place-items:center;width:46px;height:46px;border:1px solid rgba(255,198,164,.5);border-radius:50%;font:800 14px Manrope,sans-serif;color:#ffcb9f;box-shadow:0 0 30px rgba(255,165,137,.15);animation:emblem-pulse 1.5s infinite}.loading-track{width:140px;height:2px;background:rgba(255,255,255,.16);overflow:hidden}.loading-track i{display:block;width:45%;height:100%;background:linear-gradient(90deg,#ffb58d,#b8a1ff);animation:loading-sweep 1.2s infinite ease-in-out}
+@keyframes pulse{50%{box-shadow:0 0 0 7px rgba(255,171,131,.02),0 0 14px #ffab83}}@keyframes prompt-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}@keyframes toast-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}@keyframes backdrop-drift{to{transform:scale(1.08) translateX(-1.2%)}}@keyframes rise-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}@keyframes start-enter{from{opacity:0;transform:translateY(calc(-48% + 12px))}to{opacity:1;transform:translateY(-48%)}}@keyframes emblem-pulse{50%{box-shadow:0 0 45px rgba(255,165,137,.32);transform:scale(1.05)}}@keyframes loading-sweep{from{transform:translateX(-110%)}to{transform:translateX(250%)}}
+@media(max-width:760px){.topbar{padding:14px 16px;height:64px}.top-actions{gap:8px;font-size:8px}.top-actions #district-label{display:none}.brand-mark{width:30px;height:30px}.brand-name{font-size:10px}.brand-sub{font-size:7px}.hud-left{left:16px;top:80px;width:50vw}.hud-left #mission-title{font-size:13px}.hud-left #mission-copy{font-size:10px}.hud-right{right:14px;top:76px;width:118px}.minimap-frame{width:118px;height:118px}.district-chip{font-size:6px}.hud-bottom-left{left:16px;bottom:16px;gap:16px}.stat-value{font-size:16px}.health-track{width:88px}.hud-bottom-right{right:16px;bottom:15px}.vehicle-readout strong{font-size:23px}.interaction-prompt{bottom:85px}.start-content{left:8%;width:84%;top:47%}.wordmark{margin:22px 0 13px}.start-description{font-size:11px;max-width:300px}.start-controls{left:14px;right:14px;bottom:12px;gap:8px 12px;font-size:7px}.start-controls span{gap:3px}.start-footnote{font-size:7px}.pause-card{padding:32px 25px}.pause-card h1{font-size:30px}}
+@media(max-height:560px){.start-content{top:48%;width:42vw}.wordmark{width:340px;margin:12px 0}.start-description{margin-bottom:12px}.start-footnote{margin-top:12px}.hud-left{top:88px}.hud-right{top:80px}.minimap-frame{width:140px;height:140px}}
+```
+
+## 19. Appendix F — public/assets/solara-mark.svg
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+ <defs><linearGradient id="g" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse"><stop stop-color="#FFD39A"/><stop offset=".48" stop-color="#FF806D"/><stop offset="1" stop-color="#8B69F4"/></linearGradient></defs>
+ <path d="M32 4 58 19v26L32 60 6 45V19L32 4Z" stroke="url(#g)" stroke-width="3"/>
+ <path d="M14 38c8-6 18-9 36-8M15 44c11-6 21-8 34-7M20 23c7-5 17-6 25-3" stroke="url(#g)" stroke-width="3" stroke-linecap="round"/>
+ <circle cx="32" cy="19" r="5" fill="#FFD39A"/>
+</svg>
+```
+
+## 20. Appendix G — public/assets/solara-wordmark.svg
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 190" fill="none">
+ <defs>
+  <linearGradient id="sun" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFE0A9"/><stop offset=".45" stop-color="#FF9E80"/><stop offset="1" stop-color="#A78BFA"/></linearGradient>
+  <linearGradient id="type" x1="100" y1="0" x2="600" y2="180"><stop stop-color="#FFF4E4"/><stop offset=".52" stop-color="#FFB18C"/><stop offset="1" stop-color="#BDA9FF"/></linearGradient>
+ </defs>
+ <path d="M66 34c39-35 103-35 142 0 27 24 27 63 0 87-39 35-103 35-142 0-27-24-27-63 0-87Z" stroke="url(#sun)" stroke-width="7"/>
+ <path d="M43 78h188M51 96h172M65 114h144" stroke="url(#sun)" stroke-width="6" stroke-linecap="round"/>
+ <text x="250" y="108" fill="url(#type)" font-family="Arial,Helvetica,sans-serif" font-size="82" font-weight="800" letter-spacing="10">SOLARA</text>
+ <text x="256" y="154" fill="#E7DDEB" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="500" letter-spacing="13">B A Y  /  A F T E R G L O W</text>
+</svg>
+```
+
+## 21. Appendix H — public/assets/ui-icons.svg
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="icon-car" viewBox="0 0 24 24"><path d="M5 11.5 6.6 7.8A2 2 0 0 1 8.4 6.5h7.2a2 2 0 0 1 1.8 1.3l1.6 3.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M3.5 12.5h17v5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M7 15.5h.01M17 15.5h.01M7 19v1.2M17 19v1.2" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></symbol>
+  <symbol id="icon-cash" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M6 8h.01M18 16h.01" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></symbol>
+  <symbol id="icon-heart" viewBox="0 0 24 24"><path d="M20.3 5.8a5 5 0 0 0-7.1 0L12 7l-1.2-1.2a5 5 0 0 0-7.1 7.1l1.2 1.2L12 21l7.1-6.9 1.2-1.2a5 5 0 0 0 0-7.1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="icon-map" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="icon-star" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.5 6.3-.9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="icon-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 1v3M23 12h-3M12 23v-3M1 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+</svg>
+```
+
+## 22. Appendix I — ASSET_LICENSES.md
+
+```md
+# Asset and dependency record
+
+This file is the project record for third-party materials. Keep it updated whenever an asset, model, sound, font, package or code dependency is added.
+
+## Original project assets
+
+| Asset | Origin | Notes |
+|---|---|---|
+| `public/assets/solara-bay-key-art.png` | Generated specifically for this project | Original coastal-city concept art; use as a mood/reference image and menu background |
+| `public/assets/solara-bay-key-art.webp` | Optimized derivative of the project concept art | WebP menu background |
+| `public/assets/solara-mark.svg` | Authored for this project | Original geometric emblem |
+| `public/assets/solara-wordmark.svg` | Authored for this project | Original title lockup |
+| `public/assets/ui-icons.svg` | Authored for this project | Original generic UI symbol sheet |
+| Procedural world/vehicle/character geometry | Authored in `src/main.js` | Prototype geometry generated in code; replace with original authored production models when ready |
+
+## Third-party runtime/development dependencies
+
+| Dependency | Version | Purpose | License / follow-up |
+|---|---:|---|---|
+| Three.js (`three`) | 0.187.0 | 3D engine and WebGL renderer | MIT; include upstream notice when distributing the dependency bundle |
+| Vite (`vite`) | 8.4.1 | Development server and build tooling | MIT; include upstream notice where required for distributed tooling/package notices |
+
+## Not included
+
+No third-party game map, character, mission script, vehicle model, soundtrack, voice recording, UI screenshot, brand logo, game texture or font file is included. The UI uses system font stacks. No online font service is required.
+
+## Before public or commercial release
+
+- Re-check licenses for every newly added model, texture, sound, plugin and package.
+- Keep attribution requirements and license text with each asset.
+- Preserve source files and records of original creation or purchase.
+- Do not import assets ripped from existing games or media.
+- Add a proper top-level `LICENSE` after the project owner chooses the desired license for the original source code and game assets.
+```
+
+## 23. Appendix J — BUILD_STATUS.md
+
+```md
+# Build and verification status
+
+Verification performed for this handoff on 3 December 2026:
+
+| Check | Result | Notes |
+|---|---|---|
+| JavaScript syntax | PASS | `node --check src/main.js` completed without a syntax error |
+| Package JSON parse | PASS | Parsed with Python's JSON parser |
+| SVG XML parse | PASS | All supplied SVG files parsed as XML |
+| npm dependency install | BLOCKED | `npm install --ignore-scripts --no-audit --no-fund` did not finish before the environment command timed out |
+| Vite production build | NOT RUN | Dependency install did not complete |
+| Live browser play test | NOT RUN | Three.js/Vite dependencies were not available in the environment for a real browser test |
+
+Run on the target PC:
+
+```bash
+npm install
+npm run build
+npm run dev
+```
+
+Do not treat this file as a claim that runtime QA has passed. Update this report with actual browser, GPU, OS, resolution, test duration and results after running the game locally.
+```
+
+**Binary image assets:** `public/assets/solara-bay-key-art.webp` and `public/assets/solara-bay-key-art.png` are included in the project folder and ZIP. Markdown links reference them by relative path so they remain viewable when the Markdown file is kept beside the `public/` directory. The image binaries are not duplicated as huge base64 strings inside this source document.
+
+---
+
+## 24. Final instruction to the next model
+
+Do not respond with another generic game plan. Read this document, inspect the actual project, run the baseline, and then implement the next unfinished phase. Keep the project executable after each milestone. The goal is a real, original, growing browser game—not a static mockup, a long feature list with no working code, or a single giant prompt that claims to build everything at once.
+
+
+---
+
+
+
+---
+
+## 25. Version 2.0 — Complete expansion bible
+
+# SOLARA BAY: AFTERGLOW — Version 2.0 Expansion Bible
+
+**Purpose:** This document closes the major design and production gaps found in the original 1.0 plan. It expands the game from a basic open-world driving prototype into a complete, original single-player open-world action sandbox specification.
+
+**Important status rule:** Everything described as a target below is planned unless the current playable source and a passing test prove it is implemented. The 0.1 prototype is still only the walking/driving/delivery/police-pursuit vertical slice.
+
+## 1. Product promise and scope boundaries
+
+The goal is **feature breadth comparable to a classic open-world crime-action game**, with original content and a browser-first technical design. It is not a remake and must not use another game's map, cast, story, missions, dialogue, music, branding, UI artwork, vehicle designs or copied assets. Build an original identity for Solara Bay.
+
+The product is a single-player, local-first browser game. Multiplayer, live-service operations, online leaderboards, user-generated content hosting, cloud accounts and monetization are explicitly out of the initial release scope. Do not allow the model to add servers, account systems, tracking or analytics as shortcuts. A future multiplayer project would require a separate architecture, threat model, server authority and budget.
+
+### 1.1 Experience pillars
+
+1. **Freedom:** the player can move naturally between foot travel, vehicles, water and selected aircraft, and choose multiple routes through the city.
+2. **A reactive city:** civilians, traffic, businesses, factions, emergency services, weather and time of day create believable activity.
+3. **Readable consequences:** crimes, witnesses, police response, mission failures and faction relationships follow clear rules rather than arbitrary scripts.
+4. **Rewarding progression:** money, vehicle ownership, properties, business income, story unlocks, collectibles and personal records provide long-term goals.
+5. **Authored identity:** story characters, districts, radio, landmarks, mission writing, signage and soundtrack are original and consistent.
+6. **Responsive quality:** movement, camera, driving and menus feel good before expensive visual effects are added.
+
+### 1.2 Definition of done for any feature
+
+A feature is not complete because a button or menu exists. Each feature must include:
+
+- A clear player-facing purpose and discoverable entry point.
+- A working gameplay implementation with state transitions and edge-case handling.
+- Correct interaction with player, mission, world, economy, UI and save systems as applicable.
+- Original visual/audio feedback, with reduced-effects fallbacks where necessary.
+- Keyboard/mouse support and controller support where relevant; touch is a later adaptation, not a fake control overlay.
+- Settings and accessibility handling where relevant.
+- Unit/integration tests for logic and a browser smoke test for the player-facing flow.
+- Documentation of dependencies, performance cost, known limitations and implementation status.
+
+## 2. Complete gameplay feature bible
+
+### 2.1 Player controller and life systems
+
+**Movement:** idle, walk, jog, sprint, jump, fall, land, crouch, crouch-walk, climb only on authored climb points, swim, tread water, enter/exit vehicle, interact, stagger, injured movement and ragdoll/recovery where technically justified. Avoid allowing arbitrary climbing on every wall unless a robust traversal system is built.
+
+**Camera:** third-person follow, shoulder swap, collision avoidance, camera damping, sensitivity, invert Y, field of view option, vehicle camera, aim camera and cinematic camera. Camera must not clip excessively through walls or snap violently when changing modes.
+
+**Life:** health, optional armour, fall damage, drowning timer, fire/environmental damage, healing rules, hospital recovery, arrest/recovery consequences and safe respawn. Show clear, non-confusing feedback. Do not create permanent loss of the entire save after one failure.
+
+**Customization:** original outfits, colour/material variants, hair/beard options only if supported by the chosen character pipeline, and cosmetic unlocks. Keep body identity and animation rig consistent. Store equipped appearance in the save.
+
+**Player statistics:** distance walked/driven/boated/flown, missions completed, escapes, races, collectibles, money earned/spent, vehicle use and optional accuracy/time statistics. Statistics must update from real events, not be fabricated for UI.
+
+**Acceptance:** no input lock after focus changes; no wall trapping; no infinite fall loops; death/arrest/recovery works; player appearance persists; movement animations transition without foot sliding severe enough to be visible at normal camera distance.
+
+### 2.2 Combat, stealth and equipment
+
+This is a fictional action system. Keep combat readable and non-graphic; do not spend budget on gore.
+
+- Contextual unarmed actions: light attack, heavy attack, block/dodge, recovery and non-lethal takedown if designed.
+- Ranged equipment categories: sidearm, close-range, precision, utility/throwable and mission-specific tools. Names and designs must be original.
+- Inventory and weapon wheel or compact selection UI; ammunition, reload, pickups, equipment slots and safehouse storage.
+- Aiming with mouse/controller, camera shoulder choice, reticle feedback, recoil, movement accuracy, hit reactions and enemy damage states.
+- Cover at authored cover points first; do not promise universal cover snapping until collision and animation are robust.
+- Stealth basics: crouch, visibility/noise, alert states, suspicious zones, search and escape. Avoid omniscient enemies.
+- Enemy roles: civilian threat response, low-level crew member, guard, trained security and mission boss archetypes. Behaviour and reaction should be data-driven.
+- Mission tuning for combat: objective clarity, checkpoints, retry, ammunition availability and difficulty adjustment.
+- Optional accessibility: aim assist strength, hold/toggle aim, reduced camera shake, larger reticle and input remapping.
+
+**Acceptance:** inventory never duplicates or deletes items during transitions; ammo cannot become negative; projectiles/hits use collision queries rather than frame-dependent distance guesses; pausing stops combat simulation; enemy AI cannot see through walls; combat does not degrade the target frame budget without adaptive population changes.
+
+### 2.3 Complete crime and wanted-response model
+
+Create a coherent crime event pipeline. Events may include vehicle theft, assault, weapon display, property trespass, restricted-port access, reckless collision, mission-specific offences and attacks on law enforcement. Only designed actions should count as crimes.
+
+- Witnesses have perception range, line of sight, confidence and reporting delay.
+- Witnesses can flee, call authorities, record/describe the event, or be interrupted by world simulation.
+- Police receive a reported event with a location/time/description and investigate the last known area.
+- Vehicle and player descriptions can be partial. Changing clothes or vehicles may reduce identification only when the system supports it; never magically erase active pursuit.
+- Escalation uses a six-step wanted scale, with each step having readable dispatch composition, search intensity and consequences. If six steps are too expensive for the initial release, implement the complete data-driven model but unlock higher steps only after their behaviours are verified.
+- Police roles: foot patrol, patrol car, traffic interception, detective/search unit, roadblock unit and specialized response only where the gameplay needs it.
+- Search state: investigate, sweep, check roads, inspect hiding places, reacquire, pursue and disengage. Police should not track through opaque walls or teleport.
+- Escape: break line of sight, leave search area, use a legitimate hiding place, change route/vehicle or wait out a search. Heat decays only under clear conditions.
+- Arrest/recovery: offer a fair and recoverable consequence such as fine, temporary equipment loss or vehicle impound; never trap the player in a softlock.
+- Emergency services: ambulance/medical recovery and fire response where relevant to world events. Do not simulate every emergency at full fidelity outside the active area.
+
+**Acceptance:** each crime event has a reproducible test; witness sight lines are respected; police can lose the player; roadblocks do not spawn directly on top of the player; wanted level can rise and fall; save/load cannot preserve a broken pursuit state indefinitely.
+
+### 2.4 Vehicle catalogue and vehicle ownership
+
+Build a data-driven catalogue with original makes, names, silhouettes and handling classes. Recommended content target after the vehicle framework is stable:
+
+- 30–40 unique land vehicles across compact, sedan, utility, performance, classic, van, truck, bus, emergency and motorcycle classes.
+- 6–10 watercraft across small boat, speedboat, utility craft and mission craft.
+- 2–4 aircraft only if flight controls and world scale justify them.
+- Traffic can reuse tuned variants/paint/material combinations, but do not present a colour swap as a unique handling class.
+
+Every vehicle definition should include dimensions, mass, centre of mass, traction, steering response, braking, suspension tuning, top-speed cap, acceleration curve, drivetrain type if simulated, damage zones, seats, audio profile, camera profile, material slots, lights, paint slots, collision proxy, LOD references and unlock/price metadata.
+
+**Gameplay:** enter/exit with safe placement; doors/seats only if supported by the model; engine start/stop; headlights/high beams/indicators where useful; horn; handbrake; reverse; vehicle health; component damage; tire damage only if fun and performant; fire/destruction states with safe recovery; repair; repaint; upgrade handling/engine/brakes/visuals; own/store/retrieve vehicles; garage capacity; impound/recovery. Save owned vehicle identity and customization, not a transient object pointer.
+
+**Driving feel:** fixed-step simulation, stable steering at speed, traction, braking distance, suspension response, collision impulse clamping, terrain grip, handbrake and vehicle-specific tuning. Provide arcade assists and a simple handling preset. A full simulation model is not required if it hurts responsiveness.
+
+**Acceptance:** all vehicle classes pass spawn, enter, exit, drive, collision, repair, despawn and save/restore tests; no vehicle can launch to infinity after collision; entering/exiting does not trap the player; vehicles cannot multiply due to duplicate save restoration.
+
+### 2.5 Water, swimming, boats and aircraft
+
+**Water:** shoreline transitions, shallow/deep water state, swimming, stamina/drowning handling, docks, buoyancy zones, waves as visual and physical approximations, boat wake, splash particles and water interaction prompts. Water depth and shore geometry need collision/navigation data; a decorative plane is not a swimmable world.
+
+**Boats:** distinct handling, throttle, steering response, drag, buoyancy, collision, boarding, docking and boat storage. Add boat missions, marina services, races and island routes.
+
+**Aircraft:** begin with one controlled aircraft prototype only after world scale and flight camera are ready. Implement ground movement, takeoff, lift/drag approximation, yaw/pitch/roll, stalls or assist model, landing zones, damage, landing gear where applicable, camera and control assists. If aircraft are not fun and stable, defer them instead of shipping a fake model with no meaningful controls.
+
+**Acceptance:** transition from land to water is predictable; player can recover from water; boats do not snag on invisible shoreline colliders; aircraft can take off, navigate and land; each transport type has input remapping and a low-simulation distant state.
+
+### 2.6 Civilian population and NPC simulation
+
+NPCs need roles, not just random wandering. Roles may include residents, shoppers, workers, vendors, tourists, port staff, security, drivers, service workers and faction members.
+
+- Spawn/despawn by district, schedule, player distance and visibility; never despawn a character the player is actively interacting with.
+- Daily schedules use broad time blocks: commute, work, meal, leisure and home. Do not attempt expensive per-minute citywide planning.
+- Navigation uses authored pedestrian paths, sidewalks, crossings, plazas, stairs and indoor nav areas where present.
+- Reactions: avoid player, greet, inspect disturbance, flee, help, call emergency services, defend, argue, enter a vehicle or continue routine.
+- NPC state machine: idle, travel, work, shop, converse, investigate, flee, assist, combat, surrender and despawn-safe.
+- Perception uses distance, field of view, occlusion and event confidence. Reactions must be consistent and testable.
+- Dialogue: short reusable ambient barks and authored character conversations; subtitle support; avoid repetitive lines in a tight radius.
+- Pedestrian diversity through original body/face/outfit variants. Keep rig and material budgets controlled; use LOD rigs and animation update throttling.
+- Crowd density settings: low, balanced and high. Low devices reduce background populations but preserve mission-critical NPCs.
+
+**Acceptance:** no NPCs spawn in walls/traffic lanes; navigation recovers from blocked paths; civilians react to important world events; active mission NPCs remain stable; long sessions do not leak entities or memory.
+
+### 2.7 Traffic and road network
+
+- Road graph with lanes, direction, junctions, turn permissions, speed profiles, traffic lights, stop/yield rules and lane-change zones.
+- Vehicle AI states: cruise, follow, stop, turn, yield, avoid obstacle, recover, react-to-crash, flee and emergency response.
+- Pedestrian crossings, parking/curb zones, buses/trucks on selected routes and vehicle spawn rules.
+- Traffic density by district/time/weather/quality preset.
+- Collision avoidance at low speeds, recoverable path rejoining and anti-gridlock logic.
+- Support mission-driven traffic events with deterministic triggers.
+- Emergency vehicles request priority and use sirens/lights where implemented.
+
+**Acceptance:** no major intersection deadlocks persist indefinitely; vehicles do not drive through buildings; lane graph has validation; traffic density degrades gracefully; no mass spawn/pop-in close to the camera.
+
+### 2.8 Factions, reputation and district influence
+
+Create a small original set of factions tied to the story and district economy. Each faction record includes goals, visual identity, territory, allies, rivals, named leaders, mission contacts, reputation and response policy.
+
+- Reputation should have a limited, understandable range and clear causes.
+- Territory influence changes only through authored mission outcomes or validated activities, not invisible arbitrary timers.
+- Faction responses: access, discounts, hostility, backup, tips and mission availability.
+- District heat/crime and faction conflict are separate concepts; do not merge them into one opaque value.
+- Story choices can produce manageable world-state branches. Prefer a few meaningful choices over a huge branching tree that cannot be tested.
+
+**Acceptance:** faction state persists; no mission becomes permanently unavailable without warning; UI explains reputation changes; hostile NPC spawns are bounded and do not break peaceful routes.
+
+### 2.9 Mission and campaign architecture
+
+Use data-driven mission definitions and a state machine/objective graph. Each mission contains: id, title, summary, contact, start condition, prerequisites, start location, intro sequence, objectives, optional objectives, fail conditions, checkpoints, retry policy, payout, unlocks, story flags, world consequences, subtitle/audio references and test IDs.
+
+Objective types should include reach location, talk/interact, follow, escape, collect, deliver, drive, race, protect, escort, search, photograph/scan a clue, tail without detection, use a service, survive a timed segment, win/lose an encounter, board a vehicle, travel by boat/aircraft and complete a side activity.
+
+Campaign target (adjust after prototype): 25–35 main missions across several chapters. Every mission needs at least one authored objective sequence, a clear start/finish, one retry path and a QA script. Avoid using generated filler missions to inflate count.
+
+Mission categories: introduction/tutorial, character story, driving, courier, cargo, race, pursuit, escape, stealth, investigation, rescue, escort, protection, collection, timed challenge, boat, flight, business operation and finale. The game does not need every category in the first playable milestone.
+
+Cinematics: in-engine cameras, focus targets, camera blends, character blocking, subtitle timing, skip/pause policy and graceful fallback if an animation asset is missing. Never lock input without a clear reason or a skip option for replayed cinematics.
+
+**Acceptance:** mission start/fail/retry/complete are idempotent; reward is paid once; leaving and returning does not corrupt objectives; checkpoint restore is deterministic; mission state saves at safe boundaries; every campaign mission has authored QA cases.
+
+### 2.10 Side missions and repeatable activities
+
+Build a framework that can host: taxi/passenger transport, medical response, fire response, courier, cargo hauling, marina work, street races, time trials, checkpoint sprints, stunt jumps, precision parking, vehicle handling tests, target practice, foot races, scavenger hunts, photography spots, delivery streaks, district patrols, hidden caches, boat races, flight challenges, business supply runs and faction jobs.
+
+Recommended full-game content target after tools and quality bar are stable: 10–15 side-activity chains plus 35–50 standalone events/challenges. This is a planning target, not a placeholder-count target. Each event needs unique tuning, reward, route/space, clear rules and a completion record.
+
+**Acceptance:** repeatable jobs have cooldown/availability rules; rewards cannot be farmed through save/reload exploits; best times/medals persist; activity markers can be filtered on the map.
+
+### 2.11 Collectibles, discoveries and secrets
+
+Collectible categories should fit the original fiction: harbour manifests, hidden radio tapes, city postcards, salvage tags, historic plaques, stunt tokens or other setting-specific objects. Each collection set needs a count, location hint, reward and optional lore note.
+
+- Distinguish visible pickups, hidden discoveries, one-time story items and mission-critical items.
+- Use a discovery ledger in the map/journal.
+- Include accessible hints without exposing every secret immediately.
+- Provide final completion tracking and a reliable way to identify remaining items.
+
+**Acceptance:** collection progress persists, each item can only be acquired once, no item can spawn outside reachable geometry, and rewards trigger once.
+
+### 2.12 Economy, stores, businesses and properties
+
+**Economy:** cash source/sink ledger; mission payments; side activity rewards; expenses; repair/paint costs; clothing/equipment; property purchases; business operating costs; recurring income with offline-time rules disabled by default (avoid exploit-prone passive offline accrual).
+
+**Stores/services:** clothing, convenience/food, garage, paint/custom shop, equipment store, marina, airstrip service, medical/hospital and property broker. Every shop must have a useful product/service loop, not just a decorative menu.
+
+**Properties:** safehouses, garages, business premises and selected special locations. Include buy cost, unlock condition, storage slots, save/rest point, wardrobe, mission contact access and upgrades where appropriate.
+
+**Businesses:** target 6–10 original business types, each with a unique operational loop: acquire, complete a setup mission, service a recurring supply/delivery/challenge, improve rating and receive bounded income or unlocks.
+
+**Acceptance:** all money changes are ledgered; prices are validated; purchases are atomic; insufficient cash gives clear feedback; property/garage capacity is enforced; save restore cannot duplicate cash or owned items.
+
+### 2.13 Interior and interaction system
+
+Support authored interior spaces for safehouses, garages, key shops, mission hubs, restaurants, offices, port facilities and selected public areas. Interiors can be streamed as separate scene chunks with door transition triggers, interior spawn points, exit destinations, lighting profiles and occlusion/visibility settings.
+
+- Door/entry prompts are consistent.
+- Loading transition prevents falling through a scene that is not ready.
+- Interior NPCs use a reduced, curated AI set.
+- Shops support their transactions; garages support vehicles; safehouses support save/wardrobe/storage.
+- Stairs/elevators only where authored and tested.
+- Keep a defined fallback if a chunk fails to load.
+
+**Acceptance:** no black screen or trapped player on enter/exit; correct return point; no duplicate active exterior/interior NPCs; interior data and mission state persist correctly.
+
+### 2.14 Dynamic world, weather and environmental events
+
+- Day/night clock with sunrise/sunset and district lighting schedules.
+- Weather states: clear, overcast, light rain, heavy rain, storm and fog; weather transitions are gradual and configurable.
+- Wetness changes road material response and reflections without making every surface mirror-like.
+- Rain affects sound mix, visibility and selected driving grip values only if tuned and communicated.
+- Wind affects lightweight props/vegetation; avoid expensive simulation for every tree.
+- Environmental ambience changes near harbour, market, industrial area, residential streets and airstrip.
+- World events: market opening, port shift change, race event, ferry/boat activity or emergency scene. Keep event frequency controlled.
+- No seasonal clock or permanent world simulation requirement for the first release.
+
+**Acceptance:** weather can transition without shader compilation stalls; effects have low-quality alternatives; weather state saves only at safe points; day/night and schedules remain deterministic during tests.
+
+### 2.15 UI, map, journal and in-game phone
+
+Required screens/modules:
+
+- Start/title screen, new game, continue, save slots, settings, credits and exit/reload flow.
+- HUD: health, armour if used, cash, wanted level, objective, minimap, interaction prompt, vehicle speed/damage, ammo when relevant and contextual status.
+- Full map: district names, legend, discovered locations, mission contacts, activities, properties, shops, safehouses, garages, custom waypoint and route guidance.
+- Journal/mission log: active/complete/failed, story summary, contacts, discovered lore and activity progress.
+- In-game phone as a diegetic menu for contacts, mission messages, map, job alerts and optional camera; do not make it a real-world internet client.
+- Vehicle selection/garage, wardrobe, shop, property, radio and settings screens.
+- Accessibility and control settings always reachable from pause/title screens.
+- Clear confirmation for destructive actions such as deleting a save.
+
+**Acceptance:** keyboard focus is visible; every action has feedback; no UI obscures driving-critical data; map markers filter; pause freezes appropriate systems; viewport resizing is tested; UI scale/safe area work.
+
+### 2.16 Audio, music, radio and voice
+
+Create an original sound identity. Required categories: master/music/ambience/SFX/voice volume; footsteps and surface variants; vehicle engine/load/gear/tire/skid/collision/horn/door; boat/water; weather; weapon/equipment feedback; UI; police siren/radio; NPC ambient barks; mission dialogue; environmental loops.
+
+Radio stations should have original names, presenters, station IDs, transition jingles and original or properly licensed tracks. Record license/ownership and territory restrictions for every track. Never imitate a recognizable existing station, song, artist or broadcaster. Use an audio event bus and distance attenuation. Avoid overlapping repeated barks and audio clipping.
+
+Voice acting can be deferred; subtitles and text dialogue must make missions fully understandable without voice. Provide subtitle size/background/speaker labels and separate voice volume.
+
+**Acceptance:** no missing-audio hard crash; audio fades cleanly on pause/scene change; radio state persists appropriately; no copyrighted unlicensed music; mix is intelligible with all sliders.
+
+### 2.17 Progression, unlocks and completion
+
+- Story chapters and district access unlocks.
+- Player stats and optional skill/ability unlocks only if they add meaningful choices.
+- Vehicle catalogue, garage capacity and customization unlocks.
+- Property/business ownership and income milestones.
+- Mission medal/rating conditions and personal bests.
+- Collectible sets, hidden discoveries and district completion.
+- Post-story free roam and remaining side activities.
+- Completion summary that reports actual progress; avoid claiming 100% if a system is not tracked.
+
+**Acceptance:** unlock conditions are data-driven and testable; no circular dependency blocks the campaign; save migration retains all progression; post-game activities remain accessible.
+
+### 2.18 Accessibility, controls, language and comfort
+
+- Remappable keyboard controls and complete controller mapping.
+- Mouse sensitivity, invert axes, camera smoothing, hold/toggle options.
+- Driving assists and configurable steering response.
+- Aim assist levels if combat is included.
+- Subtitle on/off, size, background opacity, speaker labels and dialogue history.
+- UI scale, high contrast mode, colour-independent wanted/mission indicators and icon labels.
+- Reduced motion, camera shake toggle, motion blur toggle and flashing effects limits.
+- Audio sliders and optional mono output.
+- Difficulty options that affect selected AI/aim/vehicle assistance without changing story access.
+- Localization-ready string tables; ship English first, but do not hardcode every sentence inside UI logic.
+- Remind users that controller support is not complete until tested on actual devices.
+
+**Acceptance:** reduced-motion setting disables specified camera/UI effects; remaps apply globally; all critical state is not colour-only; subtitles are readable; focus navigation works.
+
+### 2.19 Photo mode, replay and player records
+
+Add only after rendering and input foundations are stable:
+
+- Photo mode pauses simulation or provides a stable capture state; free camera, FOV, exposure, time-of-day override for screenshot only, filter presets, hide HUD and local screenshot download.
+- Mission replay from a safe menu, with rewards disabled or explicitly handled to prevent duplicate progression.
+- Local best times and statistics; no online leaderboard required.
+
+**Acceptance:** photo mode cannot corrupt world state; replay cannot duplicate one-time reward; screenshots use current rendered scene, not a static concept image.
+
+## 3. World and content-production targets
+
+These are planning targets for a substantial but bounded browser title. Tune them after building a performance-tested vertical slice. Do not generate filler to satisfy a number.
+
+| Content family | Recommended full-game target | Quality rule |
+|---|---:|---|
+| Major districts | 7 | Distinct silhouettes, services, route identity and story role |
+| Main story missions | 25–35 | Authored, tested and reward-balanced |
+| Side-activity chains | 10–15 | Each has a repeatable system and progression |
+| Standalone activities/challenges | 35–50 | Unique route/space/rules and local record |
+| Land vehicle classes | 30–40 vehicles | Distinct handling and clear silhouettes |
+| Boats | 6–10 | Functional boarding, driving and docking |
+| Aircraft | 2–4, conditional | Include only if flight is stable and enjoyable |
+| Key interiors | 25–40 | Functional, not merely empty rooms |
+| Properties/businesses | 12–18 locations | At least one useful gameplay function each |
+| Named story NPCs | 25–40 | Original roles, dialogue and mission use |
+| Crowd archetypes | 12–18 base archetypes | Variants share optimized rigs/materials |
+| Collectibles | 60–100 | Discoverable, tracked and reward-backed |
+| Radio stations | 4–6 | Original identity and properly cleared music/audio |
+
+A target may be lowered if quality or performance cannot be maintained. Never use 30 identical missions with renamed titles to claim content breadth.
+
+## 4. Asset production bible
+
+### 4.1 Required asset families
+
+- **Characters:** player hero, story cast, faction leaders, crowd archetypes, police, security, emergency workers, vendors and mission-specific actors.
+- **Rigs/animation:** locomotion, idle variants, start/stop, turns, jump/land, crouch, interaction, enter/exit vehicles, climb points, swim, melee, aim, reload, hit reactions, surrender, arrest, emotes and vehicle-specific poses.
+- **Vehicles:** exterior meshes, wheel sets, interior dashboards if visible, lights, glass, damage parts, collision proxies, LODs, audio events and paint/material variants.
+- **Environment:** building kits, facades, roofs, balconies, doors, windows, interiors, road pieces, sidewalks, curbs, poles, traffic lights, signs, fences, docks, bridges, trees, plants, rocks, bins, benches and street props.
+- **Effects:** water, rain, splashes, dust, tyre smoke, exhaust, sparks, fire, impact debris, muzzle flashes if used and mission markers.
+- **UI:** original logo, typography, minimap symbols, map markers, menus, vehicle iconography, loading art and accessibility graphics.
+- **Audio:** engine layers, traffic beds, district ambience, footsteps, weather, radio transitions, original music, voice, UI and interaction effects.
+
+### 4.2 Formats and optimization
+
+- 3D source project: Blender `.blend` or equivalent editable source; runtime delivery: `.glb`/glTF 2.0.
+- Textures: PBR base colour, normal, roughness/metallic/occlusion packed where appropriate. Prefer GPU-compressed KTX2/Basis Universal for runtime where pipeline support is verified.
+- Geometry: mesh/texture LODs, sensible pivots, applied transforms, named materials, collision proxies separated from render geometry.
+- Animation: named clips, documented rig hierarchy, consistent root motion policy, compression and retargeting test.
+- SVG: clean vector source, `viewBox`, semantic IDs, no embedded external resources, no huge filters or proprietary artwork.
+- Audio: source WAV plus compressed runtime export and metadata; licensed material tracked in `ASSET_LICENSES.md`.
+- Use texture atlases/trim sheets only when they preserve visual quality and reduce material changes.
+- Every model asset has a manifest record: ID, filename, source, creator, license, dimensions/scale, polygon count, texture sizes, LODs, collision, animations and test status.
+
+### 4.3 Model capability honesty
+
+NVIDIA Nemotron can help design, code, review, write SVG/XML, produce procedural geometry and author asset manifests. Do not assume a text model can output a production-quality rigged GLB binary or hand-authored motion-capture data. If it cannot provide an actual file in the current environment, it must provide an exact Blender Python generation script or a precise brief for a dedicated 3D tool, and label the output as a placeholder until inspected. Never claim an asset exists unless the file exists and opens.
+
+### 4.4 Asset acceptance
+
+Each character/vehicle/environment asset must be opened in the target runtime; scale and orientation checked; collision tested; normals/materials inspected; LOD distances checked; texture memory measured; and source/license recorded. Concept art is not a runtime model.
+
+## 5. Technical architecture additions
+
+### 5.1 Simulation loop
+
+Use a fixed simulation timestep (initial target 1/60 second) with a capped accumulator and render interpolation. Clamp large delta after tab suspension; do not simulate minutes of physics after the browser returns. Pause must stop simulation timers, mission clocks where intended, AI and physics consistently.
+
+### 5.2 Physics decision
+
+Do a small physics proof-of-concept before selecting or expanding the physics dependency. Evaluate collision stability, character controller support, raycasts, vehicle suspension, WASM delivery size, browser compatibility and performance. A Rapier-based rigid-body foundation plus a custom raycast vehicle controller is a reasonable candidate; keep the interface abstract so the project can change the backend. Do not run a custom physics engine and a second physics engine on the same entity.
+
+### 5.3 Modular project structure target
+
+```text
+src/
+  app/                 # bootstrap, lifecycle, feature flags
+  core/                # clock, event bus, state machine, logging, config
+  renderer/            # renderer, quality presets, post-processing, context loss
+  world/               # districts, chunks, roads, POIs, interiors, weather, time
+  entities/            # entity lifecycle, pooling, LOD and registries
+  player/              # controller, camera, animation, life, customization
+  vehicles/            # catalogue, controller, damage, garage, traffic vehicle
+  ai/                  # navigation, perception, pedestrian, traffic, police, enemies
+  missions/            # graph, objectives, dialogue, checkpoints, rewards
+  crime/               # crime events, witnesses, wanted level, dispatch, arrest
+  combat/              # inventory, weapons, aiming, damage and stealth
+  economy/             # ledger, stores, properties, businesses
+  activities/          # races, jobs, challenges, collectibles
+  transport/           # water, boats, swimming and aircraft
+  ui/                  # HUD, menus, map, phone, journal, settings
+  audio/               # mixer, spatial audio, radio, events
+  save/                # schema, slots, migrations, backup/restore
+  accessibility/       # remapping, subtitles, comfort and localization
+  testing/             # test fixtures, debug overlays and scenario helpers
+  data/                # validated JSON/JS data definitions
+public/assets/
+  models/ textures/ animations/ audio/ ui/ maps/
+```
+
+This is a target layout, not an instruction to create empty folders. Each module should be created when there is working code and a test for it.
+
+### 5.4 Data and event contracts
+
+Use typed-by-convention JSDoc or TypeScript migration when beneficial. Define stable IDs and schemas for entities, missions, vehicles, NPC archetypes, items, properties, business operations, world chunks and saves. Avoid circular imports. Use an event bus for cross-system notifications such as `crime:reported`, `mission:completed`, `vehicle:entered`, `property:purchased` and `district:discovered`. Events carry serializable IDs and validated payloads, not references to scene objects.
+
+### 5.5 World chunk streaming
+
+- Divide the city into authored, named chunks aligned to road/interior boundaries.
+- Each chunk manifest lists geometry, collision, nav data, traffic graph, NPC spawn groups, audio zones, POIs, lighting and dependencies.
+- Load near chunks asynchronously; prefetch likely next chunks based on velocity and route.
+- Unload distant chunks only when no active mission, camera or save state depends on them.
+- Keep collision and navigation readiness synchronized with visible geometry.
+- Provide fallback geometry while loading, then transition without a visible pop-in where possible.
+- Cache reusable assets and dispose GPU resources only when reference counts reach zero.
+
+### 5.6 Data persistence and security
+
+Use IndexedDB for larger/versioned save records and asset metadata; localStorage may remain appropriate for small settings only. Define save slots, autosave checkpoints, manual save, backup/export/import, integrity validation, version migrations and recovery from malformed data. Store world seed, story flags, mission states, inventory, cash ledger, owned vehicles, customization, properties, discovered POIs, activities, collectibles, settings and time.
+
+Validate imported save files and clamp numeric values. Never execute code from a save. Do not store secrets or user credentials. Core gameplay should work offline after initial files are served/cached. Avoid network requests at runtime except explicitly enabled optional features. No analytics/tracking by default.
+
+### 5.7 Error, loading and recovery states
+
+Provide progress loading screen, chunk loading indicator, retry path for failed asset, fallback model/material, WebGL context lost/restored handling, IndexedDB unavailable handling, save corruption recovery and a clear unsupported browser screen. Log structured errors to a local debug console in development; never show raw stack traces to normal players.
+
+## 6. Performance, visual and stability contract — expanded
+
+### 6.1 Frame-time targets
+
+- 60 FPS corresponds to approximately 16.7 ms per frame.
+- 30 FPS corresponds to approximately 33.3 ms per frame.
+- Measure frame-time distribution (median, p95, p99), not just a rounded instantaneous FPS counter.
+- Initial desktop target: High preset aims for stable 60 FPS at 1080p on the declared reference GPU; Balanced targets stable 60 or 45 FPS depending on hardware; Low targets stable 30 FPS at reduced resolution/effects. The exact reference hardware must be recorded before a pass/fail claim.
+- A quality preset must not change gameplay outcomes or mission fairness.
+
+### 6.2 Budgets to establish by profiling
+
+Set measured budgets for: CPU simulation, AI, render submission, GPU frame, draw calls, visible triangles, shadow casters, texture memory, audio voices, entity count, chunk load time and memory after 30-minute session. Begin with conservative budgets and tune to actual test devices. Do not invent metrics or declare success from source inspection alone.
+
+### 6.3 Required optimization techniques
+
+Instancing and batching for repeated props; frustum/occlusion culling; distance-based LOD; impostors for distant skyline/vegetation only; texture compression; shared materials; mesh compression; pooled particles/entities; spatial partitioning; AI simulation LOD; fixed-step capped physics; visibility-based animation updates; async chunk loads; shader warm-up; adaptive render scale; reduced shadow cascades; post-processing presets; and disposal of unused GPU resources.
+
+### 6.4 Quality settings
+
+Presets: Low, Balanced, High and Custom. Individual settings: render scale, shadow resolution/distance, ambient occlusion, reflections, water quality, crowd density, traffic density, vegetation density, post-processing, motion blur, anti-aliasing, texture quality, draw distance and frame cap. Make every setting meaningful and test it. Detect unsupported capabilities gracefully.
+
+### 6.5 Performance acceptance scenario
+
+Record the same repeatable 10-minute route on each target device: starting area, dense market, high-speed road, waterfront, mission checkpoint, traffic encounter, police pursuit, rain transition and return to safehouse. Capture browser, OS, GPU, driver, resolution, preset, build hash, average FPS, p95/p99 frame time, draw calls, visible triangles, memory estimates and any long frame spikes. Run a 30-minute soak test and check memory growth.
+
+## 7. Development order and dependency gates
+
+1. **Audit and baseline:** source map, known bugs, build, browser test, screenshot and performance baseline.
+2. **Modular architecture:** preserve 0.1 behaviour and create tests before large rewrites.
+3. **Input, camera, player state:** fixed-step movement, collision, jump/crouch/interact, life states.
+4. **Physics proof and vehicle framework:** one high-quality car; enter/exit, collision, damage and save.
+5. **Road graph and one polished district:** geometry, collision, POIs, traffic signals and chunk manifests.
+6. **Population and traffic:** pedestrian/vehicle navigation, perception, schedules and simulation LOD.
+7. **Crime and police:** crime events, witnesses, dispatch, search, pursuit, wanted levels and arrest.
+8. **Mission engine:** data-driven objectives, checkpoints, retries, branching and story flags.
+9. **Combat/stealth:** inventory, enemy AI, aiming, melee, cover and balance.
+10. **Economy and properties:** cash ledger, stores, garages, safehouses and business loops.
+11. **Activities and collectibles:** races, side jobs, events, records and completion tracking.
+12. **Water/transport:** swimming, boats, docks; aircraft only after transport gate passes.
+13. **Interiors and city expansion:** stream more districts and functional interiors.
+14. **Dynamic world/audio:** weather, schedules, ambience, radio, dialogue and voice where ready.
+15. **Visual production pass:** replace greybox assets with optimized licensed/original assets; never replace gameplay with a static backdrop.
+16. **Accessibility/UI:** full map, journal, phone, menus, settings, localization readiness and remapping.
+17. **Content completion:** campaign, side activities, secrets, property/business content and post-game.
+18. **Optimization and QA:** profile all stress scenes, fix regressions and run release suite.
+19. **Release candidate:** offline behaviour, install/hosting, credits, licenses, save migration, known issues and final archive.
+
+A gate may not be skipped just because the model produced a large amount of code. Each gate needs a passing build, a test report and an updated project status.
+
+## 8. Extra systems that are easy to forget
+
+- **World-state persistence:** doors, pickups, business stock, story changes and destroyed/moved objects must follow clear persistence rules.
+- **Mission interruption policy:** define what happens when the player enters a shop, dies, changes vehicle, leaves district or triggers another mission.
+- **Safe zones:** define whether weapons, police, faction enemies and vehicle damage behave differently in safehouses, hospitals, shops and mission hubs.
+- **Spawn director:** avoid spawning traffic, NPCs, mission actors or police in view; reserve critical mission spawns and prevent overcrowding.
+- **Navigation validation tools:** visualize road graphs, pedestrian nav, cover points, spawn volumes, district bounds and chunk portals.
+- **Developer tools:** debug overlay for FPS/frame times, current district/chunk, entity counts, mission state, AI state, collision shapes, nav paths, save schema and event log.
+- **Content authoring tools:** data validation, mission graph viewer, vehicle tuning page, POI list, spawn editor and localization key checker.
+- **Gamepad and Steam Input-style browser mapping:** test actual hardware; do not mark controller support complete from keyboard emulation.
+- **Browser lifecycle:** suspend/resume, page refresh, full-screen change, pointer lock loss, visibility change, storage quota and context restore.
+- **Build/deployment:** correct asset base paths, cache headers, compression, hashed assets, static hosting fallback, HTTPS where required and no dev server in production.
+- **Privacy and legal:** privacy notice if any optional network feature is ever added, third-party license register, music clearance, trademark search by owner, and credits.
+- **Player safety:** content notice, volume defaults, flashing-effects setting, data deletion/export controls for local saves.
+- **Localization/content pipeline:** strings outside logic, subtitle line IDs, pluralization and fallback font coverage.
+- **Narrative continuity:** character schedule and mission state should not contradict story chapter or time-of-day state.
+- **Economy exploit testing:** duplicate payouts, save rollback, repeated collectible, free repair loops, sell/rebuy loops and mission retry abuse.
+- **No softlocks:** missing vehicle, trapped NPC, inaccessible mission contact, blocked route, insufficient equipment and failed asset loads all need recovery paths.
+
+## 9. New milestone prompts
+
+The complete copy-and-paste prompts are provided in `NEMOTRON_PROMPT_PACK_V2.md` and are also appended to the master plan. Run one at a time. The model must return changed files, tests, actual results, known issues and the next safe prompt. Never let it silently skip tests or create fake completion claims.
+
+## 10. Release gate checklist
+
+A release candidate is not ready until:
+
+- [ ] All seven districts in the release scope have tested routes, collision, POIs and meaningful activities.
+- [ ] Main campaign and side activities in the release scope are authored, playable and reward-balanced.
+- [ ] Player movement, combat, vehicles, police, economy, properties, map, save/load and world simulation have integration tests.
+- [ ] Every UI control works or is clearly unavailable and excluded from the release build.
+- [ ] No missing, unlicensed or untracked runtime assets remain.
+- [ ] Save schema migration, backup/export/import and corrupted-save recovery pass.
+- [ ] Offline core gameplay works after app assets are cached/available.
+- [ ] Browser console is free of high-severity errors in the release path.
+- [ ] Performance test report includes real hardware/browser details, p95/p99 frame times and 30-minute soak test.
+- [ ] WebGL context loss, resize, tab suspend/resume and storage failure have safe behaviour.
+- [ ] Accessibility settings are real and tested.
+- [ ] Build, production preview and static-host path test pass.
+- [ ] Known limitations, controls, credits, licenses and version are documented.
+
+## 11. Updated status language
+
+Use only these terms in project tables:
+
+- **Implemented + tested:** code exists and the specified test passed on recorded hardware/browser.
+- **Implemented, unverified:** code exists but the runtime test has not passed or has not been run.
+- **In progress:** partial behaviour exists; missing cases are listed.
+- **Designed:** requirements and data contracts exist; implementation does not.
+- **Blocked:** a named dependency/tool/hardware problem prevents progress.
+- **Deferred:** intentionally excluded from the current release scope.
+
+Do not use “done”, “complete”, “perfect”, “GTA-ready” or “fully optimized” based on generated code alone.
+
+---
+
+# Appendix — Original Solara Bay world-layout diagram
+
+The following diagram is a planning map only. It is not a final navigable 3D map or a scale-accurate road network. The runtime world must be built from real chunks, roads, collision and navigation data.
+
+![Original Solara Bay district layout](public/assets/solara-world-layout.svg)
+
+# Appendix — V2 SVG asset sources
+
+The project includes `public/assets/solara-world-layout.svg` and `public/assets/gameplay-icons.svg` as editable original assets. Use them as design references and UI symbols; do not treat a flat SVG as a substitute for world geometry.
+
+### 2.20 Vehicle acquisition, parked vehicles, theft and impound
+
+Vehicle interaction needs a complete lifecycle, not only the enter/exit key.
+
+- Parked vehicle spawn zones and parking rules; no vehicle may spawn through a visible solid object or in a mission-critical lane.
+- Vehicle states: parked, locked, unlocked, alarmed, occupied, stolen, owned, mission-reserved, damaged, impounded, stored and destroyed/recoverable.
+- Original vehicle acquisition paths: purchase from a fictional dealership, unlock from story, win a race, find a special vehicle, receive from a contact, or take a parked/street vehicle where the game rules permit.
+- Vehicle theft can create a crime event, alarm noise, witness report and owner reaction. The alarm must be audible/visible enough to communicate the risk.
+- Vehicle ownership must be represented by a stable unique ID and catalogue definition. A temporary street vehicle is not automatically part of the player's permanent collection.
+- Garage storage has explicit capacity and retrieval rules; do not silently delete an owned vehicle if capacity is full.
+- Police impound should identify the vehicle, show location/cost/recovery conditions and provide a fair retrieval route. Mission-critical/owned vehicles need a safe recovery fallback.
+- Service stations/garages can repair, repaint and modify compatible vehicle properties. Upgrades must have visible effects and persisted values.
+- Optional vehicle insurance or recovery fees should only be included if they add clarity rather than tedious punishment.
+
+**Acceptance:** vehicle states cannot contradict each other; stolen/owned/mission vehicles behave differently; parked traffic does not duplicate; impound and garage round trips pass save/load tests; the player can recover any required vehicle after a failure.
+
+### 2.21 Public transport and city mobility
+
+- Add a limited number of authored bus/ferry routes only after roads, docks and schedules work.
+- Stops have clear signs, arrival states, interaction points and safe boarding/disembarking placement.
+- Public transport may be rideable as a passenger, but it does not need a full passenger simulation for every NPC.
+- Ferry routes can connect mainland and Coral Keys where water transport supports the world layout.
+- Travel cost, schedule, wait time and destination must be clear. Avoid a fast-travel shortcut that bypasses mission restrictions or breaks story timing.
+- Public transport vehicles use the traffic/world simulation LOD and do not need fully simulated passengers at distance.
+
+**Acceptance:** boarding and leaving cannot trap the player; routes follow valid paths; service schedules are predictable in tests; public transport never bypasses a mission lock or moves the player into a blocked chunk.
+
+### 2.22 Dynamic encounters and ambient world events
+
+Build an event director that selects from authored, bounded events according to district, time, weather, story progress, player proximity and cooldown. Examples: minor road collision, stranded driver, port worker request, lost tourist, street race invitation, suspicious cargo, local dispute, emergency call, vehicle breakdown, small public event or faction patrol.
+
+- Events must be authored templates with entry trigger, actors, objective, timeout, success/fail, rewards and cooldown.
+- Never spawn an event directly in front of the player or during a critical story cutscene/mission beat unless explicitly designed.
+- The player can ignore most ambient events without penalty.
+- Limit simultaneous active events and clean up actors/resources after completion or timeout.
+- Some encounters can create story clues or unlock side activities, but do not generate random dialogue that contradicts story continuity.
+
+**Acceptance:** events do not overlap destructively; no unbounded spawn loop; cooldowns persist appropriately; event actors are cleaned up; player can leave/ignore events; all rewards are idempotent.
+
+### 2.23 Environmental interaction and lightweight destruction
+
+- Interactive props can include doors, gates, switches, vending machines, payphones, ATMs, benches, ladders at authored points, dock controls, garage terminals and mission objects.
+- Select props may be breakable or movable: bins, small signs, lightweight barriers, crates and mission-specific objects. Destruction should use pooled debris and bounded physics.
+- Do not promise fully destructible buildings, road networks or every street prop. Such destruction would be costly and difficult to persist in a browser game.
+- Hazards may include traffic, fire zones, water depth, temporary road works and mission obstacles. Communicate them clearly.
+- Player interaction prompts use distance, facing, input and priority. Multiple nearby props must not flicker between prompts.
+
+**Acceptance:** interaction selection is stable; props cannot be farmed for repeated rewards; physics objects sleep/despawn safely; persistent changes are limited to authored state and saved consistently.
+
+### 2.24 In-world venues and mini-games
+
+Optional venues may include an arcade, pool/darts table, fishing spot, driving range, dance venue, photo location, boardwalk challenge or other original activities that fit the setting. Each activity needs a complete loop: enter, instructions, input, result, reward/record and exit. Do not add an interactive-looking cabinet or table that has no actual minigame.
+
+Mini-games must pause or limit unrelated simulation when appropriate, support input remapping, be skippable, and never block main-story progress. Keep the number small until each is fun and tested.
+
+**Acceptance:** each venue can be entered and exited safely; result/reward is calculated correctly; no mission state leaks into the mini-game; records persist and can be replayed without duplicating one-time rewards.
+
+### 2.25 Cash services and financial interactions
+
+- Add ATMs/bank counters only if cash/banking creates a meaningful risk/reward loop. Distinguish carried cash, account balance and business ledger clearly.
+- Optional deposits/withdrawals must be atomic, have clear transaction history and be resilient to browser refresh/storage errors.
+- Do not make the player repeatedly travel to deposit trivial amounts. A convenience option may be available at safehouses.
+- No real-money purchases, payment integrations or external financial accounts are part of the game.
+
+**Acceptance:** ledger balances reconcile; transactions cannot duplicate or go negative unless an explicitly designed debt system exists; UI labels carried cash and bank balance unambiguously.
+
+### 2.26 Animation quality and motion direction
+
+Because the game target calls for highly animated presentation, treat animation as a dedicated production system rather than an afterthought.
+
+**Character animation library:** idle variants, look/turn, walk/jog/sprint start-stop, direction changes, pivot, jump, fall, land, crouch, authored climb, swim, interaction, door/vehicle entry-exit, sit/stand, melee, aim, reload, hit reaction, stagger, surrender/arrest, recovery, dialogue gestures and emotes. The player and named cast require consistent rig scale and retargetable clips. Crowd variants should share optimized base rigs where appropriate.
+
+**Animation graph:** define state transitions, blend durations, priority rules, upper/lower body layering, locomotion blend parameters, root-motion policy and fallback bind pose. Avoid hard snaps between incompatible clips. Use event markers for footsteps, door contacts, reload and interaction timing.
+
+**IK and secondary motion:** use foot placement/IK on uneven ground only if it remains stable; hand IK for steering/selected interactions; head-look for important conversations; subtle cloth/hair/prop secondary motion only for close characters. Never run high-cost IK for distant crowds.
+
+**Vehicle animation:** wheel steering and rotation, suspension travel, body lean, brake lights, indicators, headlights, damage panels, doors, hood/trunk where modelled, boat bob/wake and aircraft control surfaces. Use a lower-cost animation/physics representation at distance.
+
+**Environment animation:** traffic signals, neon/sign flicker with authored rules, flags, palms and selected foliage wind, fountains, water waves, boat bob, distant harbour activity, smoke/steam, ambient particles and shop/window activity. Avoid animating every object every frame.
+
+**Cinematics and facial performance:** named character rigs should support expression clips and lip-sync hooks if voice is produced. A full facial capture pipeline is optional; do not ship crude mouth flapping as realistic lip-sync. Subtitle timing remains authoritative.
+
+**UI motion:** purposeful transitions for map, phone, mission updates, notifications, radio tuning, menu focus and vehicle HUD. Respect reduced-motion mode and keep motion from obscuring driving information.
+
+**Acceptance:** all clips have documented names/durations/loop flags; state transitions are tested; animation events fire once; distant animation updates are throttled; no animation changes simulation outcomes; reduced-motion mode suppresses eligible camera/UI movement; no placeholder rig is described as a final character asset.
+
+### 2.27 Game modes, difficulty and replay rules
+
+The core release is a single-player campaign plus free roam. Include clear difficulty presets if AI/combat difficulty warrants them, but do not fragment the campaign into many modes. Define New Game, Continue, Free Roam after story, mission replay, activity replay and optional New Game+ only after save migration and reward rules are stable. Mission replay must not duplicate unique story flags or one-time rewards.
+
+### 2.28 Browser platform and install experience
+
+- Provide a useful loading screen, progress/error state and WebGL2 capability check.
+- Support desktop keyboard/mouse first; controller follows after actual hardware tests; touch/mobile is a separate responsive input and performance milestone.
+- Optional PWA installation/offline cache may be added after static hosting and cache invalidation are tested. Do not make service-worker caching a source of stale asset bugs.
+- Core game has no runtime account or analytics requirement. Local saves should have export/backup and deletion controls.
+- Handle tab suspend/resume, browser refresh, pointer lock loss, audio gesture restrictions, storage quota and WebGL context loss.
+
+**Acceptance:** a first-time player can load, understand controls, begin a new game, save and resume; a failed asset/chunk gives a recoverable error; production base paths and static hosting work.
+
+## 8.5 Second coverage pass — overlooked systems checklist
+
+- [ ] Parked vehicle lifecycle, alarms, theft, ownership, dealership, garage capacity and impound.
+- [ ] Public transport routes, bus/ferry stops, boarding and passenger state.
+- [ ] Dynamic authored random encounters with cooldowns and cleanup.
+- [ ] Interactive props, selected breakable objects and hazard states.
+- [ ] Functional in-world mini-games and venues.
+- [ ] Optional bank/ATM cash services and ledger reconciliation.
+- [ ] Complete character/vehicle/environment/UI animation graph and LOD policy.
+- [ ] Mission interruption/resume/replay policy and reward anti-duplication.
+- [ ] Browser install/loading/offline cache lifecycle.
+- [ ] New Game/Continue/Free Roam/Replay/optional New Game+ save rules.
+
+
+
+---
+
+## 26. Version 2.0 — Complete NVIDIA Nemotron prompt pack
+
+# SOLARA BAY: AFTERGLOW — NVIDIA Nemotron 3.5 Super VL Prompt Pack v2.0
+
+**Use with:** the complete `solara-bay-webgame/` project folder, `MASTER_BUILD_PLAN.md`, and `V2_EXPANSION.md` (already merged into the master).  
+**Execution rule:** Run one prompt at a time, in numerical order unless a dependency is explicitly deferred. Do not paste all prompts together.  
+**Current truth:** Build 0.1 is a browser vertical slice. Most Version 2.0 systems are designed, not implemented.
+
+---
+
+## Prompt 00 — Global operating contract (paste once at the start of a new Nemotron session)
+
+```text
+You are the lead gameplay engineer, technical director, systems designer, performance engineer and QA owner for SOLARA BAY: AFTERGLOW, an original browser-first single-player open-world action-driving game built with Three.js, WebGL 2, JavaScript ES modules and Vite.
+
+Read the entire MASTER_BUILD_PLAN.md before changing files. Treat its Version 2.0 expansion bible as the product specification. Inspect the current repository, not just the written plan. Build 0.1 is an existing vertical slice; it is not the finished game.
+
+NON-NEGOTIABLE RULES
+1. Preserve all working behaviour, controls, original content, assets and save data. Do not rewrite the whole project or delete working features to make a task easier. Before a risky refactor, make a backup or git commit.
+2. Build original content only. Do not reproduce GTA Vice City or any other game's map, characters, mission scripts, dialogue, music, logos, UI, vehicle designs, textures, models or distinctive protected expression. Use classic open-world games only as broad genre/system references.
+3. No mock buttons, fake systems, empty screens presented as functional, hardcoded success, placeholder mission completion, fake FPS, invented QA results or claims that a feature is complete when it is not.
+4. No monolithic rewrite. Introduce modular files as real features are implemented. Keep the code understandable, documented and testable.
+5. Optimize as you build: fixed timestep, object reuse, instancing, LOD, streaming, spatial queries, simulation LOD, compressed assets, memory disposal and profiling. Do not add costly effects without measuring.
+6. Core single-player gameplay is local-first and must not require accounts, analytics, tracking, online services or server calls. Do not add monetization or multiplayer in the initial scope.
+7. A text model may write code/SVG and Blender scripts, but it must not claim to have created a GLB, animation or sound file unless that file actually exists and opens. If an asset binary cannot be generated here, create a clear asset brief or a runnable generator script and label it appropriately.
+8. When a requirement cannot be met in the current environment, report the blocker honestly and leave working code intact.
+9. Use actual supported dependency APIs; inspect installed package versions and documentation rather than guessing. Avoid unnecessary dependency additions.
+10. The project must be usable by a human developer: simple setup, clear scripts, local assets, predictable paths and a complete README.
+
+REQUIRED WORKFLOW FOR EVERY TASK
+A. Read the relevant plan section and inspect all relevant source files.
+B. State the current behaviour and exact files to change.
+C. Implement the smallest coherent vertical slice; do not implement unrelated features.
+D. Add/update data schemas, error handling, UI, save behaviour and tests as relevant.
+E. Run syntax checks, unit/integration tests, npm run build and the available browser test. If a test cannot run, state exactly why.
+F. Inspect the actual diff for regressions, unused code, dead buttons, duplicated state and unbounded allocations.
+G. Update BUILD_STATUS.md, README.md, MASTER_BUILD_PLAN.md implementation statuses, and AGENT.md with changes, decisions, tests, known issues and the exact next safe task.
+H. Return a concise report: files changed, implemented behaviour, tests actually run and results, performance measurements (if measured), unresolved work, risks, and recommended next prompt.
+
+Do not ask the user to repeat information already in the repository. If a genuine blocker exists, make the safest partial progress and report it.
+```
+
+## Prompt 01 — Repository audit, implementation truth and baseline
+
+```text
+PHASE 01 — AUDIT ONLY; DO NOT ADD FEATURES YET.
+Inspect every project file and compare it with MASTER_BUILD_PLAN.md. Run package checks, JavaScript syntax checks, npm install if network/package access is available, npm run build, and a browser smoke test if a browser is available. Inspect the current scene and controls. Identify actual working features, partial features, unimplemented claims, asset/license gaps, save schema risks, performance risks and architectural bottlenecks.
+
+Create AGENT.md containing project purpose, architecture, commands, controls, current state, conventions, files of importance, test process, known limitations, decision log and rules for future agents. Update BUILD_STATUS.md with evidence-based statuses using: Implemented + tested, Implemented unverified, In progress, Designed, Blocked or Deferred.
+
+Do not refactor or change gameplay in this phase except to fix a trivial issue that prevents the baseline test; explain and isolate any such fix. Provide actual command output summaries and identify the baseline hardware/browser if available.
+```
+
+## Prompt 02 — Modular engine refactor without behaviour loss
+
+```text
+PHASE 02 — MODULAR FOUNDATION.
+Refactor only after Prompt 01 has recorded the baseline. Move code from src/main.js into a small, coherent module structure for app lifecycle, core clock/events, renderer, input, world, player, vehicles, missions, UI and saves. Do not create empty folders or placeholder modules. Use stable public interfaces, JSDoc or typed schemas, dependency direction rules and a single app bootstrap.
+
+Retain every working feature and visual state from build 0.1. Preserve existing controls and local saves; add a migration/compatibility layer if the save schema changes. Avoid circular imports. Add unit tests for core state/event contracts and a browser smoke test for the old vertical slice.
+
+Acceptance: all previous features behave the same; production build succeeds; save from the previous build still loads or migrates; no new console errors; source modules have clear responsibilities.
+```
+
+## Prompt 03 — Fixed-step simulation, input and complete player controller
+
+```text
+PHASE 03 — PLAYER FOUNDATION.
+Implement a fixed-step simulation clock with capped accumulator, interpolation and safe tab-suspend/resume. Add centralized keyboard/mouse/controller input mapping and focus-loss handling. Expand the player controller in small steps: walk, jog, sprint, jump, fall/land, crouch, crouch-walk, contextual interaction and authored climb points. Add collision-safe camera follow, camera damping, sensitivity/invert options and shoulder swap.
+
+Create a player state machine and animation interface. If production character assets are not available, retain the current prototype mesh as a labelled temporary model; do not pretend it has a full rig. Make controller support testable with actual Gamepad API events. Add developer toggles for collision shapes and state labels.
+
+Acceptance: movement is frame-rate independent; pause stops simulation; no stuck keys after focus loss; player cannot pass through solid world collision; camera avoids walls; old enter/exit and mission interactions remain intact.
+```
+
+## Prompt 04 — Player life, healing, arrest and recovery
+
+```text
+PHASE 04 — PLAYER LIFE LOOP.
+Implement validated player health and optional armour state, damage events, fall/environment damage, drowning state once swimming exists, healing/medical services, death/recovery and arrest consequences. Define safe respawn points and softlock protection. Add readable HUD feedback and pause/death/arrest UI. Make penalties bounded and transparent; never erase the whole save because of one failure.
+
+Persist only safe, serializable state. Define how mission failure, vehicle ownership, carried inventory and police heat behave after recovery. Add tests for repeated death, interrupted save, insufficient funds, invalid health values and loading during a transition.
+```
+
+## Prompt 05 — Physics proof of concept and vehicle framework
+
+```text
+PHASE 05 — VEHICLE ENGINEERING.
+First build a physics proof of concept and document whether the existing simplified controller or a maintained WASM rigid-body library is the better fit. Compare collision stability, character support, raycasts, vehicle suspension, bundle cost and browser compatibility. Keep a physics adapter so the backend can change without rewriting gameplay.
+
+Create a data-driven vehicle catalogue and controller. Upgrade the current coupe as the reference vehicle: throttle, reverse, braking, steering, traction, suspension approximation, handbrake, mass/centre-of-mass tuning, collision response, damage, repair and safe enter/exit placement. Add speed-sensitive steering, anti-flip/recovery, vehicle camera and sound-event hooks. Vehicle definitions include dimensions, handling, collision, seats, audio, camera, LOD, prices and unlocks.
+
+Acceptance: one vehicle is genuinely enjoyable and stable before adding more. Test spawn, enter, exit, acceleration, braking, reverse, sharp turn, low-speed/high-speed collision, repair, despawn and save/load. No infinite impulse, clipping trap, duplicated owned vehicle or stuck occupant.
+```
+
+## Prompt 06 — Road graph, district chunking and city production kit
+
+```text
+PHASE 06 — WORLD ENGINE.
+Create validated world data for named districts, chunks, road segments, intersections, lanes, POIs, spawn groups, audio zones, collision and navigation. Use the Solara Bay world layout SVG only as a planning reference; it is not a playable map. Build one polished district first with real collision and clear landmarks, then create the chunk streaming contract.
+
+Use modular original building kits, road/sidewalk kits, piers, signs, street lights, vegetation and props. Keep visual geometry separate from collision geometry. Implement asynchronous chunk loading, prefetch by player velocity/route, safe unload rules, resource reference counting and a non-blocking loading state. Add a debug view for district/chunk bounds, portals, roads, collision and POIs.
+
+Acceptance: entering/leaving the test chunk has no missing collision, no player fall-through, no visible severe pop-in, no unbounded memory growth and no mission actor unloaded while active. Do not create seven unfinished districts at once.
+```
+
+## Prompt 07 — Traffic AI and vehicle navigation
+
+```text
+PHASE 07 — TRAFFIC SYSTEM.
+Implement a lane-aware road graph and a vehicle AI state machine: cruise, follow, stop, turn, yield, avoid obstacle, recover, react to event and despawn-safe. Add traffic lights, stop/yield rules, basic lane selection, spawn/despawn volumes and density presets. Add traffic varieties by data definition, reusing optimized models only when their handling and silhouettes are appropriate.
+
+Implement intersection anti-gridlock and avoid spawning vehicles in view or on top of the player. Make emergency vehicle priority extensible but do not implement a full emergency system here. Add simulation LOD and deterministic scenario tests.
+
+Acceptance: vehicles follow valid roads, obey signals sufficiently, avoid permanent junction deadlocks, do not pass through building collision, recover from blocked routes and scale down on low quality without breaking mission traffic.
+```
+
+## Prompt 08 — Pedestrian population and NPC life
+
+```text
+PHASE 08 — CIVILIAN AI.
+Create NPC archetype data and an efficient state machine covering idle, walk, commute, work, shop, converse, investigate, flee, assist, surrender and despawn-safe. Add authored pedestrian navigation routes, crossings, plazas and spawn/despawn rules. Broad time-of-day schedules should create believable patterns without simulating every civilian at full detail.
+
+Add perception based on distance, field-of-view, line-of-sight and world events. Reactions include avoiding vehicles, investigating a crash, fleeing danger, calling for help, helping a downed person or reacting to police. Keep story NPCs and mission actors persistent while active. Add ambient barks and dialogue hooks, but no copied lines or voices.
+
+Acceptance: no NPC spawns inside geometry or traffic; navigation recovers; active mission NPCs remain; civilians respond to selected events; low crowd mode reduces background simulation; long soak tests show no entity leaks.
+```
+
+## Prompt 09 — Crime events, witnesses and complete police response
+
+```text
+PHASE 09 — CRIME AND POLICE.
+Build a data-driven crime event system and six-step wanted model. Events have evidence type, severity, source, location, time and witness context. Witnesses need distance, sightline, confidence and reporting delay. Dispatch must investigate the last known location; police must not magically track the player through walls.
+
+Implement police states: patrol, receive report, investigate, search, patrol sweep, pursue, roadblock, arrest attempt, lose target and disengage. Use bounded, distance-based spawning; no police vehicle should materialize directly in the camera view. Define how changing clothes/vehicle affects identification only if supported by the system. Implement fair escape mechanics and recovery/impound/fine consequences. Keep emergency services as a separately configurable response system.
+
+Acceptance: test every crime, witness/no-witness result, wanted increase/decrease, line-of-sight break, search area exit, vehicle change, arrest and save/load. Wanted state cannot be exploited to remain permanently stuck or reset without conditions.
+```
+
+## Prompt 10 — Combat, stealth, equipment and enemy AI
+
+```text
+PHASE 10 — ACTION SYSTEM.
+Create inventory and equipment schemas, pickups, ammo/reload, contextual melee, aim camera, mouse/controller aiming, recoil/feedback, hit/damage events, enemy health and readable reactions. Add a small number of original weapon/tool categories only as the underlying system permits. Build enemy archetypes and perception states. Add cover points as authored world data before attempting universal cover detection.
+
+Add basic stealth: crouch, visual/noise detection, suspicious/alert/search states, takedown if properly animated, and clear detection feedback. Combat missions need objective clarity, checkpoints, retry and balanced equipment availability. Respect aim assist, reduced camera shake, reticle size and input settings.
+
+Acceptance: no ammo underflow, duplicated equipment, aim-through-walls, paused-world damage or broken mission retry. Use simple temporary visuals if necessary but label them as placeholders. Do not add gore effects.
+```
+
+## Prompt 11 — Mission engine, campaign, dialogue and cinematics
+
+```text
+PHASE 11 — MISSION FRAMEWORK.
+Replace one-off mission conditionals with a data-driven mission graph. Support prerequisites, contact, intro dialogue/cinematic, objective sequence, optional objective, checkpoint, timer, fail conditions, retry, payout, unlocks, story flags and post-mission world changes. Implement objective adapters for reach, interact, follow, collect, deliver, race, protect, escort, search, escape, survive, use vehicle and board transport.
+
+Create original campaign chapter outline and mission data only after the framework is tested. Do not generate 25-35 filler missions at once. Author a small set of varied missions to validate the framework, then expand. Dialogue uses subtitle IDs and voice hooks. Cinematics use camera markers and animation references, have skip/replay policy and fall back gracefully if an asset is missing.
+
+Acceptance: reward pays exactly once; mission start/retry/complete are idempotent; leaving the area follows explicit policy; saved mission state resumes safely; failed assets do not softlock campaign; every implemented mission has a repeatable QA script.
+```
+
+## Prompt 12 — Economy, stores, garages, properties and business loops
+
+```text
+PHASE 12 — ECONOMY AND OWNERSHIP.
+Implement a cash ledger and transaction service. Every earning/spending event is recorded with validated source, amount and timestamp. Build shops as functional services: clothing, convenience/food, equipment, garage repair/customization, vehicle purchase, marina and property broker. Add properties with prerequisites, price, garage/storage capacity, save/rest point, wardrobe and any unique service.
+
+Add a small number of business loops (acquire, setup mission, supply/delivery/activity, upgrade and bounded income) before scaling the catalogue. Avoid offline passive accrual exploits. Vehicle ownership must use stable IDs and garage capacity.
+
+Acceptance: transactions are atomic; purchases reject insufficient funds; item/vehicle/property state saves; no duplicated cash or ownership from retries/imports; every shop button actually performs its advertised function.
+```
+
+## Prompt 13 — Side activities, races, collectibles and completion
+
+```text
+PHASE 13 — WORLD ACTIVITIES.
+Create reusable frameworks for races, time trials, stunt routes, delivery jobs, taxi/passenger work, cargo hauling, emergency challenges, port jobs, boat events, flight challenges where flight has passed QA, scavenger hunts and collectibles. Begin with one representative of each framework rather than generating many low-quality clones.
+
+Add medals/personal bests, repeat rules, reward balance, map filters, completion records, collectible sets and district progress. Ensure mission rewards and repeatable activity rewards cannot be duplicated through retry/save rollback.
+
+Acceptance: each activity starts, pauses/fails/retries/completes correctly; map marker state matches availability; best time and collection state persist; completion percentages are derived from real records.
+```
+
+## Prompt 14 — Water, swimming, boats and aircraft
+
+```text
+PHASE 14 — AQUATIC AND AIR TRANSPORT.
+Implement shore depth data, land/water transitions, swim/tread/drown/recovery and docks. Upgrade water from a visual plane to a world system with buoyancy/boat interaction, shoreline collision, wake and splash effects. Add one boat with boarding, steering, throttle, drag, docking and a boat mission before adding the catalogue.
+
+Only after boats and world scale are stable, prototype a single aircraft with ground taxi, takeoff, flight control, camera, landing zones, damage and assist settings. If flight is not robust, defer it and document why. Do not add decorative aircraft that cannot be controlled.
+
+Acceptance: no invisible shore snag, no drowning softlock, boat can dock, aircraft can take off and land, input mapping is clear and simulation cost is limited at distance.
+```
+
+## Prompt 15 — Interiors, services and seamless transitions
+
+```text
+PHASE 15 — INTERIOR STREAMING.
+Create separate interior chunks with entry/exit portals, spawn points, light profiles, NPC groups, collision, navmesh and service interfaces. Implement functional safehouse, garage, shop and at least one story location. Use transition/loading logic that prevents the player from falling through or seeing an unready scene.
+
+Define exterior/interior persistence so an NPC, vehicle or object cannot duplicate when entering and exiting. Add recovery to a safe spawn if a chunk fails to load. Do not populate the game with empty rooms just to increase interior count.
+
+Acceptance: enter/exit round trips, mission state, save, vehicle storage, lighting and NPC state pass tests; no black screen or trapped player; failure fallback works.
+```
+
+## Prompt 16 — World schedules, day/night, weather and ambience
+
+```text
+PHASE 16 — LIVING WORLD.
+Expand time-of-day into district lighting, NPC work/leisure schedules and traffic-density profiles. Add gradually transitioning clear, overcast, rain, storm and fog states. Weather should affect visuals/audio first; only adjust vehicle grip/visibility after tuning and communicating the effect.
+
+Add environmental audio zones for marina, market, industrial port, residential hills, downtown, airstrip and island. Add controlled world events such as market opening or street race. Use pooled particles, shader variants and low-quality fallbacks. Avoid expensive per-tree or per-NPC physical simulations.
+
+Acceptance: transitions do not trigger shader compile stalls; weather state remains stable across save/load; low preset has a usable fallback; schedules are deterministic in tests.
+```
+
+## Prompt 17 — Full map, phone, journal, menus and settings
+
+```text
+PHASE 17 — PLAYER INFORMATION AND UI.
+Implement full map, district and POI filters, discovered locations, custom waypoint, GPS route, mission contact navigation, shop/property markers and minimap. Add mission journal, story contacts, activity history, in-game phone for fictional calls/messages/jobs and functional pause/settings screens.
+
+Settings include graphics presets, render scale, shadows, crowd/traffic density, frame cap, audio mixer, mouse/controller mappings, camera settings, subtitles, UI scale, contrast, reduced motion, camera shake and aim assist when supported. All buttons must be wired to real actions. Use data-driven strings for localization readiness.
+
+Acceptance: all controls keyboard navigable; map filters work; pause properly freezes the game; settings survive reload; responsive layouts tested at target window sizes; no dead buttons.
+```
+
+## Prompt 18 — Audio system, radio, dialogue and licensing
+
+```text
+PHASE 18 — AUDIO PRODUCTION.
+Build an audio event system with buses for master, music, ambience, SFX and voice; distance attenuation; concurrency limits; pause/fade rules; vehicle engine layers; footsteps; weather; water; UI; police; ambient barks and mission dialogue. Add fictional radio stations with original station IDs, presenters and properly cleared original or licensed music only.
+
+If a sound asset cannot be generated, provide a precise brief and source/runtime format; never create silent files and call them finished. Add subtitle support for every mission-critical spoken line. Record every third-party sound/music source and license in ASSET_LICENSES.md.
+
+Acceptance: no clipping or uncontrolled overlap, sliders work independently, pause/scene transitions fade cleanly, subtitles convey story without audio and no unlicensed track ships.
+```
+
+## Prompt 19 — Production art and asset pipeline
+
+```text
+PHASE 19 — ART QUALITY.
+Audit the current visual gap versus the approved concept art. Prioritize one district, one hero character, one vehicle and one street kit to production quality before replacing every primitive. Build an asset manifest and validated import pipeline for GLB/glTF, PBR textures, LODs, collision, animation clips, compressed textures and audio.
+
+Create original models and designs. For code-generated procedural models, improve silhouette, topology, materials, UVs, collision and LOD. For assets requiring Blender, provide a runnable Blender Python script plus instructions if an actual binary cannot be generated. Concept art is reference only, not a live-world billboard or texture substitute. Keep frame time and memory budgets visible during every art pass.
+
+Acceptance: asset files exist, open and render in the game; model scale/orientation are correct; collisions work; LODs switch cleanly; all assets have origin/license metadata; performance does not regress beyond the agreed gate.
+```
+
+## Prompt 20 — Accessibility, localization and comfort audit
+
+```text
+PHASE 20 — ACCESSIBILITY.
+Audit the game for remappable keyboard controls, real controller support, mouse sensitivity/invert, hold/toggle controls, driving assist, aim assist where relevant, subtitle options, speaker labels, UI scale, contrast, colour-independent indicators, reduced motion, camera shake, flashing effect limits and audio mix. Implement only settings that have actual runtime effect.
+
+Move user-facing text into localization-ready data tables; add a missing-key checker and fallback language. Ensure focus navigation and visible focus states for menus. Test settings combinations and save persistence.
+
+Acceptance: reduced motion disables specified effects; no key UI relies on colour alone; subtitles and scaling remain readable; remaps work across every gameplay state.
+```
+
+## Prompt 21 — Save, migration, offline and browser lifecycle
+
+```text
+PHASE 21 — SAVE AND RECOVERY.
+Design a versioned IndexedDB save schema with multiple slots, manual save, safe autosave points, export/import backup, validation, migration, corruption recovery and deletion confirmation. Store world seed, mission/story flags, player state, inventory, money ledger, vehicles, properties, collectibles, discovery, settings and version metadata. Keep only small preferences in localStorage where appropriate.
+
+Validate imported data; never execute content from a save. Define recovery for quota errors and blocked IndexedDB. Verify core game after files are cached/served locally with no runtime account or analytics calls. Handle refresh, tab hide/show, pointer lock, resize, WebGL context loss/restoration and audio resume restrictions.
+
+Acceptance: old schema migration works; corrupted import is rejected safely; backup round trip works; no duplicate rewards; offline core play works; context restore either recovers or returns to a safe menu.
+```
+
+## Prompt 22 — Developer tools, validation and automated QA
+
+```text
+PHASE 22 — INTERNAL TOOLS AND TESTING.
+Add development-only overlays for FPS/frame-time graph, draw calls, triangles, memory estimate, entity counts, active chunk, player state, mission state, AI state, collision, navigation path, spawn volumes, event log and save schema. Ensure overlays are disabled or hidden in release builds.
+
+Add schema validators for mission, vehicle, NPC, district/chunk, POI, item and localization data. Add tests for economy exploits, duplicated pickups, stuck NPCs, inaccessible contacts, blocked roads, missing assets, failed chunk load, pause/resume, mission retry and save migration. Use browser automation if available, but report browser and hardware.
+
+Acceptance: automated test commands are documented; test results are real; development overlays do not ship accidentally; high-severity defects are listed and triaged.
+```
+
+## Prompt 23 — Profiling and optimization pass
+
+```text
+PHASE 23 — MEASURED OPTIMIZATION.
+Profile reproducible scenes: idle district, busy market, high-speed traffic, vehicle collision, police chase, combat, rain, interior transition, chunk streaming and 30-minute soak. Record hardware/browser/resolution/preset/build hash and median/p95/p99 frame time, FPS, draw calls, triangles, memory estimate, chunk load latency and long-frame events.
+
+Fix measured bottlenecks with instancing/batching, LOD, culling, pooling, spatial partitioning, simulation LOD, texture compression, async loading, adaptive resolution, shadow changes or post-processing reduction. Do not optimize by deleting gameplay-critical systems or silently reducing quality below selected preset. Keep frame rate independent simulation.
+
+Acceptance: provide before/after data from the same route/device; no severe memory leak; p95 frame time meets the agreed target or the remaining gap is honestly documented.
+```
+
+## Prompt 24 — Release candidate, deployment and final audit
+
+```text
+PHASE 24 — RELEASE READINESS.
+Run a complete regression pass on boot, menus, player, camera, vehicles, collision, NPCs, traffic, police, combat, missions, shops, money, properties, activities, transport, interiors, map, radio, subtitles, settings, save/load/migrate, offline use, tab suspend/resume and WebGL context loss.
+
+Run npm install, npm run build, production preview and a static-host subpath test. Check all referenced files exist, asset paths are case-correct, license records are complete, no dev-only tools ship, no critical console errors or unhandled promises remain, and save data is backed up safely. Update README, AGENT, BUILD_STATUS, release notes, known issues and version.
+
+Return a release report that explicitly distinguishes tests passed, tests blocked, tests not run, supported browsers/devices, performance measurements, known issues and deferred features. Do not claim a commercial-scale complete game if content targets are not met.
+```
+
+---
+
+## Suggested run order and gates
+
+| Order | Prompt | Gate before moving on |
+|---:|---|---|
+| 1 | 00 + 01 | Honest baseline and AGENT.md |
+| 2 | 02 | Existing 0.1 behaviour preserved |
+| 3 | 03–04 | Player controller and recovery stable |
+| 4 | 05 | One vehicle is robust and fun |
+| 5 | 06–08 | One district supports roads, traffic and NPCs |
+| 6 | 09–10 | Crime/police/combat are testable |
+| 7 | 11 | Mission framework supports varied objectives |
+| 8 | 12–13 | Economy, properties and activities persist |
+| 9 | 14–16 | Transport and living world are stable |
+| 10 | 15 | Functional interiors stream safely |
+| 11 | 17–18 | UI/audio complete for implemented systems |
+| 12 | 19–20 | Production art and accessibility pass |
+| 13 | 21–22 | Save/offline/dev QA tools pass |
+| 14 | 23–24 | Measured optimization and release audit |
+
+**Do not interpret the prompt count as a deadline.** If a prompt reveals foundational defects, stop and fix them before proceeding. The project should grow through tested vertical slices, not a giant batch of generated code.
+
+## Prompt 25 — Missing connective systems: parked vehicles, transit, encounters and venues
+
+```text
+PHASE 25 — WORLD CONNECTIVE SYSTEMS.
+Audit the Version 2.0 feature bible and implement the missing connective loops in the correct order. Begin with parked vehicle lifecycle and ownership states: parked, locked, alarmed, occupied, stolen, owned, mission-reserved, impounded and stored. Add clear vehicle acquisition paths (fictional dealership, story reward, race reward, discovery and permitted street theft), alarm/witness crime events, stable vehicle IDs, garage capacity and impound recovery. Never silently delete an owned or mission-critical vehicle.
+
+Then add one limited public transport route (bus or ferry) with stops, schedule, boarding/disembarking, fares and safe placement. Add an authored ambient encounter director with event triggers, cooldown, active-event cap, cleanup and ignore/leave behaviour. Add one interactive venue/minigame only if the gameplay loop is real and testable. Add selected interactive/breakable props with bounded pooled physics; do not promise fully destructible buildings. Add optional ATM/bank interactions only if the cash/bank distinction is clear and transaction ledger is atomic.
+
+Acceptance: every system can be ignored safely; no softlock; vehicle/encounter state persists correctly; no duplicate rewards; public transit cannot break mission routing; all interactions have real UI and tests. Implement in small vertical slices and report any item deferred.
+```
+
+## Prompt 26 — High-quality character, vehicle, environment and UI animation system
+
+```text
+PHASE 26 — ANIMATION QUALITY.
+Read the animation quality requirements in V2_EXPANSION.md. Inventory every current placeholder animation and define a production animation manifest. Build an animation state graph with locomotion blending, start/stop, pivot, jump/land, crouch, interaction, vehicle entry/exit, combat/aim states, dialogue/emotes, recovery and swimming hooks. Define root motion, event markers, clip naming, transitions, upper/lower body layering and fallback pose. Do not claim motion-captured animation when it is not.
+
+For vehicles, implement wheel rotation/steering, suspension travel, body lean, lights, damage-part states and doors only when the mesh supports them. For the world, add bounded animation for palms, flags, traffic signals, neon, water, fountains, boat bob, smoke and selected props. For UI, use subtle and purposeful transitions and fully respect reduced-motion. Use animation LOD so distant crowd rigs update less frequently and background props do not each require independent heavyweight animation.
+
+Deliver a manifest with file IDs, source/creator/license, rig/scale, clip names, duration, loop, root-motion policy, event markers, LOD policy and runtime test result. If you cannot create an actual animation/GLB file, provide a runnable Blender script or detailed production brief and mark it pending. Acceptance: transitions are smooth, foot sliding is minimized, animation does not change physics outcomes, event markers fire once, no missing clip crashes, and performance is measured in a busy crowd/traffic scene.
+```
+
+## Prompt 27 — Second coverage and feature-gap audit
+
+```text
+PHASE 27 — FEATURE COMPLETENESS AUDIT.
+Compare the current project against every checklist row in MASTER_BUILD_PLAN.md and V2_EXPANSION.md, including the second coverage pass. Build a traceability matrix with one row per feature: requirement ID, player purpose, design status, code files, asset dependencies, UI entry point, save behaviour, test case, performance impact, current status and blocker.
+
+Look specifically for overlooked connective systems: vehicle acquisition/parking/impound, public transport, random encounters, interactive props, mini-games, banking/ledger, mission interruption/replay, world-state persistence, softlocks, controller support, browser lifecycle, animation LOD, accessibility and release/hosting. Do not add features during the audit. Mark each as implemented+tested, implemented-unverified, in progress, designed, blocked or deferred. Propose the safest next 3 vertical slices based on dependencies. Never mark a feature implemented because a heading, SVG or button exists.
+```
+
+
+---
+
+## 27. Version 2.0 — Asset production bible
+
+# SOLARA BAY: AFTERGLOW — Asset Production Bible v2.0
+
+This is the production handoff for original visual, animation, UI and audio assets. It supplements `MASTER_BUILD_PLAN.md` and `V2_EXPANSION.md`. The live 3D world must use actual runtime-ready assets; concept art, SVG diagrams and screenshots are not substitutes for models, collision, navigation or animation.
+
+## 1. Current included visual assets
+
+| File | Type | Purpose | Current status |
+|---|---|---|---|
+| `public/assets/solara-bay-key-art.png` | Generated raster image | Original coastal-city key art and mood reference | Included; not a 3D environment |
+| `public/assets/solara-bay-key-art.webp` | WebP derivative | Optimized menu/background art | Included |
+| `public/assets/solara-mark.svg` | SVG | Original emblem | Included |
+| `public/assets/solara-wordmark.svg` | SVG | Original title lockup | Included |
+| `public/assets/ui-icons.svg` | SVG sprite | Existing generic UI symbols | Included |
+| `public/assets/solara-world-layout.svg` | SVG diagram | Seven-district layout concept | Included; not scale-accurate |
+| `public/assets/gameplay-icons.svg` | SVG symbol sheet | Player/world/transport/gameplay symbols | Included |
+
+The current procedural character, vehicles and environment in `src/main.js` are prototype geometry. Production 3D assets, character rigs, animation clips, PBR materials and audio have not been delivered yet.
+
+## 2. Art direction lock
+
+**Setting:** Original fictional coastal city, 1986.  
+**Palette:** sunset amber, coral, dusty rose, petrol blue, deep navy and restrained neon violet.  
+**Materials:** believable painted metal, sun-faded concrete, asphalt, glass, tile, wood, brushed metal, fabric and tropical foliage. Do not make every surface glossy.  
+**Shape language:** rounded coastal modernism, older market architecture, industrial port machinery, hillside villas and distinctive original street furniture.  
+**Lighting:** warm low-angle sunlight, readable night pools, controlled neon, atmospheric depth and art-directed reflections.  
+**Originality:** do not imitate a named game, real brand, film vehicle, famous character or recognizable copyrighted composition.
+
+## 3. Asset pipeline and naming
+
+Recommended naming pattern:
+
+```text
+SB_[CATEGORY]_[ID]_[SHORT_NAME]_[VARIANT]_[LOD].ext
+```
+
+Examples:
+
+```text
+SB_CHR_001_ELI_NAVARRO_A.glb
+SB_VEH_001_MARINA_COUPE_RED_LOD0.glb
+SB_ENV_014_BOARDWALK_LAMP_LOD1.glb
+SB_PROP_022_PORT_CRATE_BLUE_LOD0.glb
+SB_ANIM_001_HERO_LOCOMOTION.glb
+SB_UI_004_MISSION_MARKER.svg
+SB_AUD_012_MARINA_AMBIENCE_LOOP.ogg
+```
+
+Every production asset gets a manifest row with:
+
+- Stable asset ID and display name.
+- Category and gameplay purpose.
+- Source file and runtime export path.
+- Creator/source and license/ownership notes.
+- Scale, forward axis, pivot and coordinate convention.
+- Geometry count, material count, texture dimensions/formats and approximate memory.
+- Collision proxy and LOD files.
+- Rig and animation clips where applicable.
+- Import/runtime validation result and known issues.
+- Required game version and dependencies.
+
+Keep editable originals. Never overwrite a source asset with a compressed runtime export.
+
+## 4. Technical asset standards
+
+### 4.1 Models
+
+- Blender source or another editable 3D source; runtime GLB/glTF 2.0.
+- Y-up and project forward-axis convention documented per asset; apply transforms before export.
+- Clean topology, sensible smoothing, correct normals, named materials and stable pivots.
+- Separate high-detail render mesh from low-cost collision proxy.
+- Create at least two LOD levels for frequently visible/large world assets; choose LOD distances by measured screen-space size.
+- Avoid unnecessarily high polygon counts and multiple materials on small props.
+- Characters and animated objects need tested rigs, consistent bone naming and documented retargeting rules.
+
+### 4.2 Materials and textures
+
+- PBR base colour, normal, roughness, metallic and ambient occlusion only where relevant.
+- Avoid baking direct sunlight into reusable material textures.
+- Provide texture-size variants for quality presets; compress to suitable GPU formats after testing the deployment path.
+- Use shared material atlases/trim sheets only when they preserve visual clarity and reduce draw calls.
+- Avoid relying on huge uncompressed PNG textures in runtime scenes.
+
+### 4.3 Animation
+
+- Animation source and runtime clips must be identifiable and versioned.
+- Document loop flag, duration, root-motion policy, event markers and transition constraints.
+- Locomotion uses blends rather than hard-coded position jumps.
+- Use animation LOD for distant crowds; high-quality IK/facial updates are reserved for close/important actors.
+- Missing clips must fall back gracefully and produce a development warning, not crash gameplay.
+
+### 4.4 SVG and UI assets
+
+- SVG `viewBox`, semantic IDs, clean paths and consistent visual weight.
+- No remote references, external font dependencies, embedded raster images or expensive filters.
+- Icon meaning must be distinguishable without relying on colour alone.
+- Keep source SVG and a preview sheet. Check accessibility labels in the UI layer.
+
+### 4.5 Audio
+
+- Keep WAV or other lossless source where practical; generate compressed runtime versions.
+- Record duration, sample rate, bit depth, loudness target, loop points and channel layout.
+- Use original or properly licensed material only. Document license and distribution territory.
+- Use audio event IDs so gameplay code does not reference filenames directly.
+
+## 5. Exact generation prompt templates
+
+### 5.1 Original character concept sheet (image/concept tool)
+
+```text
+Create an original production design concept sheet for SOLARA BAY: AFTERGLOW, a fictional coastal city game set in 1986. Character: [NAME / ROLE]. Show front, side, back and three-quarter views, plus a face/gear detail panel and a small neutral colour palette. Define age-appropriate adult character design, silhouette, clothing layers, footwear, accessories, material types and practical range of motion. Neutral studio background, consistent proportions and clear orthographic-like views. Do not imitate any existing game/film character, celebrity, real-world uniform insignia or brand. This is a 2D design reference only; do not claim it is a rigged 3D model.
+```
+
+### 5.2 Production character model brief
+
+```text
+Create an original game-ready character asset for SOLARA BAY: AFTERGLOW.
+Asset ID: [ID]. Character: [NAME/ROLE]. Use: [player / story NPC / crowd / police / service role].
+Deliver an editable source project and runtime GLB with clean topology, correct scale, neutral A-pose/T-pose, consistent skeleton, named materials, UVs and PBR textures. Include collision capsule dimensions, LOD variants, facial/cloth parts only where useful, and animation retarget compatibility.
+Required checks: model opens in Blender, scale/orientation are correct, normals are valid, no hidden duplicate meshes, skeleton deforms at shoulders/elbows/hips/knees, feet remain planted on sample walk/run clips, material count and texture memory are recorded. Provide the actual file or a runnable Blender Python generator; never return only a beauty render and call it a finished model.
+```
+
+### 5.3 Original vehicle concept sheet
+
+```text
+Design an original [VEHICLE CLASS] for SOLARA BAY: AFTERGLOW, a fictional 1986 coastal metropolis. Create a distinctive silhouette with front, rear, left, right and three-quarter views. Show wheelbase, proportions, windows, lights, bumpers, interior/dashboard hints and three original paint options. The design should feel period-appropriate but not resemble a recognizable real vehicle or a copyrighted game vehicle. Include notes for gameplay role, handling feel, damage zones and material separation. Concept art is not a runtime 3D model.
+```
+
+### 5.4 Vehicle production model brief
+
+```text
+Create a production-ready original [VEHICLE] model for SOLARA BAY: AFTERGLOW.
+Asset ID: [ID]. Handling class: [CLASS]. Scale: metres. Forward axis: project convention.
+Deliver editable source and GLB runtime model with clean exterior silhouette, wheel pivots, steering pivots, separate glass/light/material zones, sensible interior detail for the intended camera distance, damage-part separation where appropriate, low-cost collision proxy and LODs. Document mass/centre-of-mass tuning reference, wheel radius/width, suspension travel, seat/entry/exit points, light sockets, audio event hooks and texture memory. Include a validated turntable and in-game test. Do not model a real or famous branded vehicle one-to-one.
+```
+
+### 5.5 Modular building / district kit prompt
+
+```text
+Create an original modular architecture kit for [DISTRICT] in SOLARA BAY: AFTERGLOW. Provide compatible wall, corner, window, door, roof, balcony, awning, stair, shopfront and facade modules using a shared metre-based grid. Define snap points, pivots, material slots, collision proxies, LODs and variation rules. The kit must support multiple original buildings without obvious repetition. Match the project's coastal 1986 visual identity and do not reproduce a famous real-world landmark or copyrighted game map. Deliver editable source and GLB modules, not only a rendered street scene.
+```
+
+### 5.6 Props and street furniture prompt
+
+```text
+Create an original reusable prop for SOLARA BAY: AFTERGLOW: [PROP]. Define scale, interaction state if any, material zones, pivot, collision proxy, breakable parts if designed, LOD and placement rules. The prop must read clearly at gameplay camera distance and use a restrained number of materials. Deliver source + GLB + small thumbnail + manifest metadata. Do not use real brand marks or copied game props.
+```
+
+### 5.7 PBR material prompt
+
+```text
+Create a seamless, tileable PBR material for SOLARA BAY: AFTERGLOW: [MATERIAL / SURFACE]. Provide base colour, tangent-space normal, roughness and metallic (only if appropriate), plus optional packed AO. No baked directional light, shadows, perspective, text, logos or objects. Keep texel density and scale realistic. Provide source and runtime-compressed variants, texture dimensions, colour-space notes and license/source metadata. Inspect tile seams before delivery.
+```
+
+### 5.8 Character animation prompt
+
+```text
+Create an original animation set for the SOLARA BAY character rig [RIG ID]. Required clips: [LIST]. Define start/end poses, loop flags, duration, root-motion policy, foot-contact timing, blend compatibility, event markers and constraints. Preserve anatomy and rig proportions across every clip. Include neutral preview poses and test transitions between idle/walk/run/stop/turn. Deliver animation source and a GLB with named clips, or a runnable procedural animation script if binary output is unavailable. Do not claim motion capture or facial performance unless actually produced.
+```
+
+### 5.9 Vehicle animation prompt
+
+```text
+Create a vehicle animation specification and clips for [VEHICLE ID]: wheel rotation, steering, suspension compression, body roll, door open/close, hood/trunk if present, light states, damage states and water bob where relevant. Define attachment points, coordinate axes, event triggers, ranges and LOD fallbacks. Keep gameplay physics authoritative; visual animation must not move the collision body independently. Deliver named clips or a runnable generation script and test report.
+```
+
+### 5.10 District concept art prompt
+
+```text
+Create original district concept art for SOLARA BAY: AFTERGLOW. District: [NAME]. Time: [DAWN/DAY/SUNSET/NIGHT]. Camera: [STREET LEVEL / AERIAL / LANDMARK VIEW]. Show original architecture, signage, vegetation, traffic, pedestrians and street furniture. Match the project palette and coastal 1986 atmosphere. Communicate navigation, road widths, pedestrian routes, skyline layers, material mood and recognizable original landmarks. Do not reproduce another game's layout or a recognizable copyrighted composition. The image is a design reference, not a runtime world texture.
+```
+
+### 5.11 Visual effects prompt
+
+```text
+Design an optimized real-time effect for SOLARA BAY: AFTERGLOW: [RAIN / WATER SPLASH / TYRE SMOKE / DUST / SPARK / FIRE / EXHAUST]. Specify spawn event, lifetime, scale, motion, lighting, material, pool strategy, distance culling, quality fallbacks, transparency approach and measured GPU/CPU budget. It must remain readable at the gameplay camera distance and must not use expensive per-particle physics for ambient effects. Deliver shader/material or particle code plus a test scene.
+```
+
+### 5.12 UI icon prompt
+
+```text
+Create an original SVG icon for SOLARA BAY: AFTERGLOW: [ICON PURPOSE]. Use a 24x24 viewBox, currentColor-compatible paths, consistent rounded joins/caps, no fonts, no external references, no raster embedding and no proprietary marks. Provide semantic symbol ID, clear silhouette at 16/20/24 pixels, high-contrast legibility and an accessible text label recommendation. Add it to the shared icon sprite only after checking for duplicate meaning.
+```
+
+### 5.13 Audio asset prompt
+
+```text
+Create an original audio production brief for SOLARA BAY: AFTERGLOW: [ASSET / SCENE]. Describe sound source, distance, environmental context, duration, loop points, variations, loudness target, sample rate/bit depth, runtime format, mixer bus and concurrency rules. Music must be original or properly licensed; do not imitate a known track, artist, film score or radio station. Deliver source audio or a clearly marked pending brief, plus ownership/license metadata.
+```
+
+## 6. Asset production order
+
+1. One player character rig + locomotion set.
+2. One reference vehicle with exterior, collision and wheel/steering animation.
+3. One complete street/building modular kit for Marina Crescent.
+4. Traffic light, lamp, sign, palm, curb, road marking and sidewalk assets.
+5. One story NPC and one crowd archetype with shared rig strategy.
+6. One functional interior kit (garage or safehouse).
+7. One boat and shoreline/dock kit after water systems pass.
+8. District-specific prop and facade variants.
+9. Additional vehicle classes, cast, interior and environment asset families.
+10. Weather, particles, audio and UI animation polish.
+
+Do not create hundreds of unrelated assets before the import, LOD, material and validation pipeline is working.
+
+## 7. Definition of asset-ready
+
+An asset is production-ready only when its source and runtime files exist, the file opens, the scale/orientation are correct, the runtime import succeeds, collision/animation behaves as designed, LODs work, memory cost is measured, it has been used in a real gameplay scene, and license/source metadata is complete.
+
+
+---
+
+## 28. Appendix K — `public/assets/solara-world-layout.svg` source
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 820" role="img" aria-labelledby="title desc">
+  <title id="title">Solara Bay original district layout concept</title>
+  <desc id="desc">A stylized top-down planning map showing seven connected districts around a coastal bay, with roads, bridges, a marina, an industrial port, an airstrip and offshore islands.</desc>
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#102d46"/><stop offset="1" stop-color="#1c5970"/></linearGradient>
+    <linearGradient id="land" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8c79a"/><stop offset="1" stop-color="#b8a17b"/></linearGradient>
+    <linearGradient id="high" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4ad83"/><stop offset="1" stop-color="#c97779"/></linearGradient>
+    <pattern id="grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M34 0H0V34" fill="none" stroke="#f8e9cc" stroke-opacity=".18" stroke-width="1"/></pattern>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#061b2b" flood-opacity=".38"/></filter>
+  </defs>
+  <rect width="1200" height="820" rx="30" fill="url(#sea)"/>
+  <g fill="none" stroke="#79b9c3" stroke-opacity=".25" stroke-width="2">
+    <path d="M20 115C160 65 270 150 410 105S700 68 850 120 1080 180 1180 135"/>
+    <path d="M10 690C170 635 280 720 430 680S735 635 880 690 1055 740 1190 700"/>
+    <path d="M72 300C210 245 305 325 430 286S665 230 790 280 1020 335 1130 295"/>
+  </g>
+  <path d="M0 0H1200V820H0Z" fill="url(#grid)"/>
+  <!-- Mainland silhouette -->
+  <path d="M88 34L505 28 625 75 707 145 760 209 820 239 872 300 830 370 790 427 803 491 746 550 682 585 622 647 520 690 433 684 368 646 301 665 225 626 173 565 119 520 80 438 49 336Z" fill="url(#land)" stroke="#f4dfb9" stroke-width="5" filter="url(#shadow)"/>
+  <path d="M88 34L505 28 625 75 707 145 760 209 820 239 872 300 830 370 790 427 803 491 746 550 682 585 622 647 520 690 433 684 368 646 301 665 225 626 173 565 119 520 80 438 49 336Z" fill="url(#grid)"/>
+  <!-- Hills -->
+  <path d="M340 60L415 37 485 74 520 125 470 170 397 151 343 115Z" fill="#71856d" opacity=".85"/>
+  <path d="M375 83L414 58 454 88 478 123 437 139 394 125Z" fill="#879978" opacity=".8"/>
+  <!-- District zones -->
+  <path d="M105 70L328 48 353 180 277 270 118 248 64 165Z" fill="#d8a16f" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M82 278L278 273 355 360 310 492 150 495 75 415Z" fill="#d7b17f" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M370 174L602 107 736 208 706 326 556 357 382 299Z" fill="url(#high)" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M356 385L545 361 672 432 620 590 462 652 334 573 299 489Z" fill="#d5bf91" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M625 350L802 289 855 367 807 476 704 520 629 464Z" fill="#9d9b83" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M754 70L1000 61 1072 143 1036 256 877 268 799 206Z" fill="#c8b28a" stroke="#fff0d4" stroke-width="3"/>
+  <!-- Island group -->
+  <path d="M902 475L1015 450 1107 493 1134 574 1062 635 940 624 885 555Z" fill="#dfc28f" stroke="#fff0d4" stroke-width="4"/>
+  <path d="M1000 671L1074 651 1145 683 1151 738 1096 766 1022 744Z" fill="#d7bc8d" stroke="#fff0d4" stroke-width="3"/>
+  <path d="M1018 507L1062 482 1098 520 1084 568 1042 580 1009 548Z" fill="#92a17b" opacity=".8"/>
+  <!-- Main roads and bridges -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M125 324C245 300 334 310 440 278S637 238 739 278 844 334 921 364" stroke="#f6e9cb" stroke-width="17"/>
+    <path d="M125 324C245 300 334 310 440 278S637 238 739 278 844 334 921 364" stroke="#8d6c5b" stroke-width="2" stroke-dasharray="16 15"/>
+    <path d="M249 125C290 239 342 342 424 429S583 545 698 568" stroke="#f6e9cb" stroke-width="15"/>
+    <path d="M249 125C290 239 342 342 424 429S583 545 698 568" stroke="#8d6c5b" stroke-width="2" stroke-dasharray="14 14"/>
+    <path d="M533 145C560 264 605 337 680 410S778 490 830 523" stroke="#f6e9cb" stroke-width="13"/>
+    <path d="M533 145C560 264 605 337 680 410S778 490 830 523" stroke="#8d6c5b" stroke-width="2" stroke-dasharray="13 13"/>
+    <path d="M844 368C891 388 931 416 963 466" stroke="#e5d7b8" stroke-width="10"/>
+    <path d="M844 368C891 388 931 416 963 466" stroke="#806956" stroke-width="2" stroke-dasharray="11 10"/>
+  </g>
+  <!-- Airport runway -->
+  <g transform="translate(890 110) rotate(-9)" opacity=".9">
+    <rect x="0" y="0" width="150" height="38" rx="5" fill="#5d6870" stroke="#f8e9cc" stroke-width="3"/>
+    <path d="M12 19H138" stroke="#f5e7cb" stroke-width="3" stroke-dasharray="12 10"/>
+    <path d="M18 7V31M132 7V31" stroke="#f5e7cb" stroke-width="2"/>
+  </g>
+  <!-- Marina piers -->
+  <g stroke="#e6d3ad" stroke-width="7" stroke-linecap="round"><path d="M180 490L155 560M220 493L205 570M260 496L253 562"/><path d="M142 562L222 570M190 535L270 543"/></g>
+  <!-- Port containers -->
+  <g transform="translate(680 390)"><rect width="31" height="17" fill="#b96d5b"/><rect x="36" width="31" height="17" fill="#6c8590"/><rect y="22" width="31" height="17" fill="#718b74"/><rect x="36" y="22" width="31" height="17" fill="#d6a260"/><path d="M8 4V13M44 4V13M8 26V35M44 26V35" stroke="#f5e8c9" opacity=".55"/></g>
+  <!-- Labels -->
+  <g font-family="Arial, Helvetica, sans-serif" fill="#273b43" text-anchor="middle">
+    <g transform="translate(204 165)"><text font-size="24" font-weight="700">MARINA CRESCENT</text><text y="27" font-size="14" letter-spacing="2">BOARDWALK · MARINA · GARAGE</text></g>
+    <g transform="translate(185 377)"><text font-size="24" font-weight="700">OLD LANTERN</text><text y="27" font-size="14" letter-spacing="2">MARKET · ALLEYS · LOCAL LIFE</text></g>
+    <g transform="translate(542 232)"><text font-size="24" font-weight="700">GLASSLINE</text><text y="27" font-size="14" letter-spacing="2">HOTELS · PLAZAS · HIGH-RISES</text></g>
+    <g transform="translate(472 506)"><text font-size="24" font-weight="700">PALMETTO HEIGHTS</text><text y="27" font-size="14" letter-spacing="2">VILLAS · HILLSIDE ROADS</text></g>
+    <g transform="translate(738 436)"><text font-size="21" font-weight="700">BREAKWATER</text><text y="25" font-size="21" font-weight="700">WORKS</text><text y="48" font-size="12" letter-spacing="1">PORT · WAREHOUSES · RAIL</text></g>
+    <g transform="translate(925 202)"><text font-size="20" font-weight="700">SUNFIELD</text><text y="23" font-size="20" font-weight="700">AIRSTRIP</text></g>
+    <g transform="translate(1017 559)"><text font-size="24" font-weight="700">CORAL KEYS</text><text y="26" font-size="13" letter-spacing="2">ISLANDS · BOATS · SECRETS</text></g>
+  </g>
+  <!-- Compass and legend -->
+  <g transform="translate(1092 68)" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" fill="#f6ead0"><text y="-17" font-weight="700" font-size="18">N</text><path d="M0 -7L-11 20 0 14 11 20Z" fill="#f6ead0"/><circle r="25" fill="none" stroke="#f6ead0" stroke-opacity=".7"/></g>
+  <g transform="translate(55 755)" font-family="Arial, Helvetica, sans-serif" fill="#e7edf0"><text font-size="14" letter-spacing="2" font-weight="700">SOLARA BAY · WORLD LAYOUT CONCEPT · NOT TO SCALE</text><text y="22" font-size="12" opacity=".7">District boundaries, roads and island placement are planning references; build the playable world from modular 3D data.</text></g>
+</svg>
+
+```
+
+## 29. Appendix L — `public/assets/gameplay-icons.svg` source
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" viewBox="0 0 24 24">
+  <symbol id="icon-player" viewBox="0 0 24 24"><circle cx="12" cy="5" r="3"/><path d="M6 21v-4l2-6 4-2 4 2 2 6v4M8 13l-4 4M16 13l4 4M9 21v-5M15 21v-5"/></symbol>
+  <symbol id="icon-vehicle" viewBox="0 0 24 24"><path d="M3 14l2-6h14l2 6v5h-3v-2H6v2H3zM5 14h14M7 8l2-3h6l2 3"/><circle cx="7" cy="15" r="1"/><circle cx="17" cy="15" r="1"/></symbol>
+  <symbol id="icon-motorcycle" viewBox="0 0 24 24"><circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/><path d="M8 17l3-6h4l4 6M11 11l-2-3H6M14 11l2-3h3"/></symbol>
+  <symbol id="icon-boat" viewBox="0 0 24 24"><path d="M3 14h18l-3 6H7zM12 3v11M12 4l6 6H12M3 22c2-2 4-2 6 0 2-2 4-2 6 0 2-2 4-2 6 0"/></symbol>
+  <symbol id="icon-aircraft" viewBox="0 0 24 24"><path d="M3 13l7-2 2-8 2-1 1 9 6 2v2l-6-1-1 6-2 1-2-7-7 1z"/></symbol>
+  <symbol id="icon-map" viewBox="0 0 24 24"><path d="M9 18l-6 3V6l6-3 6 3 6-3v15l-6 3zM9 3v15M15 6v15"/></symbol>
+  <symbol id="icon-mission" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></symbol>
+  <symbol id="icon-wanted" viewBox="0 0 24 24"><path d="M12 2l2.5 5.2 5.8.8-4.2 4.1 1 5.8-5.1-2.7-5.1 2.7 1-5.8L3.7 8l5.8-.8z"/><path d="M9 21h6"/></symbol>
+  <symbol id="icon-health" viewBox="0 0 24 24"><path d="M12 21s-9-5.3-9-12a5 5 0 019-3 5 5 0 019 3c0 6.7-9 12-9 12z"/><path d="M12 7v8M8 11h8"/></symbol>
+  <symbol id="icon-cash" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M5 8h2M17 16h2"/></symbol>
+  <symbol id="icon-garage" viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v11H3zM7 21v-8h10v8M7 16h10M7 19h10"/></symbol>
+  <symbol id="icon-property" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10H3zM9 21v-7h6v7"/></symbol>
+  <symbol id="icon-radio" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M7 7l10-4M7 12h4M7 16h4"/><circle cx="16" cy="15" r="2"/></symbol>
+  <symbol id="icon-shop" viewBox="0 0 24 24"><path d="M3 10l2-6h14l2 6M4 10v10h16V10M3 10a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0"/><path d="M9 20v-6h6v6"/></symbol>
+  <symbol id="icon-collectible" viewBox="0 0 24 24"><path d="M12 2l8 5v10l-8 5-8-5V7z"/><path d="M12 6l1.8 4 4.2.4-3.2 2.8.9 4.2-3.7-2.2-3.7 2.2.9-4.2L6 10.4l4.2-.4z"/></symbol>
+  <symbol id="icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 000-6l1-1.7-2-2-1.7 1a1.7 1.7 0 00-6 0L9 5.3l-2 2 1 1.7a1.7 1.7 0 000 6l-1 1.7 2 2 1.7-1a1.7 1.7 0 006 0l1.7 1 2-2z"/></symbol>
+  <symbol id="icon-save" viewBox="0 0 24 24"><path d="M4 3h14l3 3v15H3V3zM7 3v6h10V3M7 21v-8h10v8"/></symbol>
+  <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M8 5h3v14H8zM15 5h3v14h-3z"/></symbol>
+  <symbol id="icon-warning" viewBox="0 0 24 24"><path d="M12 3L2 21h20zM12 9v5M12 17v1"/></symbol>
+  <symbol id="icon-dialogue" viewBox="0 0 24 24"><path d="M3 4h18v13H9l-5 4v-4H3zM7 9h10M7 13h7"/></symbol>
+  <symbol id="icon-business" viewBox="0 0 24 24"><path d="M3 21V7l9-4 9 4v14M7 21v-5h10v5M7 10h2M15 10h2M7 13h2M15 13h2"/></symbol>
+  <symbol id="icon-faction" viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><path d="M2 21v-3a6 6 0 0112 0v3M13 16a5 5 0 019 2v3"/></symbol>
+  <symbol id="icon-weather" viewBox="0 0 24 24"><path d="M7 17h11a4 4 0 000-8 6 6 0 00-11-1 4.5 4.5 0 000 9zM8 20l-1 2M13 20l-1 2M18 20l-1 2"/></symbol>
+</svg>
+
+```

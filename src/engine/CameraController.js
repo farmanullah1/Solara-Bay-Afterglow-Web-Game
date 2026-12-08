@@ -24,10 +24,6 @@ export class CameraController {
     this.baseFov = 62;
     this.shakeTime = 0;
     this.shakeIntensity = 0;
-    // Reusable temporaries to avoid per-frame allocations
-    this._tmpLook = new THREE.Vector3();
-    this._tmpDir = new THREE.Vector3();
-    this._tmpTest = new THREE.Vector3();
   }
 
   addShake(intensity = 0.25, duration = 0.22) {
@@ -88,20 +84,19 @@ export class CameraController {
     const smooth = 1 - Math.pow(0.001, dt);
     this.camera.position.lerp(desired, smooth);
 
-    const look = this._tmpLook.copy(camTarget);
-    look.x += Math.sin(this.yaw) * 2; look.y += 0.25; look.z += Math.cos(this.yaw) * 2;
+    const look = camTarget.clone().add(new THREE.Vector3(Math.sin(this.yaw) * 2, 0.25, Math.cos(this.yaw) * 2));
     this.camera.lookAt(look);
 
     // Collision avoidance: pull the camera in if a building blocks the view.
     if (this.worldBuilder && this.worldBuilder.collidesWithBuildings) {
-      const dir = this._tmpDir.subVectors(desired, camTarget);
+      const dir = new THREE.Vector3().subVectors(desired, camTarget);
       const fullDist = dir.length();
       dir.normalize();
       let safeDist = fullDist;
       const steps = 8;
       for (let i = 1; i <= steps; i++) {
         const testDist = (fullDist * i) / steps;
-        const testPos = this._tmpTest.copy(camTarget).addScaledVector(dir, testDist);
+        const testPos = camTarget.clone().addScaledVector(dir, testDist);
         if (this.worldBuilder.collidesWithBuildings(testPos, 0.5)) {
           safeDist = testDist - 0.6;
           break;

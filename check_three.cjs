@@ -1,0 +1,10 @@
+const THREE = require('three');
+console.log('three version:', THREE.REVISION || require('fs').readFileSync(require.resolve('three/package.json'), 'utf8'));
+const src = require('fs').readFileSync(require.resolve('three/src/renderers/WebGLRenderer.js'), 'utf8');
+const m = src.match(/setAnimationLoop[\s\S]{0,600}/);
+console.log('setAnimationLoop snippet:');
+console.log(m ? m[0] : 'NOT FOUND');
+const animSrc = require('fs').readFileSync(require.resolve('three/src/renderers/webgl/WebGLAnimation.js'), 'utf8');
+const m2 = animSrc.match(/setAnimationLoop[\s\S]{0,500}/);
+console.log('WebGLAnimation.setAnimationLoop snippet:');
+console.log(m2 ? m2[0] : 'NOT FOUND');

@@ -4,7 +4,6 @@ import { Renderer } from '../engine/Renderer.js';
 import { CameraController } from '../engine/CameraController.js';
 import { WeatherSystem } from '../engine/WeatherSystem.js';
 import { ParticleEffects } from '../engine/ParticleEffects.js';
-import { DebrisPool } from '../engine/DebrisPool.js';
 import { PhysicsWorld } from '../engine/PhysicsWorld.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, CharacterController, VehicleController } from '../actors/CharacterController.js';
@@ -27,7 +26,6 @@ import { EconomySystem } from '../gameplay/economy/EconomySystem.js';
 import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
 import { CollectiblesSystem } from '../gameplay/CollectiblesSystem.js';
-import { TaxiJobSystem } from '../gameplay/TaxiJobSystem.js';
 import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights, junctionAhead, lightAllowsLane, stopLinePos } from '../world/RoadNetwork.js';
 import { audio } from '../audio/AudioSystem.js';
 import { AudioManager } from '../audio/AudioManager.js';
@@ -69,8 +67,6 @@ export class GameApp {
     this.weather = new WeatherSystem(this.renderer.scene, this.worldBuilder, this.renderer);
     /** @type {ParticleEffects} Particle effects system */
     this.particles = new ParticleEffects(this.renderer.scene);
-    /** @type {DebrisPool} Pooled debris for destructible prop reactions */
-    this.debrisPool = new DebrisPool(this.renderer.scene);
     /** @type {PhysicsWorld} Physics simulation world */
     this.physics = new PhysicsWorld(this.worldBuilder, this.renderer.scene);
     /** @type {FixedTimer} Fixed timestep manager */
@@ -131,7 +127,6 @@ export class GameApp {
     /** @type {SafehouseSystem|null} Safehouse system */
     this.safehouseSystem = null;
     this.collectibles = new CollectiblesSystem(this.renderer.scene);
-    this.taxiJob = new TaxiJobSystem(this.renderer.scene);
 
     // Combat system (melee, damage, health, equipment)
     /** @type {CombatSystem|null} Combat system */
@@ -233,10 +228,6 @@ export class GameApp {
     this.running = false;
     /** @type {boolean} Whether the game is paused */
     this.paused = false;
-
-    // Attract mode tracking
-    /** @type {boolean} Whether attract mode has been shown before */
-    this.attractShown = false;
 
     // Difficulty multipliers (from SettingsSystem)
     /** @type {Object} Difficulty settings and multipliers */
@@ -342,15 +333,6 @@ export class GameApp {
       this.combat.install();
       this.audioManager = new AudioManager();
       this.loadGame();
-
-      // Load attract mode flag
-      try {
-        const saved = localStorage.getItem('solara-bay-attract-shown');
-        this.attractShown = saved === 'true';
-      } catch (e) {
-        this.attractShown = false;
-      }
-
       this.renderer.cameraYaw = this.playerState.yaw;
 
       // Find a clear spawn position for the player after buildings are placed
@@ -1043,7 +1025,6 @@ export class GameApp {
       completedMissions: this._completedMissions,
       ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
       equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
-      pistolAmmo: this.combat ? this.combat.getAmmoState() : null,
       ...this.collectibles.toSaveData(),
       ...this.economy.toSaveData(),
     });
@@ -1095,7 +1076,6 @@ export class GameApp {
     }
     if (this.combat) {
       this.combat.restoreOwnedWeapons(data.ownedWeapons, data.equippedWeapon);
-      this.combat.restoreAmmoState(data.pistolAmmo);
     }
     if (this.collectibles) {
       this.collectibles.fromSaveData(data);
@@ -1119,7 +1099,6 @@ export class GameApp {
       completedMissions: this._completedMissions,
       ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
       equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
-      pistolAmmo: this.combat ? this.combat.getAmmoState() : null,
       ...this.collectibles.toSaveData(),
       ...this.economy.toSaveData(),
     };
@@ -1218,16 +1197,6 @@ export class GameApp {
     window.addEventListener('keydown', (e) => {
       audio.start();
       this.audioManager.start();
-
-      // Skip attract mode with any key press
-      if (!this.running && this.attractCurve && !this.attractShown) {
-        this.attractShown = true;
-        try { localStorage.setItem('solara-bay-attract-shown', 'true'); } catch {}
-        this.running = true;
-        this.hud.toast('WELCOME TO SOLARA BAY');
-        return;
-      }
-
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (!this.input.keys[e.code]) {
         if (e.code === 'Escape') {
@@ -1251,15 +1220,6 @@ export class GameApp {
         }
         if (e.code === 'KeyH' && this.running && this.playerState.inVehicle) {
           audio.playHorn();
-        }
-        if (e.code === 'KeyG' && this.running && this.playerState.inVehicle && !this.mission.isActive()) {
-          if (this.taxiJob.active) {
-            this.taxiJob.cancel();
-            this.hud.toast('EXPRESS FARE CANCELLED');
-          } else {
-            const job = this.taxiJob.start(this.playerCar.position);
-            if (job) this.hud.toast(`EXPRESS FARE · TO ${job.target.name.toUpperCase()} (${job.timer}S · $${job.reward})`);
-          }
         }
         if (e.code === 'KeyB' && this.running) {
           const stations = ['none', 'radio.solara-fm', 'radio.marina-waves', 'radio.coastal-rock'];
@@ -1653,8 +1613,7 @@ export class GameApp {
    * Update the HUD with current game state.
    */
   updateHUD() {
-    const w = this.combat ? this.combat.getWeapon() : null;
-    const weaponName = w ? (w.displayName || w.name) : null;
+    const weaponName = this.combat ? this.combat.getWeapon().name : null;
     const activeState = this.playerState.inBoat ? { velocity: this.boat.state.velocity, health: 100, defName: 'MARINA SPEEDBOAT' } : this.carState;
     if (this.playerState.inVehicle) {
       this.carState.boost = this.vehicle.getBoost();
@@ -1769,19 +1728,7 @@ export class GameApp {
     // Traffic light state updates
     if (this.junctions.length) {
       updateJunctionLights(this.junctions, dt);
-      const tl = this.worldBuilder.getTrafficLights();
-      if (tl && tl.userData.tlCoords && tl.instanceColor) {
-        const green = this._tlGreen || (this._tlGreen = new THREE.Color(0x44ff77));
-        const red = this._tlRed || (this._tlRed = new THREE.Color(0xff4444));
-        const coords = tl.userData.tlCoords;
-        for (let i = 0; i < coords.length; i++) {
-          const c = coords[i];
-          const junc = this.junctions.find(j => j.x === c.jx && j.z === c.jz);
-          const isGreen = junc ? junc.lightState === 'ns_green' : true;
-          tl.setColorAt(c.idx, (i % 2 === 0 ? isGreen : !isGreen) ? green : red);
-        }
-        tl.instanceColor.needsUpdate = true;
-      }
+      // TODO: drive traffic light emissive colors from junction.lightState
     }
   }
 
@@ -1928,18 +1875,6 @@ export class GameApp {
           this.saveGame();
         });
       }
-      if (this.taxiJob) {
-        const fareRes = this.taxiJob.update(dt, this.totalTime, this.getFocusPosition(), this.playerState.inVehicle);
-        if (fareRes && fareRes.status === 'completed') {
-          this.economy.addCash(fareRes.reward);
-          this.playerState.cash = this.economy.getCash();
-          this.economy.changeReputation('faction.city-council', 2);
-          this.hud.toast(`FARE DELIVERED AT ${fareRes.name.toUpperCase()} · +$${fareRes.reward}`);
-          this.saveGame();
-        } else if (fareRes && fareRes.status === 'failed') {
-          this.hud.toast('EXPRESS FARE FAILED');
-        }
-      }
     }
     markerAnimate(this.mission.getContact(), this.totalTime, 0);
     markerAnimate(this.mission.getCheckpointMarker(), this.totalTime, 1.7);
@@ -1967,7 +1902,7 @@ export class GameApp {
     }
     if (this.running && !this.paused && !this.mapSystem.isVisible() && !this.settings.isVisible()) {
       this.updateCamera(dt);
-    } else if (!this.running && this.attractCurve && !this.attractShown) {
+    } else if (!this.running && this.attractCurve) {
       const t = (this.totalTime * 0.028) % 1;
       const pos = this.attractCurve.getPointAt(t);
       const look = this.attractCurve.getPointAt((t + 0.06) % 1);
@@ -1988,10 +1923,8 @@ export class GameApp {
       this._minimapTimer = 0;
       this.drawMinimap();
     }
-    if (this.running && !this.paused) this.updatePerformance(dt);
-    if (this.running && !this.paused) this.maybeAdjustAutoQuality(dt);
-    // Update cascaded shadow maps each frame
-    if (this.csm) this.csm.update();
+          if (this.running && !this.paused) this.updatePerformance(dt);
+      if (this.running && !this.paused) this.maybeAdjustAutoQuality(dt);
     this.renderer.render(dt);
   }
 

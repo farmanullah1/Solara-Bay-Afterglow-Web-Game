@@ -20,8 +20,6 @@ const { WantedSystem } = await import('../src/gameplay/WantedSystem.js');
 const { PhysicsWorld } = await import('../src/engine/PhysicsWorld.js');
 const { SaveManager, validateSaveData } = await import('../src/persistence/SaveManager.js');
 const { CollectiblesSystem } = await import('../src/gameplay/CollectiblesSystem.js');
-const { getWeapon } = await import('../src/data/combat/equipment-catalog.js');
-const { TaxiJobSystem } = await import('../src/gameplay/TaxiJobSystem.js');
 const { CharacterController, VehicleController, makeHumanoid, makeCar } = await import('../src/actors/CharacterController.js');
 
 test('EconomySystem validates cash transactions and save round-trip', () => {
@@ -144,21 +142,4 @@ test('CollectiblesSystem tracks unique vinyl pickups and awards set bonus once',
   assert.equal(cs.collect('vinyl.marina-pier', (r) => { totalCash += r.cash; }), false);
   assert.equal(totalCash, 250);
   assert.equal(cs.getCount(), 1);
-});
-
-test('Service Pistol has magazine, reserve ammo, and reload config', () => {
-  const pistol = getWeapon('weapon.service-pistol');
-  assert.equal(pistol.type, 'ranged');
-  assert.equal(pistol.magSize, 12);
-  assert.ok(pistol.reserveAmmo >= 12);
-});
-
-test('TaxiJobSystem starts fare, completes on arrival, and cancels on exit', () => {
-  const tj = new TaxiJobSystem(null);
-  const job = tj.start(new THREE.Vector3(0, 0, 0), 0);
-  assert.equal(tj.active, true);
-  assert.ok(job.reward >= 250);
-  const res = tj.update(0.1, 1, new THREE.Vector3(job.target.x, 0, job.target.z), true);
-  assert.equal(res.status, 'completed');
-  assert.equal(tj.active, false);
 });

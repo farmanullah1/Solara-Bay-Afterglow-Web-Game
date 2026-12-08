@@ -2,14 +2,10 @@ import * as THREE from 'three';
 import { getWeapon, getTargetHealth, equipmentCatalog } from '../../data/combat/equipment-catalog.js';
 import { wantedSystem } from '../WantedSystem.js';
 import { audio } from '../../audio/AudioSystem.js';
-import { BulletDecals } from '../../engine/BulletDecals.js';
-import { DestructibleProps } from '../destruction/DestructibleProps.js';
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const tempVec = new THREE.Vector3();
 const tempRay = new THREE.Raycaster();
-const FORWARD = new THREE.Vector3(0, 0, 1);
-const UP = new THREE.Vector3(0, 1, 0);
 
 export class CombatSystem {
   constructor(gameApp) {
@@ -24,7 +20,6 @@ export class CombatSystem {
     this.policeAttackTimer = 0;
     this.inCombat = false;
     this.combatTimer = 0;
-    this.reloadTimer = 0;
     this.muzzleFlashTimer = 0;
     this.muzzleLight = new THREE.PointLight(0xffcf7a, 0, 14, 2);
     if (this.app.renderer && this.app.renderer.scene) {
@@ -35,10 +30,6 @@ export class CombatSystem {
     this.pedestrians = []; // { mesh, health, maxHealth, position, direction, type }
     this.policeUnits = [];
 
-    // Bullet / decal / destruction systems (created in install when scene is ready)
-    this.bulletDecals = null;
-    this.destructibleProps = null;
-
     // Input
     this._onMouseDown = this._onMouseDown.bind(this);
     this._onKeyDown = this._onKeyDown.bind(this);
@@ -47,21 +38,6 @@ export class CombatSystem {
   install() {
     window.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('keydown', this._onKeyDown);
-    this._ensureEffectSystems();
-  }
-
-  _ensureEffectSystems() {
-    if (!this.app.renderer || !this.app.renderer.scene) return;
-    if (!this.bulletDecals) {
-      this.bulletDecals = new BulletDecals(this.app.renderer.scene);
-    }
-    if (!this.destructibleProps) {
-      this.destructibleProps = new DestructibleProps(this.app.renderer.scene, this.app.debrisPool || null);
-      const props = this.app.worldBuilder ? this.app.worldBuilder.getDestructibleProps() : [];
-      for (const mesh of props) {
-        this.destructibleProps.add(mesh, mesh.position.clone(), mesh.rotation.y, mesh.userData.propMaxHealth || 100);
-      }
-    }
   }
 
   uninstall() {
@@ -89,23 +65,9 @@ export class CombatSystem {
     }
     if (this.app.playerState.inVehicle) return;
     if (e.code === 'KeyR' && !e.repeat) {
-      const weapon = getWeapon(this.weaponId);
-      if (weapon.type === 'ranged') {
-        this.startReload();
-      } else {
-        this.attemptAttack();
-      }
+      // 'R' key also attacks
+      this.attemptAttack();
     }
-  }
-
-  startReload() {
-    const weapon = getWeapon(this.weaponId);
-    if (weapon.type !== 'ranged' || this.reloadTimer > 0) return false;
-    if (weapon.ammoInMag >= weapon.magSize || weapon.reserveAmmo <= 0) return false;
-    this.reloadTimer = weapon.reloadTime || 1.4;
-    audio.playBeep(320, 'triangle', 0.1);
-    this.app.hud.toast('RELOADING...');
-    return true;
   }
 
   cycleWeapon() {
@@ -123,22 +85,9 @@ export class CombatSystem {
 
   attemptAttack() {
     const weapon = getWeapon(this.weaponId);
-    if (weapon.type === 'ranged') {
-      if (this.reloadTimer > 0) return;
-      if (weapon.ammoInMag <= 0) {
-        if (!this.startReload()) {
-          audio.playBeep(180, 'sine', 0.06);
-          this.app.hud.toast('OUT OF AMMO');
-        }
-        return;
-      }
-    }
     const now = performance.now() * 0.001;
     if (now - this.lastAttackTime < weapon.attackSpeed) return;
     this.lastAttackTime = now;
-    if (weapon.type === 'ranged') {
-      weapon.ammoInMag = Math.max(0, weapon.ammoInMag - 1);
-    }
 
     this.isAttacking = true;
     this.attackTimer = 0.4; // attack animation duration
@@ -158,19 +107,6 @@ export class CombatSystem {
         this.app.player.position.z + Math.cos(this.app.playerState.yaw) * 0.8
       );
       if (this.app.cameraController) this.app.cameraController.addShake(0.18, 0.14);
-      // Bounded crowd panic on gunfire (22m radius)
-      const npcs = this.app.pedestrianAI ? this.app.pedestrianAI.getNPCs() : [];
-      for (const npc of npcs) {
-        const dx = npc.position.x - this.app.player.position.x;
-        const dz = npc.position.z - this.app.player.position.z;
-        if (dx * dx + dz * dz < 484) {
-          npc.state = 'flee';
-          npc.stateTimer = 4.5;
-          npc.fleeFrom = this.app.player.position.clone();
-        }
-      }
-      // Raycast bullet: decal + sparks + destructible prop reaction
-      this._fireRaycastHit();
     } else {
       audio.playBeep(400, 'sine', 0.08);
     }
@@ -356,22 +292,6 @@ export class CombatSystem {
       }
     }
 
-    // Reload completion
-    if (this.reloadTimer > 0) {
-      this.reloadTimer -= dt;
-      if (this.reloadTimer <= 0) {
-        this.reloadTimer = 0;
-        const w = getWeapon(this.weaponId);
-        if (w.type === 'ranged' && w.reserveAmmo > 0) {
-          const needed = w.magSize - w.ammoInMag;
-          const loaded = Math.min(needed, w.reserveAmmo);
-          w.ammoInMag += loaded;
-          w.reserveAmmo -= loaded;
-          audio.playBeep(540, 'triangle', 0.08);
-        }
-      }
-    }
-
     // Muzzle flash decay
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer -= dt;
@@ -423,10 +343,6 @@ export class CombatSystem {
       }
     }
 
-    // Update bullet decals and debris pooling
-    if (this.bulletDecals) this.bulletDecals.update(dt);
-    if (this.app.debrisPool) this.app.debrisPool.update(dt);
-
     // Update NPC health states for rendering
     const npcs = this.app.pedestrianAI.getNPCs();
     for (const npc of npcs) {
@@ -441,28 +357,8 @@ export class CombatSystem {
     }
   }
 
-  getWeapon() {
-    const w = getWeapon(this.weaponId);
-    if (w.type === 'ranged') {
-      const label = this.reloadTimer > 0 ? `${w.name} (RELOAD)` : `${w.name} ${w.ammoInMag}/${w.reserveAmmo}`;
-      return { ...w, displayName: label };
-    }
-    return { ...w, displayName: w.name };
-  }
+  getWeapon() { return getWeapon(this.weaponId); }
   getWeaponId() { return this.weaponId; }
-
-  getAmmoState() {
-    const p = equipmentCatalog.weapons['weapon.service-pistol'];
-    return p ? { ammoInMag: p.ammoInMag, reserveAmmo: p.reserveAmmo } : null;
-  }
-
-  restoreAmmoState(ammo) {
-    const p = equipmentCatalog.weapons['weapon.service-pistol'];
-    if (p && ammo && typeof ammo === 'object') {
-      if (Number.isFinite(ammo.ammoInMag)) p.ammoInMag = Math.max(0, Math.min(p.magSize, ammo.ammoInMag));
-      if (Number.isFinite(ammo.reserveAmmo)) p.reserveAmmo = Math.max(0, Math.min(999, ammo.reserveAmmo));
-    }
-  }
 
   setWeapon(weaponId) {
     const weapon = getWeapon(weaponId);
@@ -483,65 +379,6 @@ export class CombatSystem {
 
   getPlayerHealth() { return this.app.playerState ? this.playerState.health : 100; }
   isInvulnerable() { return this.playerInvulnTimer > 0; }
-
-  _fireRaycastHit() {
-    if (!this.app.playerState) return;
-    const playerPos = this.app.player.position.clone();
-    playerPos.y += 1.0;
-    const yaw = this.app.playerState.yaw;
-    const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
-    tempRay.set(playerPos, dir);
-    tempRay.far = getWeapon(this.weaponId).range || 80;
-
-    const targets = [];
-    if (this.app.worldBuilder) {
-      const props = this.app.worldBuilder.getDestructibleProps();
-      for (const p of props) {
-        if (p && p.userData.propHealth > 0) targets.push(p);
-      }
-    }
-    // Include on-foot player mesh and police for decal placement on their hit surface too
-    const playerMesh = this.app.player;
-    if (playerMesh && playerMesh.isObject3D && !this.app.playerState.inVehicle) targets.push(playerMesh);
-    const police = this.app.police ? this.app.police.getUnits() : [];
-    for (const u of police) {
-      if (u.mesh) targets.push(u.mesh);
-    }
-
-    let bestHit = null;
-    let bestDist = Infinity;
-    for (const obj of targets) {
-      if (!obj) continue;
-      const hit = tempRay.intersectObject(obj, true);
-      if (hit && hit.length > 0 && hit[0].distance > 0.001 && hit[0].distance < bestDist) {
-        bestHit = hit[0];
-        bestDist = hit[0].distance;
-      }
-    }
-
-    if (bestHit) {
-      const pHit = bestHit.point;
-      const pNormal = bestHit.face ? bestHit.face.normal.clone() : UP.clone();
-      // Transform normal from object space to world space if the object has a matrix
-      const obj = bestHit.object;
-      if (obj && obj.matrixWorld) {
-        const nWorld = pNormal.clone().transformDirection(obj.matrixWorld);
-        pNormal.copy(nWorld);
-      }
-      pNormal.y = Math.max(0.0001, pNormal.y);
-
-      // Place decal + sparks at the hit point
-      if (this.bulletDecals) this.bulletDecals.addPoint(pHit.x, pHit.y + 0.05, pHit.z, pNormal);
-      if (this.app.particles) this.app.particles.emitSparks(pHit);
-
-      // Destructible prop reaction (impulse + pooled debris + destroy)
-      const propMesh = bestHit.object;
-      if (propMesh && propMesh.userData && propMesh.userData.isDestructible) {
-        const away = dir.clone().negate();
-        this.destructibleProps.hit(propMesh, pHit, away, getWeapon(this.weaponId).damage || 70);
-      }
-    }
-  }
 
   getOwnedWeaponIds() {
     return Object.values(equipmentCatalog.weapons).filter(w => w.owned).map(w => w.id);
