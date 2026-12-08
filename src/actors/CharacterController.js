@@ -2,28 +2,26 @@ import * as THREE from 'three';
 import { clamp, lerp } from '../engine/Time.js';
 import { AnimationGraph } from './AnimationGraph.js';
 import { audio } from '../audio/AudioSystem.js';
+import { makeHumanoid as makeSkeletonHumanoid, characterOutfits, outfitFromSaveRecord } from './CharacterModel.js';
 
 const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rand = (min, max) => min + Math.random() * (max - min);
 
-export function makeHumanoid(clothing = 0x315c67, isPlayer = false) {
-  const group = new THREE.Group();
-  const bodyMat = mat(clothing, .77, .02);
-  const skinMat = mat(0xd5a47f, .88);
-  const pantsMat = mat(0x202a36, .9);
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(.64, .78, .36), bodyMat); torso.position.y = 1.28; torso.castShadow = true; group.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(.22, 12, 10), skinMat); head.position.y = 1.86; head.castShadow = true; group.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(.225, 10, 7, 0, Math.PI * 2, 0, Math.PI * .54), mat(0x2a2020)); hair.position.y = 1.94; group.add(hair);
-  const hips = new THREE.Mesh(new THREE.BoxGeometry(.52, .24, .34), pantsMat); hips.position.y = .82; group.add(hips);
-  const limbGeo = new THREE.CylinderGeometry(.105, .13, .7, 7);
-  const armL = new THREE.Group(); armL.position.set(-.42, 1.55, 0); const armLM = new THREE.Mesh(limbGeo, skinMat); armLM.position.y = -.34; armL.add(armLM); group.add(armL);
-  const armR = new THREE.Group(); armR.position.set(.42, 1.55, 0); const armRM = new THREE.Mesh(limbGeo, skinMat); armRM.position.y = -.34; armR.add(armRM); group.add(armR);
-  const legGeo = new THREE.CylinderGeometry(.13, .14, .76, 7);
-  const legL = new THREE.Group(); legL.position.set(-.17, .76, 0); const legLM = new THREE.Mesh(legGeo, pantsMat); legLM.position.y = -.38; legL.add(legLM); group.add(legL);
-  const legR = new THREE.Group(); legR.position.set(.17, .76, 0); const legRM = new THREE.Mesh(legGeo, pantsMat); legRM.position.y = -.38; legR.add(legRM); group.add(legR);
-  group.userData = { armL, armR, legL, legR, torso, walkPhase: Math.random() * Math.PI * 2, isPlayer };
+export function makeHumanoid(clothing = 0x315c67, isPlayer = false, outfitId = 'outfit.default', faceVariant = 'face.default') {
+  // The public makeHumanoid surface keeps the old signature so existing callers and
+  // tests keep working. Under the hood it uses the skeleton-driven original rig so the
+  // character is rigged, not a still image or concept-art plane.
+  const outfit = outfitFromSaveRecord({ outfitId });
+  const outfitColor = typeof clothing === 'number' ? clothing : outfit.top;
+  const group = makeSkeletonHumanoid(outfitId, faceVariant, isPlayer);
+  // Honor the legacy single-color clothing argument by tinting the top material when a
+  // legacy caller still passes a color instead of an outfit id.
+  if (typeof clothing === 'number') {
+    const top = group.userData.rig && group.userData.rig.chest;
+    if (top && top.material) top.material.color.setHex(clothing);
+  }
   return group;
 }
 
@@ -80,11 +78,17 @@ export class CharacterController {
     this.jumpBufferTimer = 0;
     this._prevJumpHeld = false;
     this.sprintExhausted = false;
+    this.crouch = false;
+    this.crouchTimer = 0;
     this.anim = new AnimationGraph(this.mesh.userData);
   }
 
   update(dt, input, cameraYaw) {
     if (this.state.inVehicle) return;
+    this.crouchTimer = Math.max(0, this.crouchTimer - dt);
+    if (!this.crouch && (input.isPressed('KeyC') || input.isAnyMovement() === false)) {
+      // No automatic crouch from inactivity; crouch is an explicit input intent.
+    }
     const forward = v3(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
     const right = v3(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
     const move = v3();
@@ -164,6 +168,18 @@ export class CharacterController {
     }
     this.state.yaw = this.state.moving ? Math.atan2(this.state.velocity.x, this.state.velocity.z) : cameraYaw;
     this.mesh.rotation.y = this.state.yaw;
+    if (input.isPressed('KeyC') && this.grounded && !this.crouchTimer && this.state.moving === false) {
+      this.crouchTimer = 1.0;
+    }
+    if (this.crouchTimer > 0) {
+      this.crouch = true;
+      this.crouchTimer = Math.max(0, this.crouchTimer - dt);
+      const crouchHeight = 0.6;
+      this.mesh.position.y = lerp(this.mesh.position.y, crouchHeight, clamp(dt * 12, 0, 1));
+    } else {
+      this.crouch = false;
+      this.mesh.position.y = lerp(this.mesh.position.y, 0, clamp(dt * 8, 0, 1));
+    }
     const speed = Math.hypot(this.state.velocity.x, this.state.velocity.z);
     this.anim.setSpeed(speed, sprint);
     this.anim.update(dt, speed);

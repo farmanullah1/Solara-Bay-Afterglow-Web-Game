@@ -7,6 +7,7 @@ import { ParticleEffects } from '../engine/ParticleEffects.js';
 import { PhysicsWorld } from '../engine/PhysicsWorld.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, CharacterController, VehicleController } from '../actors/CharacterController.js';
+import { CharacterAnimator } from '../actors/CharacterAnimator.js';
 import { makeBoat, BoatController } from '../actors/BoatController.js';
 import { PoliceController } from '../actors/PoliceController.js';
 import { PedestrianAI } from '../actors/PedestrianAI.js';
@@ -95,6 +96,7 @@ export class GameApp {
     /** @type {CharacterController} Character controller */
     this.character = new CharacterController(this.player, this.worldBuilder, this.physics);
     this.character.state = this.playerState;
+    this.characterAnimator = new CharacterAnimator(this.player);
 
     const coupeDef = getVehicleDef('vehicle.coupe');
     /** @type {THREE.Group} Player's car model */
@@ -1771,6 +1773,23 @@ export class GameApp {
         }
         if (!this.playerState.inBoat) {
           this.character.update(fixedDt, this.input, this.input.cameraYaw);
+          if (this.characterAnimator) {
+            const speed = Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
+            const grounded = this.character ? this.character.grounded : true;
+            const crouch = this.character ? this.character.state.crouch : false;
+            const jump = !grounded && (this.character ? this.character.verticalVel > 0 : false);
+            const aim = this.characterAnimator.aimLayerSupported ? !!this.input.isPressed('KeyF') : false;
+            this.characterAnimator.update(
+              fixedDt,
+              speed,
+              this.input.sprintHeld() && this.character && this.character.state.stamina !== undefined && this.character.state.stamina > 0 && speed > 0.35,
+              grounded,
+              crouch,
+              jump,
+              aim,
+              this.playerState.inVehicle,
+            );
+          }
           this.vehicle.update(fixedDt, this.input, wetness);
         }
         this.boat.update(fixedDt, this.input, this.totalTime);
