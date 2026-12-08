@@ -129,7 +129,6 @@ export class CameraController {
         const safeDist = Math.max(blockedDist, this.inVehicle ? 2.0 : 1.6);
         const clamped = camTarget.clone().addScaledVector(dir, safeDist);
         this.camera.position.copy(clamped);
-        continue;
       }
     }
 
