@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { getWeapon, getTargetHealth, equipmentCatalog } from '../../data/combat/equipment-catalog.js';
 import { wantedSystem } from '../WantedSystem.js';
 import { audio } from '../../audio/AudioSystem.js';
+import { BulletDecals } from '../../engine/BulletDecals.js';
+import { ObjectPool } from '../../engine/ObjectPool.js';
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const tempVec = new THREE.Vector3();
@@ -25,6 +27,33 @@ export class CombatSystem {
     if (this.app.renderer && this.app.renderer.scene) {
       this.app.renderer.scene.add(this.muzzleLight);
     }
+
+    // Bullet casing casing pool (instanced mesh for ejected shell casings)
+    const casingGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.5, 6);
+    const casingMat = new THREE.MeshStandardMaterial({ color: 0xc8c8c8, roughness: 0.6, metalness: 0.4 });
+    this.casingMesh = new THREE.InstancedMesh(casingGeo, casingMat, 32);
+    this.casingMesh.frustumCulled = false;
+    this.casingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.casingMesh.castShadow = true;
+    this.app.renderer.scene.add(this.casingMesh);
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    this.casingInstances = [];
+    for (let i = 0; i < 32; i++) {
+      this.casingInstances.push({
+        active: false,
+        life: 0,
+        maxLife: 2.5,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        rot: new THREE.Euler(),
+      });
+      this.casingMesh.setMatrixAt(i, zero);
+    }
+    this.casingMesh.instanceMatrix.needsUpdate = true;
+
+    // Bullet decals for impact marks
+    /** @type {BulletDecals|null} Bullet decal system */
+    this.bulletDecals = new BulletDecals(this.app.renderer.scene, 40);
 
     // Target tracking
     this.pedestrians = []; // { mesh, health, maxHealth, position, direction, type }
@@ -107,6 +136,22 @@ export class CombatSystem {
         this.app.player.position.z + Math.cos(this.app.playerState.yaw) * 0.8
       );
       if (this.app.cameraController) this.app.cameraController.addShake(0.18, 0.14);
+
+      // Eject shell casing
+      const ejectX = this.app.player.position.x + Math.sin(this.app.playerState.yaw) * 0.6;
+      const ejectZ = this.app.player.position.z + Math.cos(this.app.playerState.yaw) * 0.6;
+      const casing = this.casingInstances.find(c => !c.active);
+      if (casing) {
+        casing.active = true;
+        casing.life = casing.maxLife;
+        casing.pos.set(ejectX, 1.45, ejectZ);
+        casing.vel.set(
+          (Math.sin(this.app.playerState.yaw + Math.PI) * 2 + (Math.random() - 0.5) * 1),
+          4 + Math.random() * 2,
+          (Math.cos(this.app.playerState.yaw + Math.PI) * 2 + (Math.random() - 0.5) * 1)
+        );
+        casing.rot.set((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 4);
+      }
     } else {
       audio.playBeep(400, 'sine', 0.08);
     }
@@ -199,6 +244,12 @@ export class CombatSystem {
       audio.playBeep(300, 'sine', 0.15);
       this.app.hud.showDamageNumber(weapon.damage, npc.position);
     }
+    // Add bullet decal at hit position
+    if (this.bulletDecals) {
+      const hitPos = v3(npc.position.x, npc.position.y + 1.0, npc.position.z);
+      const normal = v3(npc.position.x - this.app.player.position.x, 0, npc.position.z - this.app.player.position.z).normalize();
+      this.bulletDecals.addPoint(hitPos.x, hitPos.y, hitPos.z, normal);
+    }
   }
 
   applyDamageToPolice(unit, weapon) {
@@ -222,6 +273,12 @@ export class CombatSystem {
     } else {
       audio.playBeep(250, 'sine', 0.2);
       this.app.hud.showDamageNumber(weapon.damage, unit.mesh.position);
+    }
+    // Add bullet decal at hit position
+    if (this.bulletDecals) {
+      const hitPos = v3(unit.mesh.position.x, unit.mesh.position.y + 1.0, unit.mesh.position.z);
+      const normal = v3(unit.mesh.position.x - this.app.player.position.x, 0, unit.mesh.position.z - this.app.player.position.z).normalize();
+      this.bulletDecals.addPoint(hitPos.x, hitPos.y, hitPos.z, normal);
     }
   }
 
@@ -297,6 +354,40 @@ export class CombatSystem {
       this.muzzleFlashTimer -= dt;
       if (this.muzzleFlashTimer <= 0) {
         this.muzzleLight.intensity = 0;
+      }
+    }
+
+    // Update casing physics and rendering
+    if (this.casingMesh) {
+      let dirty = false;
+      const tempObj = new THREE.Object3D();
+      for (let i = 0; i < this.casingInstances.length; i++) {
+        const c = this.casingInstances[i];
+        if (!c.active) continue;
+        dirty = true;
+        c.life -= dt;
+        if (c.life <= 0) {
+          c.active = false;
+          tempObj.position.set(0, -50, 0);
+          tempObj.scale.set(0, 0, 0);
+          tempObj.updateMatrix();
+          this.casingMesh.setMatrixAt(i, tempObj.matrix);
+          continue;
+        }
+        // Apply gravity and velocity
+        c.pos.addScaledVector(c.vel, dt);
+        c.vel.y -= 9.8 * dt;
+        c.rot.x += c.rot.x * dt;
+        c.rot.y += c.rot.y * dt;
+        c.rot.z += c.rot.z * dt;
+        tempObj.position.copy(c.pos);
+        tempObj.rotation.copy(c.rot);
+        tempObj.scale.set(1, 1, 1);
+        tempObj.updateMatrix();
+        this.casingMesh.setMatrixAt(i, tempObj.matrix);
+      }
+      if (dirty) {
+        this.casingMesh.instanceMatrix.needsUpdate = true;
       }
     }
 

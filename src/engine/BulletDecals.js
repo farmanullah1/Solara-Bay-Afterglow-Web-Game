@@ -3,6 +3,10 @@ import * as THREE from 'three';
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const UP = new THREE.Vector3(0, 1, 0);
 
+/**
+ * Create a canvas texture for scorch/decal marks.
+ * @returns {THREE.CanvasTexture} A canvas texture with a radial gradient scorch mark
+ */
 function makeScorchTexture() {
   const c = document.createElement('canvas');
   c.width = 64; c.height = 64;
@@ -21,11 +25,24 @@ function makeScorchTexture() {
 
 const SCORCH = makeScorchTexture();
 
+/**
+ * Bullet decal system for impact marks on surfaces.
+ * Uses instanced meshes for efficient rendering of many decals.
+ */
 export class BulletDecals {
+  /**
+   * Create a new BulletDecals instance.
+   * @param {THREE.Scene} scene - Three.js scene to add decals to
+   * @param {number} maxDecals - Maximum number of active decals (default: 40)
+   */
   constructor(scene, maxDecals = 40) {
+    /** @type {THREE.Scene} Scene to add decals to */
     this.scene = scene;
+    /** @type {number} Maximum number of active decals */
     this.max = maxDecals;
+    /** @type {Array} Decal item data array */
     this.items = [];
+    /** @type {number} Circular buffer cursor for decal reuse */
     this.cursor = 0;
 
     const geo = new THREE.PlaneGeometry(0.7, 0.7);
@@ -37,6 +54,7 @@ export class BulletDecals {
       blending: THREE.NormalBlending,
       depthTest: true,
     });
+    /** @type {THREE.InstancedMesh} Instanced mesh for decal rendering */
     this.mesh = new THREE.InstancedMesh(geo, mat, this.max);
     this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -58,6 +76,13 @@ export class BulletDecals {
     this._tmpObj = new THREE.Object3D();
   }
 
+  /**
+   * Add a decal at a position with a surface normal.
+   * @param {number} x - X position
+   * @param {number} y - Y position
+   * @param {number} z - Z position
+   * @param {THREE.Vector3} normal - Surface normal direction
+   */
   addPoint(x, y, z, normal) {
     const item = this.items[this.cursor];
     this.cursor = (this.cursor + 1) % this.max;
@@ -69,6 +94,12 @@ export class BulletDecals {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  /**
+   * Write decal matrix to instanced mesh at given index.
+   * @param {Object} item - Decal item data
+   * @param {number} idx - Index in instanced mesh
+   * @private
+   */
   _writeMatrix(item, idx) {
     const t = 1 - item.life / item.maxLife;
     const s = 1 - t * 0.18;
@@ -80,6 +111,10 @@ export class BulletDecals {
     this.mesh.setMatrixAt(idx, this._tmpObj.matrix);
   }
 
+  /**
+   * Update all active decals (fade out over time).
+   * @param {number} dt - Delta time in seconds
+   */
   update(dt) {
     let dirty = false;
     for (let i = 0; i < this.max; i++) {
@@ -105,6 +140,9 @@ export class BulletDecals {
     }
   }
 
+  /**
+   * Dispose of decal system resources.
+   */
   dispose() {
     if (this.mesh) {
       this.scene.remove(this.mesh);
