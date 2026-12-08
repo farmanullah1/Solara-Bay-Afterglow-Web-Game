@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
 import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SSRPass } from 'three/examples/jsm/postprocessing/SSRPass.js';
 
 export class PostProcessor {
   constructor(renderer, scene, camera) {
@@ -16,6 +17,7 @@ export class PostProcessor {
     this.ssaoPass = null;
     this.fxaaPass = null;
     this.outputPass = null;
+    this.ssrPass = null;
     this.enabled = true;
     this.quality = 'medium'; // 'low' | 'medium' | 'high'
     this._init();
@@ -53,6 +55,11 @@ export class PostProcessor {
     this.fxaaPass.enabled = false;
     this.composer.addPass(this.fxaaPass);
 
+    // Screen-space reflections: wet streets and car paint reflections (high quality only)
+    this.ssrPass = new SSRPass();
+    this.ssrPass.enabled = false;
+    this.composer.addPass(this.ssrPass);
+
     // Output pass: final tone mapping output
     this.outputPass = new OutputPass();
     this.composer.addPass(this.outputPass);
@@ -79,11 +86,15 @@ export class PostProcessor {
         this.ssaoPass.enabled = true;
         this.bloomPass.enabled = true;
         this.fxaaPass.enabled = true;
+        if (this.ssrPass) this.ssrPass.enabled = true;
         break;
     }
     this.bloomPass.enabled = quality !== 'low';
     this.ssaoPass.enabled = quality !== 'low';
     this.fxaaPass.enabled = quality === 'high';
+    if (this.ssrPass) {
+      this.ssrPass.enabled = quality === 'high';
+    }
   }
 
   setBloom(strength, radius, threshold) {
@@ -111,6 +122,9 @@ export class PostProcessor {
     }
     if (this.bloomPass) {
       this.bloomPass.setSize(width, height);
+    }
+    if (this.ssrPass) {
+      this.ssrPass.setSize(width, height);
     }
   }
 
