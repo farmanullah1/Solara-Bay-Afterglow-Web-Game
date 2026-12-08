@@ -15,6 +15,7 @@ import { MissionSystem, markerAnimate } from '../gameplay/MissionSystem.js';
 import { wantedSystem } from '../gameplay/WantedSystem.js';
 import { SaveManager } from '../persistence/SaveManager.js';
 import { InputManager } from './InputManager.js';
+import { CameraSettings } from './CameraSettings.js';
 import { eventBus } from './EventBus.js';
 import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
@@ -75,7 +76,7 @@ export class GameApp {
     /** @type {InputManager} Input handling system */
     this.input = new InputManager(canvas);
     /** @type {CameraController} Camera controller */
-    this.cameraController = new CameraController(this.renderer.camera, this.input, this.worldBuilder);
+    this.cameraController = new CameraController(this.renderer.camera, this.input, this.worldBuilder, this.cameraSettings);
     /** @type {SaveManager} Save/load manager */
     this.saveManager = new SaveManager();
     /** @type {number} Last frame timestamp */
@@ -97,6 +98,30 @@ export class GameApp {
     this.character = new CharacterController(this.player, this.worldBuilder, this.physics);
     this.character.state = this.playerState;
     this.characterAnimator = new CharacterAnimator(this.player);
+    this.playerOutfit = 'outfit.default';
+    this._applyOutfit = (outfitId) => {
+      if (!this.player) return;
+      const current = this.player.userData && this.player.userData.outfitId;
+      if (current === outfitId) return;
+      this.player.removeFromParent();
+      const newPlayer = makeHumanoid(outfitId, undefined, true);
+      newPlayer.position.copy(this.player.position);
+      newPlayer.rotation.copy(this.player.rotation);
+      newPlayer.scale.copy(this.player.scale);
+      this.renderer.scene.remove(this.player);
+      this.renderer.scene.add(newPlayer);
+      this.player = newPlayer;
+      this.player.userData.isPlayer = true;
+      if (this.character) {
+        this.character.mesh = this.player;
+      }
+      if (this.characterAnimator) {
+        this.characterAnimator.character = this.player;
+        this.characterAnimator.rig = this.player.userData.rig;
+        this.characterAnimator.skeleton = this.player.userData.skeleton;
+      }
+      this.playerOutfit = outfitId;
+    };
 
     const coupeDef = getVehicleDef('vehicle.coupe');
     /** @type {THREE.Group} Player's car model */
@@ -1082,6 +1107,17 @@ export class GameApp {
     if (this.collectibles) {
       this.collectibles.fromSaveData(data);
     }
+    if (this.cameraSettings && data.cameraSensitivity !== undefined) {
+      this.cameraSettings.fromSaveData(data);
+    }
+    // Persist the selected outfit so wardrobe choices survive save/load.
+    if (typeof data.playerOutfit === 'string') {
+      this.playerOutfit = data.playerOutfit;
+      this._applyOutfit(this.playerOutfit);
+    } else if (typeof data.outfitId === 'string') {
+      this.playerOutfit = data.outfitId;
+      this._applyOutfit(this.playerOutfit);
+    }
     // Sync safehouse ownership markers
     if (this.safehouseSystem) this.safehouseSystem.updateMarkers();
   }
@@ -1101,6 +1137,8 @@ export class GameApp {
       completedMissions: this._completedMissions,
       ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
       equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
+      playerOutfit: this.playerOutfit || 'outfit.default',
+      ...this.cameraSettings.toSaveData(),
       ...this.collectibles.toSaveData(),
       ...this.economy.toSaveData(),
     };

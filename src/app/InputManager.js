@@ -5,12 +5,13 @@ const lerpAngle = (a, b, t) => {
 };
 
 export class InputManager {
-  constructor(canvas) {
+  constructor(canvas, cameraSettings = null) {
     this.canvas = canvas;
     this.keys = Object.create(null);
     this.pointerLocked = false;
     this.cameraYaw = 0;
     this.cameraPitch = 0.18;
+    this.cameraSettings = cameraSettings;
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onBlur = this._onBlur.bind(this);
@@ -66,8 +67,16 @@ export class InputManager {
 
   _onMouseMove(e) {
     if (!this.pointerLocked) return;
-    this.cameraYaw -= e.movementX * 0.0022;
-    this.cameraPitch = clamp(this.cameraPitch + e.movementY * 0.0015, -0.05, 0.58);
+    if (this.cameraSettings && typeof this.cameraSettings.yawDelta === 'function') {
+      this.cameraYaw += this.cameraSettings.yawDelta(e.movementX);
+    } else {
+      this.cameraYaw -= e.movementX * 0.0022;
+    }
+    if (this.cameraSettings && typeof this.cameraSettings.pitchDelta === 'function') {
+      this.cameraPitch = clamp(this.cameraPitch + this.cameraSettings.pitchDelta(e.movementY), -0.05, 0.58);
+    } else {
+      this.cameraPitch = clamp(this.cameraPitch + e.movementY * 0.0015, -0.05, 0.58);
+    }
   }
 
   isPressed(code) {
