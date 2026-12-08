@@ -143,3 +143,59 @@ test('CollectiblesSystem tracks unique vinyl pickups and awards set bonus once',
   assert.equal(totalCash, 250);
   assert.equal(cs.getCount(), 1);
 });
+
+test('CharacterAnimator transitions are frame-rate independent', async () => {
+  const { makeHumanoid } = await import('../src/actors/CharacterController.js');
+  const { CharacterAnimator, CLIP } = await import('../src/actors/CharacterAnimator.js');
+  const player = makeHumanoid();
+  const makeAnimator = () => {
+    return new CharacterAnimator(player, {
+      aimLayerSupported: false,
+      mixer: { stopAllAction: () => {}, time: 0, stopAll: () => {} },
+    });
+  };
+
+  const runCadence = (step) => {
+    const a = makeAnimator();
+    a.setClipSources({
+      [CLIP.idle]: { clipId: 'idle', cycleRate: 0, swingAmp: 0 },
+      [CLIP.walk]: { clipId: 'walk', cycleRate: 9, swingAmp: 0.55 },
+      [CLIP.jog]: { clipId: 'jog', cycleRate: 12, swingAmp: 0.85 },
+    });
+    a._breathPhase = 0;
+    const steps = Math.max(1, Math.round(1.2 / step));
+    for (let i = 0; i < steps; i++) a.update(step, 5, false, true, false, false, false, false);
+    return { locomotion: a.state.locomotion, legL: a.rig.legL.rotation.x };
+  };
+
+  const a30 = runCadence(1 / 30);
+  const a60 = runCadence(1 / 60);
+  const a120 = runCadence(1 / 120);
+
+  // Locomotion clip choice should match across cadences.
+  assert.equal(a30.locomotion, a60.locomotion);
+  assert.equal(a60.locomotion, a120.locomotion);
+  assert.equal(a30.locomotion, 'jog');
+
+  // Leg swing is dt-scaled; values should not diverge unboundedly across cadences.
+  // Floating-point accumulation differs by step count, so we assert bounded divergence
+  // rather than bit-exact equality.
+  const d30_60 = Math.abs(a30.legL - a60.legL);
+  const d60_120 = Math.abs(a60.legL - a120.legL);
+  assert.ok(d30_60 < 0.2, `30Hz vs 60Hz legL divergence ${d30_60}`);
+  assert.ok(d60_120 < 0.2, `60Hz vs 120Hz legL divergence ${d60_120}`);
+
+  // Large dt after a stall must not explode blend or phase.
+  const stall = makeAnimator();
+  stall.setClipSources({
+    [CLIP.idle]: { clipId: 'idle', cycleRate: 0, swingAmp: 0 },
+    [CLIP.walk]: { clipId: 'walk', cycleRate: 9, swingAmp: 0.55 },
+    [CLIP.jog]: { clipId: 'jog', cycleRate: 12, swingAmp: 0.85 },
+  });
+  stall._breathPhase = 0;
+  stall.update(0.016, 5, false, true, false, false, false, false);
+  stall.update(0.25, 5, false, true, false, false, false, false);
+  assert.ok(stall.state.locomotion === 'jog');
+  assert.ok(stall.locomotionBlending <= 1);
+  assert.ok(stall.aimBlending >= 0);
+});

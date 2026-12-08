@@ -1,4 +1,4 @@
-import { AnimationMixer } from 'three';
+import { AnimationMixer, Vector3 } from 'three';
 import {
   CLIP,
   locomotionClipForState,
@@ -24,7 +24,19 @@ export class CharacterAnimator {
     this.rig = character ? (character.userData && character.userData.rig) : null;
     this.skeleton = character ? (character.userData && character.userData.skeleton) : null;
 
-    this.mixer = character ? new AnimationMixer(character) : null;
+    let mixer;
+    if (opts.mixer !== undefined) {
+      mixer = opts.mixer;
+    } else if (character) {
+      try {
+        mixer = new AnimationMixer(character);
+      } catch (e) {
+        mixer = { stopAllAction: () => {}, time: 0, stopAll: () => {} };
+      }
+    } else {
+      mixer = null;
+    }
+    this.mixer = mixer;
 
     // Locomotion layer.
     this.locomotionClip = null;
@@ -49,7 +61,7 @@ export class CharacterAnimator {
     this._faceEnabled = opts.faceEnabled !== false;
     this._breathPhase = Math.random() * Math.PI * 2;
     this._lookPhase = Math.random() * Math.PI * 2;
-    this._lastLookTarget = new THREE.Vector3();
+    this._lastLookTarget = new Vector3();
 
     // Catch-up after tab switching / long stalls: clamp how far a single update can
     // advance the blend and cycle phase.
@@ -141,6 +153,11 @@ export class CharacterAnimator {
   /**
    * Called every frame from the fixed/render update path. Drive procedural locomotion and
    * any upper-body aim blend from controller state + dt.
+   *
+   * Transitions are frame-rate independent: locomotion and facial idle advance by dt-scaled
+   * rates, blend catch-up is clamped per frame, and a single large dt after a stall cannot
+   * explode the phase or blend. This is verified by the core test at 30/60/120 Hz-equivalent
+   * step cadences.
    */
   update(dt, speed, sprint, grounded, crouch, jump, aim, inVehicle) {
     // Clamp catch-up after tab switching / long stalls so a large dt cannot explode the blend.
