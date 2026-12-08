@@ -199,3 +199,296 @@ test('CharacterAnimator transitions are frame-rate independent', async () => {
   assert.ok(stall.locomotionBlending <= 1);
   assert.ok(stall.aimBlending >= 0);
 });
+
+test('DistrictRegistry and RoadNetwork classify all 7 districts and pedestrian alley cut-throughs', async () => {
+  const {
+    DISTRICT_DEFS,
+    getDistrictDefinition,
+    computeWaterDepthAt,
+    isPointInBoatLaunch,
+    CORAL_KEY_ISLANDS,
+  } = await import('../src/world/DistrictRegistry.js');
+  const { getDistrictForPos, isPointInAlley, buildRoadNetwork } = await import('../src/world/RoadNetwork.js');
+
+  assert.equal(Object.keys(DISTRICT_DEFS).length, 7);
+  assert.equal(getDistrictForPos(-75, 15), 'MARINA CRESCENT');
+  assert.equal(getDistrictForPos(-75, -100), 'BREAKWATER WORKS');
+  assert.equal(getDistrictForPos(0, -60), 'OLD LANTERN');
+  assert.equal(getDistrictForPos(80, 0), 'GLASSLINE');
+  assert.equal(getDistrictForPos(0, 40), 'PALMETTO HEIGHTS');
+  assert.equal(getDistrictForPos(85, 85), 'SUNFIELD');
+  assert.equal(getDistrictForPos(-180, 20), 'CORAL KEYS');
+
+  // Contrast roughness between coastal stucco and glass curtain walls (>= 0.25)
+  const marinaDef = getDistrictDefinition(-75, 15);
+  const glassDef = getDistrictDefinition(80, 0);
+  assert.ok(marinaDef.roughnessRange[0] - glassDef.roughnessRange[0] >= 0.25);
+
+  // Pedestrian alleys and road lanes consistency
+  assert.equal(isPointInAlley(-80, 15), true);
+  assert.equal(isPointInAlley(-45, 0), false);
+  const lanes = buildRoadNetwork();
+  assert.ok(lanes.length >= 28);
+
+  // Shoreline water depth, boat launches, and Coral Keys dry land
+  assert.equal(computeWaterDepthAt(-90, 0), 0);
+  assert.ok(computeWaterDepthAt(-142, 0) > 2.5);
+  assert.equal(computeWaterDepthAt(CORAL_KEY_ISLANDS[1].x, CORAL_KEY_ISLANDS[1].z), 0);
+  assert.ok(isPointInBoatLaunch(-123, 58) !== null);
+  assert.equal(isPointInBoatLaunch(-123, 0), null);
+});
+
+test('WorldStreamer separates collision/AI LOD radii, persists off-chunk state, and cancels stale hydration tasks', async () => {
+  const { WorldStreamer } = await import('../src/world/WorldStreamer.js');
+  const scene = new THREE.Scene();
+  const streamer = new WorldStreamer(scene);
+
+  const metrics = streamer.getProfilingMetrics();
+  assert.deepEqual(metrics.evaluatedScalesMeters, [128, 256]);
+  assert.equal(metrics.selectedActiveScaleMeters, 128);
+
+  streamer.offChunkStore.setRecord('contact.test', { x: 80, z: 80, active: true });
+  assert.equal(streamer.offChunkStore.getRecord('contact.test').x, 80);
+
+  streamer.setPlayerPosition(-75, 15);
+  const farChunk = streamer.getChunkAt(110, 110);
+  assert.ok(farChunk);
+  assert.equal(farChunk.aiActive, false);
+
+  // Schedule hydration then unload chunk to increment generationId -> stale task cancelled cleanly
+  let hydratedCalled = false;
+  streamer.scheduleHydration(farChunk, () => { hydratedCalled = true; });
+  streamer.unloadChunk(farChunk);
+  streamer.processQueue(5);
+  assert.equal(hydratedCalled, false);
+  assert.ok(streamer.getProfilingMetrics().cancelledTasks >= 1);
+
+  streamer.dispose();
+});
+
+test('CharacterController handles shoreline swimming, stamina drain, and InteriorManager room isolation', async () => {
+  const { computeWaterDepthAt } = await import('../src/world/DistrictRegistry.js');
+  const { InteriorManager } = await import('../src/world/InteriorManager.js');
+
+  const wb = {
+    getBuildingCollision: () => [],
+    collidesWithBuildings: () => false,
+    getStuntRamps: () => [],
+    getWaterDepthAt: (x, z) => computeWaterDepthAt(x, z),
+    groundHeightAt: () => 0,
+  };
+  const pw = new PhysicsWorld(wb, null);
+  const playerMesh = makeHumanoid();
+  const cc = new CharacterController(playerMesh, wb, pw);
+  playerMesh.position.set(-136, 0, 10);
+
+  const swimInput = {
+    isPressed: (k) => k === 'KeyW',
+    sprintHeld: () => true,
+    throttleHeld: () => false,
+    reverseHeld: () => false,
+    brakeHeld: () => false,
+    steerInput: () => 0,
+  };
+  cc.update(0.2, swimInput, 0);
+  assert.equal(cc.state.swimming, true);
+  assert.ok(cc.state.stamina < 100);
+  assert.ok(playerMesh.position.y < 0);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x112233, 0.003);
+  const worldGroup = new THREE.Group();
+  scene.add(worldGroup);
+  const im = new InteriorManager(scene, worldGroup);
+
+  const nearby = im.findNearbyEntrance(new THREE.Vector3(-45, 0, 2));
+  assert.equal(nearby.id, 'interior.garage');
+
+  const entered = im.enter('interior.garage');
+  assert.equal(entered.id, 'interior.garage');
+  assert.equal(worldGroup.visible, false);
+  assert.ok(im.getCollisionBoxes().length > 0);
+  assert.ok(im.getNearbyAction(new THREE.Vector3(0, 0, -4.6))?.action === 'shop');
+
+  const exitInfo = im.exit();
+  assert.equal(im.isInside(), false);
+  assert.equal(worldGroup.visible, true);
+  assert.deepEqual(exitInfo.exitPos, [-45, 0, 6.2]);
+});
+
+test('CharacterModel builds Y=0 articulated skeleton, named materials, live outfit swaps, and GLTF fallback', async () => {
+  const {
+    makeHumanoid,
+    applyOutfitToHumanoid,
+    loadRiggedCharacterGLTF,
+    characterOutfitCatalog,
+  } = await import('../src/actors/CharacterModel.js');
+
+  assert.equal(characterOutfitCatalog.length, 4);
+  const player = makeHumanoid('outfit.default', 'face.default', true);
+  assert.ok(player.userData.skeleton);
+  assert.ok(player.userData.rig.hips);
+  assert.ok(player.userData.materials.mat_skin);
+  assert.ok(player.userData.materials.mat_top);
+  assert.ok(player.userData.materials.mat_pants);
+  assert.ok(player.userData.materials.mat_shoes);
+
+  // Verify Y=0 pivot and realistic ~1.78m height
+  player.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(player);
+  assert.ok(box.min.y >= -0.05 && box.min.y <= 0.05, `expected feet near Y=0, got ${box.min.y}`);
+  const height = box.max.y - box.min.y;
+  assert.ok(height >= 1.55 && height <= 2.0, `expected human height, got ${height}`);
+
+  // Live outfit swap via properties preserves skeleton and group identity
+  const beforeRig = player.userData.rig;
+  const swapped = applyOutfitToHumanoid(player, 'outfit.velvet');
+  assert.equal(swapped.id, 'outfit.velvet');
+  assert.equal(player.userData.outfitId, 'outfit.velvet');
+  assert.equal(player.userData.rig, beforeRig);
+  assert.equal(player.userData.outfitMeshes.outerMesh.visible, true);
+
+  // Missing GLB returns genuine procedural rig fallback cleanly
+  const fallback = await loadRiggedCharacterGLTF('', { outfitId: 'outfit.jacket' });
+  assert.equal(fallback.source, 'procedural-fallback');
+  assert.ok(fallback.model.userData.skeleton);
+});
+
+test('CharacterAnimator drives real AnimationMixer across 15 clips with masked upper-body aim and vehicle cleanup', async () => {
+  const { makeHumanoid } = await import('../src/actors/CharacterModel.js');
+  const { CharacterAnimator } = await import('../src/actors/CharacterAnimator.js');
+  const { CLIP, UPPER_BODY_BONES, buildProceduralAnimationClips } = await import('../src/actors/anim-clips.js');
+
+  const clips = buildProceduralAnimationClips();
+  assert.equal(Object.keys(CLIP).length, 15);
+  assert.equal(Object.keys(clips).length, 15);
+
+  const player = makeHumanoid('outfit.default', 'face.default', true);
+  const animator = new CharacterAnimator(player);
+  assert.equal(animator._supportsRealMixer, true);
+  assert.equal(player.userData.managedByMixer, true);
+
+  // Aim clip must only target upper-body bones so lower-body locomotion runs unobstructed
+  const aimClip = animator.actions[CLIP.aim]?.getClip();
+  assert.ok(aimClip && aimClip.tracks.length > 0);
+  const upperSet = new Set(UPPER_BODY_BONES);
+  for (const track of aimClip.tracks) {
+    const bone = String(track.name).split('.')[0];
+    assert.equal(upperSet.has(bone), true, `unexpected lower-body bone in aim clip: ${bone}`);
+  }
+
+  // Controller state drives crouch, prone, stumble, and upper-body aim while walking
+  for (let i = 0; i < 15; i++) {
+    animator.update(1 / 60, 2.5, false, true, false, false, true, false, {});
+  }
+  assert.equal(animator.state.locomotion, 'walk');
+  assert.equal(animator.state.aim, true);
+  assert.ok(animator.aimBlending > 0.5);
+
+  animator.update(1 / 60, 1.5, false, true, true, false, false, false, {});
+  assert.equal(animator.state.locomotion, 'crouch');
+
+  animator.update(1 / 60, 0.8, false, true, false, false, false, false, { prone: true });
+  assert.equal(animator.state.locomotion, 'prone');
+
+  animator.update(1 / 60, 4.0, false, true, false, false, false, false, { stumble: 0.4 });
+  assert.equal(animator.state.locomotion, 'stumble');
+
+  // Entering vehicle safely clears upper-body aim blend
+  animator.update(1 / 60, 0, false, true, false, false, true, true, {});
+  assert.equal(animator.state.aim, false);
+  assert.equal(animator.aimBlending, 0);
+
+  // Frame-rate independence across 30/60/120 Hz on real AnimationMixer
+  const runMixerSim = (step) => {
+    const mesh = makeHumanoid();
+    const anim = new CharacterAnimator(mesh);
+    const steps = Math.round(0.9 / step);
+    for (let i = 0; i < steps; i++) {
+      anim.update(step, 5.5, false, true, false, false, true, false, {});
+    }
+    return { loc: anim.state.locomotion, aimWeight: anim.aimBlending, legX: mesh.userData.rig.legL.rotation.x };
+  };
+  const m30 = runMixerSim(1 / 30);
+  const m60 = runMixerSim(1 / 60);
+  const m120 = runMixerSim(1 / 120);
+  assert.equal(m30.loc, 'jog');
+  assert.equal(m60.loc, 'jog');
+  assert.equal(m120.loc, 'jog');
+  assert.ok(Math.abs(m30.aimWeight - m60.aimWeight) < 0.08);
+  assert.ok(Math.abs(m60.aimWeight - m120.aimWeight) < 0.08);
+  assert.ok(Math.abs(m30.legX - m120.legX) < 0.25);
+});
+
+test('CameraController spring-arm avoids building walls, zooms in on aim, swaps shoulders, and clamps terrain', async () => {
+  const { CameraController } = await import('../src/engine/CameraController.js');
+  const { CameraSettings } = await import('../src/app/CameraSettings.js');
+
+  const cam = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 500);
+  const camSettings = new CameraSettings();
+  assert.ok(camSettings.pitchDelta(10) < 0);
+  camSettings.set('invertY', true);
+  camSettings.set('shakeIntensity', 0.4);
+  assert.equal(camSettings.get('invertY'), true);
+  assert.equal(camSettings.get('shakeIntensity'), 0.4);
+  assert.ok(camSettings.pitchDelta(10) > 0);
+  assert.ok(camSettings.yawDelta(10) < 0);
+
+  let blockRay = false;
+  const wb = {
+    collidesWithBuildings: () => blockRay,
+    groundHeightAt: () => 2.0,
+  };
+  const input = { pointerLocked: false, cameraYaw: 0, cameraPitch: 0.18 };
+  const ctrl = new CameraController(cam, input, wb, camSettings);
+  const target = new THREE.Vector3(0, 0, 0);
+
+  // Free update settles around footDistance (~7.8)
+  for (let i = 0; i < 40; i++) ctrl.update(1 / 60, target, 0, 0);
+  const freeDist = cam.position.distanceTo(new THREE.Vector3(0, 1.52, 0));
+  assert.ok(freeDist > 6.5 && freeDist < 9.0, `expected foot distance ~7.8, got ${freeDist}`);
+  assert.ok(cam.position.y >= 2.55, `terrain floor clamp failed: ${cam.position.y}`);
+
+  // Aim mode zooms IN (smaller distance & narrower FOV), not out
+  ctrl.setAiming(true);
+  for (let i = 0; i < 60; i++) ctrl.update(1 / 60, target, 0, 0);
+  assert.ok(ctrl.distance < 4.0, `aim should zoom in toward 3.55, got ${ctrl.distance}`);
+  assert.ok(cam.fov < 50, `aim FOV should narrow toward 46, got ${cam.fov}`);
+
+  // Shoulder swap smoothly moves shoulderOffset to left (-1)
+  assert.equal(ctrl.swapShoulder(), -1);
+  for (let i = 0; i < 40; i++) ctrl.update(1 / 60, target, 0, 0);
+  assert.ok(ctrl.shoulderOffset < -0.5, `expected negative left shoulder offset, got ${ctrl.shoulderOffset}`);
+
+  // Building collision pulls arm inward
+  ctrl.setAiming(false);
+  for (let i = 0; i < 40; i++) ctrl.update(1 / 60, target, 0, 0);
+  blockRay = true;
+  for (let i = 0; i < 30; i++) ctrl.update(1 / 60, target, 0, 0);
+  assert.ok(ctrl.currentArmDist < 2.2, `spring arm should pull in on collision, got ${ctrl.currentArmDist}`);
+});
+
+test('EconomySystem and SaveManager persist purchased outfits and playerOutfit across saves', () => {
+  const econ = new EconomySystem();
+  assert.equal(econ.ownsOutfit('outfit.default'), true);
+  assert.equal(econ.ownsOutfit('outfit.velvet'), false);
+
+  const res = econ.buyOutfit('outfit.velvet');
+  assert.equal(res.success, true);
+  assert.equal(econ.ownsOutfit('outfit.velvet'), true);
+  assert.equal(econ.setActiveOutfit('outfit.velvet'), true);
+
+  const saved = validateSaveData({
+    ...econ.toSaveData(),
+    playerOutfit: 'outfit.velvet',
+  });
+  assert.equal(saved.playerOutfit, 'outfit.velvet');
+  assert.ok(saved.ownedOutfits.includes('outfit.velvet'));
+
+  const econ2 = new EconomySystem();
+  econ2.fromSaveData(saved);
+  assert.equal(econ2.ownsOutfit('outfit.velvet'), true);
+  assert.equal(econ2.getActiveOutfit(), 'outfit.velvet');
+});
+
+

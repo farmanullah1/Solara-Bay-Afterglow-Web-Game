@@ -70,25 +70,57 @@ export class CharacterController {
     this.mesh = mesh;
     this.worldBuilder = worldBuilder;
     this.physics = physics;
-    this.state = { velocity: v3(), yaw: 0, health: 100, stamina: 100, cash: 2450, wanted: 0, inVehicle: false, moving: false };
+    this.state = { velocity: v3(), yaw: 0, health: 100, stamina: 100, cash: 2450, wanted: 0, inVehicle: false, moving: false, swimming: false, crouch: false, prone: false, stumble: false, turnRate: 0 };
     this.mesh.position.set(0, 0, 53);
     this.verticalVel = 0;
     this.grounded = true;
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
     this._prevJumpHeld = false;
+    this._prevProneHeld = false;
     this.sprintExhausted = false;
     this.crouch = false;
     this.crouchTimer = 0;
+    this.prone = false;
+    this.stumbleTimer = 0;
+    this.customCollisionBoxes = null;
+    this.customBounds = null;
     this.anim = new AnimationGraph(this.mesh.userData);
+  }
+
+  setInteriorCollision(boxes, bounds) {
+    this.customCollisionBoxes = boxes;
+    this.customBounds = bounds;
+  }
+
+  clearInteriorCollision() {
+    this.customCollisionBoxes = null;
+    this.customBounds = null;
   }
 
   update(dt, input, cameraYaw) {
     if (this.state.inVehicle) return;
     this.crouchTimer = Math.max(0, this.crouchTimer - dt);
+    this.stumbleTimer = Math.max(0, this.stumbleTimer - dt);
     if (typeof input.isPressed === 'function' && input.isPressed('KeyC')) {
-      this.crouchTimer = Math.max(this.crouchTimer, 1.0);
+      this.crouchTimer = Math.max(this.crouchTimer, 0.25);
+      this.prone = false;
     }
+    const proneHeld = typeof input.isPressed === 'function' && input.isPressed('KeyZ');
+    if (proneHeld && !this._prevProneHeld) {
+      this.prone = !this.prone;
+      if (this.prone) this.crouchTimer = 0;
+    }
+    this._prevProneHeld = proneHeld;
+
+    const inInterior = Boolean(this.customCollisionBoxes);
+    const waterDepth = (!inInterior && this.worldBuilder && this.worldBuilder.getWaterDepthAt)
+      ? this.worldBuilder.getWaterDepthAt(this.mesh.position.x, this.mesh.position.z)
+      : 0;
+    const isSwimming = waterDepth > 0.75;
+    this.state.swimming = isSwimming;
+    if (this.mesh.userData) this.mesh.userData.swimming = isSwimming;
+
     const forward = v3(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
     const right = v3(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
     const move = v3();
@@ -100,89 +132,132 @@ export class CharacterController {
     if (this.state.moving) move.normalize();
     const wantSprint = input.sprintHeld() && this.state.moving;
     if (this.state.stamina === undefined) this.state.stamina = 100;
-    if (wantSprint && !this.sprintExhausted && this.state.stamina > 0) {
+
+    if (isSwimming) {
+      const drainRate = wantSprint ? 24 : 12;
+      this.state.stamina = Math.max(0, this.state.stamina - drainRate * dt);
+      if (this.state.stamina <= 0) {
+        this.state.health = Math.max(0, (this.state.health ?? 100) - 8 * dt);
+      }
+      this.sprintExhausted = this.state.stamina <= 0;
+    } else if (wantSprint && !this.sprintExhausted && this.state.stamina > 0) {
       this.state.stamina = Math.max(0, this.state.stamina - 22 * dt);
       if (this.state.stamina === 0) this.sprintExhausted = true;
     } else {
       this.state.stamina = Math.min(100, this.state.stamina + 18 * dt);
       if (this.state.stamina >= 15) this.sprintExhausted = false;
     }
-    const sprint = wantSprint && !this.sprintExhausted;
-    const targetSpeed = sprint ? 11.2 : 7.2;
+
+    const sprint = wantSprint && !this.sprintExhausted && !this.prone && !this.crouch;
+    const targetSpeed = isSwimming
+      ? (sprint ? 6.5 : 4.8)
+      : (this.prone ? 2.1 : (this.crouch ? 3.8 : (sprint ? 11.2 : 7.2)));
     const desired = move.multiplyScalar(targetSpeed);
-    const accel = this.state.moving ? 13 : 18;
+    const accel = isSwimming ? 8 : (this.state.moving ? 13 : 18);
     this.state.velocity.x = lerp(this.state.velocity.x, desired.x, clamp(dt * accel, 0, 1));
     this.state.velocity.z = lerp(this.state.velocity.z, desired.z, clamp(dt * accel, 0, 1));
     this.mesh.position.x += this.state.velocity.x * dt;
     this.mesh.position.z += this.state.velocity.z * dt;
+
     if (this.physics) {
-      this.physics.resolveBuildingCollision(this.mesh.position, this.state.velocity, 0.48, 0.05);
-      this.physics.collideWithProps(this.mesh.position, this.state.velocity, 0.5);
-    } else {
-      if (this.worldBuilder.collidesWithBuildings(v3(this.mesh.position.x, 0, this.mesh.position.z), .48)) {
+      const colOpts = inInterior
+        ? {
+            customBoxes: this.customCollisionBoxes,
+            minX: this.customBounds.minX,
+            maxX: this.customBounds.maxX,
+            minZ: this.customBounds.minZ,
+            maxZ: this.customBounds.maxZ,
+          }
+        : { allowWater: true };
+      const impact = this.physics.resolveBuildingCollision(this.mesh.position, this.state.velocity, 0.48, 0.05, colOpts);
+      if (impact > 7.5 && sprint) this.stumbleTimer = Math.max(this.stumbleTimer, 0.48);
+      if (!inInterior) this.physics.collideWithProps(this.mesh.position, this.state.velocity, 0.5);
+    } else if (!inInterior) {
+      if (this.worldBuilder.collidesWithBuildings(v3(this.mesh.position.x, 0, this.mesh.position.z), .48, { allowWater: true })) {
         this.mesh.position.x -= this.state.velocity.x * dt;
         this.mesh.position.z -= this.state.velocity.z * dt;
         this.state.velocity.set(0, 0, 0);
       }
     }
 
-    // Jump with coyote time (0.12s) & jump buffering (0.12s)
-    const jumpHeld = input.brakeHeld();
-    if (jumpHeld && !this._prevJumpHeld) {
-      this.jumpBufferTimer = 0.12;
-    } else {
-      this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
-    }
-    this._prevJumpHeld = jumpHeld;
-
-    if (this.grounded) {
-      this.coyoteTimer = 0.12;
-    } else {
-      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
-    }
-
-    if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
-      this.verticalVel = 8.4;
-      this.grounded = false;
-      this.coyoteTimer = 0;
-      this.jumpBufferTimer = 0;
-    }
-    this.verticalVel -= 22 * dt;
-    this.mesh.position.y += this.verticalVel * dt;
-    let groundY = 0;
-    const ramps = this.worldBuilder.getStuntRamps ? this.worldBuilder.getStuntRamps() : [];
-    for (const r of ramps) {
-      const dx = this.mesh.position.x - r.x;
-      const dz = this.mesh.position.z - r.z;
-      if (Math.abs(dx) < r.hx && Math.abs(dz) < r.hz) {
-        const t = clamp((dz + r.hz) / (r.hz * 2), 0, 1);
-        groundY = Math.max(groundY, t * r.height);
-      }
-    }
-    if (this.mesh.position.y <= groundY) {
-      this.mesh.position.y = groundY;
+    if (isSwimming) {
       this.verticalVel = 0;
       this.grounded = true;
-    } else {
-      this.grounded = false;
-    }
-    this.state.yaw = this.state.moving ? Math.atan2(this.state.velocity.x, this.state.velocity.z) : cameraYaw;
-    this.mesh.rotation.y = this.state.yaw;
-    if (typeof input.isPressed === 'function' && input.isPressed('KeyC') && this.grounded && !this.crouchTimer && this.state.moving === false) {
-      this.crouchTimer = 1.0;
-    }
-    if (this.crouchTimer > 0) {
-      this.crouch = true;
-      this.crouchTimer = Math.max(0, this.crouchTimer - dt);
-      const crouchHeight = 0.6;
-      this.mesh.position.y = lerp(this.mesh.position.y, crouchHeight, clamp(dt * 12, 0, 1));
-    } else {
       this.crouch = false;
-      this.mesh.position.y = lerp(this.mesh.position.y, 0, clamp(dt * 8, 0, 1));
+      this.prone = false;
+      this.mesh.position.y = lerp(this.mesh.position.y, -0.35, clamp(dt * 8, 0, 1));
+    } else {
+      // Jump with coyote time (0.12s) & jump buffering (0.12s)
+      const jumpHeld = input.brakeHeld();
+      if (jumpHeld && !this._prevJumpHeld) {
+        this.jumpBufferTimer = 0.12;
+      } else {
+        this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+      }
+      this._prevJumpHeld = jumpHeld;
+
+      if (this.grounded) {
+        this.coyoteTimer = 0.12;
+      } else {
+        this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+      }
+
+      if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
+        this.verticalVel = 8.4;
+        this.grounded = false;
+        this.prone = false;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+      }
+      const prevVertVel = this.verticalVel;
+      this.verticalVel -= 22 * dt;
+      this.mesh.position.y += this.verticalVel * dt;
+
+      let groundY = (!inInterior && this.worldBuilder && this.worldBuilder.groundHeightAt)
+        ? this.worldBuilder.groundHeightAt(this.mesh.position.x, this.mesh.position.z)
+        : 0;
+      const ramps = (!inInterior && this.worldBuilder.getStuntRamps) ? this.worldBuilder.getStuntRamps() : [];
+      for (const r of ramps) {
+        const dx = this.mesh.position.x - r.x;
+        const dz = this.mesh.position.z - r.z;
+        if (Math.abs(dx) < r.hx && Math.abs(dz) < r.hz) {
+          const t = clamp((dz + r.hz) / (r.hz * 2), 0, 1);
+          groundY = Math.max(groundY, t * r.height);
+        }
+      }
+      if (this.mesh.position.y <= groundY) {
+        if (!this.grounded && prevVertVel < -14) {
+          this.stumbleTimer = Math.max(this.stumbleTimer, 0.5);
+        }
+        this.mesh.position.y = groundY;
+        this.verticalVel = 0;
+        this.grounded = true;
+      } else {
+        this.grounded = false;
+      }
+
+      if (this.crouchTimer > 0 && this.grounded && !this.prone) {
+        this.crouch = true;
+        this.crouchTimer = Math.max(0, this.crouchTimer - dt);
+      } else {
+        this.crouch = false;
+      }
     }
+
+    const prevYaw = this.state.yaw || 0;
+    const nextYaw = this.state.moving ? Math.atan2(this.state.velocity.x, this.state.velocity.z) : cameraYaw;
+    const yawDiff = ((nextYaw - prevYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    this.state.turnRate = dt > 0.0001 ? yawDiff / dt : 0;
+    this.state.yaw = nextYaw;
+    this.state.crouch = this.crouch;
+    this.state.prone = this.prone;
+    this.state.stumble = this.stumbleTimer > 0;
+    this.mesh.rotation.y = this.state.yaw;
     const speed = Math.hypot(this.state.velocity.x, this.state.velocity.z);
-    this.anim.setSpeed(speed, sprint);
-    this.anim.update(dt, speed);
+    if (!this.mesh.userData || !this.mesh.userData.managedByMixer) {
+      this.anim.setSpeed(speed, sprint);
+      this.anim.update(dt, speed);
+    }
   }
 }
 
@@ -304,7 +379,7 @@ export class VehicleController {
     this.mesh.position.z += this.velVec.z * dt;
 
     if (this.physics) {
-      const impact = this.physics.resolveBuildingCollision(this.mesh.position, this.velVec, 1.38, 0.28);
+      const impact = this.physics.resolveBuildingCollision(this.mesh.position, this.velVec, 1.38, 0.28, { allowWater: true });
       if (impact > 4.0) {
         this.takeDamage(Math.min(25, Math.round(impact * 0.65)));
         this.state.lastImpact = impact;
@@ -316,12 +391,23 @@ export class VehicleController {
       }
       this.physics.collideWithProps(this.mesh.position, this.velVec, 1.38);
       this.state.velocity = this.velVec.dot(newForward);
-    } else if (this.worldBuilder.collidesWithBuildings(this.mesh.position, 1.38)) {
+    } else if (this.worldBuilder.collidesWithBuildings(this.mesh.position, 1.38, { allowWater: true })) {
       this.mesh.position.x -= this.velVec.x * dt;
       this.mesh.position.z -= this.velVec.z * dt;
       this.velVec.multiplyScalar(-0.25);
       this.state.velocity *= -0.25;
       this.takeDamage(5);
+    }
+
+    const waterDepth = (this.worldBuilder && this.worldBuilder.getWaterDepthAt)
+      ? this.worldBuilder.getWaterDepthAt(this.mesh.position.x, this.mesh.position.z)
+      : 0;
+    if (waterDepth > 0.95) {
+      this.state.waterDamaged = true;
+      this.velVec.multiplyScalar(0.8);
+      this.state.velocity *= 0.8;
+    } else {
+      this.state.waterDamaged = false;
     }
     const wheels = this.mesh.userData.wheels || [];
     for (const wheel of wheels) wheel.rotation.x += this.state.velocity * dt * 1.6;

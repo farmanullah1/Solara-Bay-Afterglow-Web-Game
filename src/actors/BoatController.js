@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../engine/Time.js';
+import { CORAL_KEY_ISLANDS } from '../world/DistrictRegistry.js';
 
 export function makeBoat(color = 0xf2f4f8, accentColor = 0xff4f79) {
   const group = new THREE.Group();
@@ -71,8 +72,9 @@ export function makeBoat(color = 0xf2f4f8, accentColor = 0xff4f79) {
 }
 
 export class BoatController {
-  constructor(mesh) {
+  constructor(mesh, worldBuilder = null) {
     this.mesh = mesh;
+    this.worldBuilder = worldBuilder;
     this.state = {
       velocity: 0,
       yaw: 0,
@@ -80,7 +82,7 @@ export class BoatController {
       maxSpeed: 32,
       active: false,
     };
-    this.waterBounds = { minX: -256, maxX: -130, minZ: -124, maxZ: 124 };
+    this.waterBounds = { minX: -242, maxX: -129, minZ: -124, maxZ: 124 };
   }
 
   update(dt, input, totalTime = 0) {
@@ -116,11 +118,29 @@ export class BoatController {
     const forward = new THREE.Vector3(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
     const next = this.mesh.position.clone().addScaledVector(forward, this.state.velocity * dt);
 
-    // Keep boat within bay water bounds (shoreline seawall at x = -130)
-    next.x = clamp(next.x, this.waterBounds.minX, this.waterBounds.maxX);
+    // Allow shallow entry at Marina Pier Slip & Crescent Beach Launch (-120), otherwise seawall (-129)
+    const inLaunch = this.worldBuilder && this.worldBuilder.isBoatLaunchAt ? this.worldBuilder.isBoatLaunchAt(next.x, next.z) : null;
+    const effectiveMaxX = inLaunch ? -120 : this.waterBounds.maxX;
+
+    next.x = clamp(next.x, this.waterBounds.minX, effectiveMaxX);
     next.z = clamp(next.z, this.waterBounds.minZ, this.waterBounds.maxZ);
-    if (next.x === this.waterBounds.maxX || next.x === this.waterBounds.minX) {
+    if (next.x === effectiveMaxX || next.x === this.waterBounds.minX) {
       this.state.velocity *= 0.65;
+    }
+
+    // Gentle shore collision around Coral Keys islands
+    for (const isl of CORAL_KEY_ISLANDS) {
+      const rx = isl.rx + 2.0;
+      const rz = isl.rz + 2.0;
+      const dx = next.x - isl.x;
+      const dz = next.z - isl.z;
+      const d2 = (dx / rx) * (dx / rx) + (dz / rz) * (dz / rz);
+      if (d2 < 1.0 && d2 > 0.0001) {
+        const s = 1 / Math.sqrt(d2);
+        next.x = isl.x + dx * s;
+        next.z = isl.z + dz * s;
+        this.state.velocity *= 0.5;
+      }
     }
 
     this.mesh.position.x = next.x;

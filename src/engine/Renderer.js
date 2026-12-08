@@ -1,6 +1,28 @@
 import * as THREE from 'three';
+import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import { PostProcessor } from './PostProcessor.js';
 import { createEnvironmentMap, createSkyDome } from './ProceduralTextures.js';
+import { PerformanceTelemetry } from './PerformanceTelemetry.js';
+
+function probeGpuCapabilities() {
+  let gpuRenderer = 'WebGL 2 GPU';
+  let isSoftwareGl = false;
+  try {
+    const probeCanvas = document.createElement('canvas');
+    const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
+    if (!gl) {
+      return { gpuRenderer: 'Unavailable', isSoftwareGl: true };
+    }
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    gpuRenderer = String(gl.getParameter(param) || 'WebGL 2 GPU');
+    isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpuRenderer);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {
+    // Ignore probe errors
+  }
+  return { gpuRenderer, isSoftwareGl };
+}
 
 export class Renderer {
   constructor(canvas) {
@@ -10,7 +32,31 @@ export class Renderer {
     this.camera = null;
     this.hemi = null;
     this.sun = null;
-    this.adaptiveScale = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.moon = null;
+    this.csm = null;
+    this.csmEnabled = true;
+    this.csmCascades = 3;
+    this.shadowMapSize = 1024;
+    this.shadowDistance = 165;
+    this.shadowsEnabled = true;
+
+    const probe = probeGpuCapabilities();
+    this.isSoftwareGl = probe.isSoftwareGl;
+    this.gpuRenderer = probe.gpuRenderer;
+
+    this.telemetry = new PerformanceTelemetry(240);
+    this.telemetry.setGpuInfo(this.gpuRenderer, this.isSoftwareGl);
+
+    this.cappedDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    this.renderScale = 1.0; // User / Auto internal resolution scale (0.5 - 1.0)
+    this.adaptiveScale = this.cappedDpr * this.renderScale;
+
+    this.contextLost = false;
+    this._contextRecoveryTimer = null;
+    this.onContextLost = null;
+    this.onContextRestored = null;
+    this.onContextRestoreFailed = null;
+
     this._init();
   }
 
@@ -18,7 +64,7 @@ export class Renderer {
     try {
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
-        antialias: true,
+        antialias: !this.isSoftwareGl,
         alpha: false,
         powerPreference: 'high-performance',
       });
@@ -29,17 +75,18 @@ export class Renderer {
       }
       throw error;
     }
+
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setPixelRatio(this.adaptiveScale);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xf5a789);
-    this.scene.fog = new THREE.FogExp2(0x9d7180, 0.0028);
+    this.scene.fog = new THREE.FogExp2(0xf5a789, 0.0027);
 
     this.envMapRT = createEnvironmentMap(this.renderer);
     this.scene.environment = this.envMapRT.texture;
@@ -48,48 +95,201 @@ export class Renderer {
     this.skyDome = createSkyDome();
     this.scene.add(this.skyDome.mesh);
 
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 460);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 480);
     this.camera.position.set(0, 7, 64);
 
-    this.hemi = new THREE.HemisphereLight(0xffd9c0, 0x233247, 1.65);
+    this.hemi = new THREE.HemisphereLight(0xffd9c0, 0x233247, 1.45);
     this.scene.add(this.hemi);
 
-    this.sun = new THREE.DirectionalLight(0xffc59b, 3.1);
+    // Fallback single directional sun (active when CSM is disabled)
+    this.sun = new THREE.DirectionalLight(0xffc59b, 0);
     this.sun.position.set(-75, 115, 55);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.camera.left = -115;
-    this.sun.shadow.camera.right = 115;
-    this.sun.shadow.camera.top = 115;
-    this.sun.shadow.camera.bottom = -115;
+    this.sun.castShadow = !this.isSoftwareGl;
+    this.sun.shadow.mapSize.set(this.shadowMapSize, this.shadowMapSize);
+    this.sun.shadow.camera.left = -85;
+    this.sun.shadow.camera.right = 85;
+    this.sun.shadow.camera.top = 85;
+    this.sun.shadow.camera.bottom = -85;
     this.sun.shadow.camera.near = 1;
-    this.sun.shadow.camera.far = 260;
-    this.sun.shadow.bias = -0.00025;
+    this.sun.shadow.camera.far = 240;
+    this.sun.shadow.bias = -0.00028;
+    this.sun.shadow.normalBias = 0.025;
     this.scene.add(this.sun);
+
+    this.moon = new THREE.DirectionalLight(0x8dafff, 0.15);
+    this.moon.position.set(65, 90, -55);
+    this.moon.castShadow = false;
+    this.scene.add(this.moon);
+
+    if (!this.isSoftwareGl) {
+      this._initCSM();
+    } else {
+      this.csmEnabled = false;
+      this.sun.intensity = 2.6;
+    }
 
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
 
     this.tempObject = new THREE.Object3D();
 
-    // Post-processing pipeline
-    this.postProcessor = new PostProcessor(this.renderer, this.scene, this.camera);
+    this.postProcessor = new PostProcessor(this.renderer, this.scene, this.camera, this.telemetry);
+    if (this.isSoftwareGl) {
+      this.postProcessor.setQuality('low');
+    }
 
     this._onContextLost = (e) => {
       e.preventDefault();
+      this.contextLost = true;
+      window.clearTimeout(this._contextRecoveryTimer);
+      this._contextRecoveryTimer = window.setTimeout(() => {
+        if (this.contextLost && this.onContextRestoreFailed) {
+          this.onContextRestoreFailed();
+        }
+      }, 6500);
       if (this.onContextLost) this.onContextLost();
     };
+
     this._onContextRestored = () => {
-      if (this.onContextRestored) this.onContextRestored();
+      window.clearTimeout(this._contextRecoveryTimer);
+      this.contextLost = false;
+      try {
+        this._rebuildGpuTargets();
+        if (this.onContextRestored) this.onContextRestored();
+      } catch (err) {
+        console.error('Failed to restore WebGL resources:', err);
+        if (this.onContextRestoreFailed) this.onContextRestoreFailed();
+      }
     };
+
     this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
     this.canvas.addEventListener('webglcontextrestored', this._onContextRestored, false);
   }
 
+  _initCSM() {
+    if (this.csm) {
+      this.csm.remove();
+      this.csm.dispose();
+      this.csm = null;
+    }
+    if (!this.csmEnabled || !this.shadowsEnabled || this.isSoftwareGl) {
+      this.sun.castShadow = this.shadowsEnabled && !this.isSoftwareGl;
+      return;
+    }
+    this.sun.castShadow = false;
+    this.csm = new CSM({
+      maxFar: this.shadowDistance,
+      cascades: this.csmCascades,
+      mode: 'practical',
+      parent: this.scene,
+      shadowMapSize: this.shadowMapSize,
+      lightNear: 1,
+      lightFar: 320,
+      lightMargin: 80,
+      shadowBias: -0.00028,
+      lightDirection: new THREE.Vector3(0.7, -0.55, -0.45).normalize(),
+      camera: this.camera,
+    });
+    this.csm.fade = true;
+    for (const light of this.csm.lights) {
+      light.shadow.normalBias = 0.025;
+      light.shadow.radius = 2;
+    }
+    this.setupShadowsForScene(this.scene);
+  }
+
+  /**
+   * Registers scene materials with CSM so multi-cascade shadows apply uniformly.
+   */
+  setupShadowsForScene(root = this.scene) {
+    if (!this.csm || !root) return;
+    const seen = new Set();
+    root.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (m && !seen.has(m) && (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial)) {
+          seen.add(m);
+          if (!m.defines || !m.defines.USE_CSM) {
+            this.csm.setupMaterial(m);
+          }
+        }
+      }
+    });
+  }
+
+  configureShadows({ enabled = true, resolution = 1024, distance = 165, cascades = 3 } = {}) {
+    const nextEnabled = Boolean(enabled) && !this.isSoftwareGl;
+    const nextRes = Math.max(256, Math.min(2048, resolution));
+    const nextDist = Math.max(50, Math.min(260, distance));
+    const nextCascades = Math.max(3, Math.min(4, cascades));
+
+    const needsRebuild =
+      this.shadowsEnabled !== nextEnabled ||
+      this.shadowMapSize !== nextRes ||
+      this.shadowDistance !== nextDist ||
+      this.csmCascades !== nextCascades;
+
+    this.shadowsEnabled = nextEnabled;
+    this.shadowMapSize = nextRes;
+    this.shadowDistance = nextDist;
+    this.csmCascades = nextCascades;
+    this.renderer.shadowMap.enabled = nextEnabled;
+
+    if (needsRebuild) {
+      this.sun.shadow.mapSize.set(nextRes, nextRes);
+      if (this.sun.shadow.map) {
+        this.sun.shadow.map.dispose();
+        this.sun.shadow.map = null;
+      }
+      this._initCSM();
+    }
+  }
+
+  /**
+   * Rebuilds the PMREM environment map on time-of-day or weather shifts.
+   * Explicitly disposes the previous WebGLRenderTarget to prevent VRAM leaks.
+   */
+  updateEnvironmentMap(envState) {
+    if (!this.renderer || this.contextLost) return;
+    const prev = this.envMapRT;
+    const next = createEnvironmentMap(this.renderer, envState);
+    this.envMapRT = next;
+    this.scene.environment = next.texture;
+    if (prev && prev !== next) {
+      prev.dispose();
+    }
+  }
+
+  _rebuildGpuTargets() {
+    if (!this.renderer) return;
+    this.updateEnvironmentMap(null);
+    if (this.postProcessor) {
+      const savedConfig = this.postProcessor.getConfig();
+      this.postProcessor.dispose();
+      this.postProcessor = new PostProcessor(this.renderer, this.scene, this.camera, this.telemetry);
+      this.postProcessor.applyConfig(savedConfig);
+      this.postProcessor.resize(window.innerWidth, window.innerHeight);
+      this.postProcessor.setPixelRatio(this.adaptiveScale);
+    }
+    this._initCSM();
+  }
+
+  setRenderScale(scale) {
+    this.renderScale = Math.max(0.5, Math.min(1.0, scale));
+    this.cappedDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    this.adaptiveScale = this.cappedDpr * this.renderScale;
+    this.renderer.setPixelRatio(this.adaptiveScale);
+    if (this.postProcessor) this.postProcessor.setPixelRatio(this.adaptiveScale);
+  }
+
   setPixelRatio(scale) {
-    this.adaptiveScale = scale;
-    this.renderer.setPixelRatio(scale);
-    if (this.postProcessor) this.postProcessor.setPixelRatio(scale);
+    const capped = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    this.cappedDpr = capped;
+    this.adaptiveScale = Math.max(0.5, Math.min(capped, scale));
+    this.renderScale = this.adaptiveScale / Math.max(1, capped);
+    this.renderer.setPixelRatio(this.adaptiveScale);
+    if (this.postProcessor) this.postProcessor.setPixelRatio(this.adaptiveScale);
   }
 
   resize() {
@@ -98,21 +298,31 @@ export class Renderer {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
-    this.adaptiveScale = Math.min(this.adaptiveScale, Math.min(window.devicePixelRatio || 1, 1.5));
+    this.cappedDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    this.adaptiveScale = Math.max(0.5, Math.min(this.cappedDpr, this.cappedDpr * this.renderScale));
     this.renderer.setPixelRatio(this.adaptiveScale);
+    if (this.csm) this.csm.updateFrustums();
     if (this.postProcessor) this.postProcessor.resize(w, h);
   }
 
   render(deltaTime) {
-    if (this.postProcessor) {
+    if (this.contextLost || !this.renderer) return;
+    if (this.csm && this.shadowsEnabled) {
+      this.csm.update();
+    }
+    const startMs = performance.now();
+    if (this.postProcessor && !this.isSoftwareGl) {
       this.postProcessor.render(deltaTime);
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+    this.telemetry.recordFrame(performance.now() - startMs);
   }
 
   async compileAsync() {
-    if (this.renderer.compileAsync) await this.renderer.compileAsync(this.scene, this.camera);
+    if (!this.isSoftwareGl && this.renderer && this.renderer.compileAsync) {
+      await this.renderer.compileAsync(this.scene, this.camera);
+    }
   }
 
   setAnimationLoop(callback) {
@@ -120,9 +330,15 @@ export class Renderer {
   }
 
   dispose() {
+    window.clearTimeout(this._contextRecoveryTimer);
     if (this.canvas) {
       this.canvas.removeEventListener('webglcontextlost', this._onContextLost);
       this.canvas.removeEventListener('webglcontextrestored', this._onContextRestored);
+    }
+    if (this.csm) {
+      this.csm.remove();
+      this.csm.dispose();
+      this.csm = null;
     }
     if (this.envMapRT) {
       this.envMapRT.dispose();

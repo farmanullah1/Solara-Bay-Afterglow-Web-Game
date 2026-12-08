@@ -38,7 +38,9 @@ export class HUD {
     }
     const speed = (playerState.inVehicle || playerState.inBoat) ? Math.abs(carState.velocity) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
     ui.speed.textContent = String(Math.round(speed)).padStart(2, '0');
-    ui.vehicleState.textContent = (playerState.inVehicle || playerState.inBoat) ? (carState.defName || 'COUPE / SPORT') : 'ON FOOT';
+    ui.vehicleState.textContent = (playerState.inVehicle || playerState.inBoat)
+      ? (carState.defName || 'COUPE / SPORT')
+      : (playerState.swimming ? 'SWIMMING' : 'ON FOOT');
     if (ui.boostFill) {
       const boostPct = playerState.inVehicle && typeof carState.boost === 'number' ? clamp(carState.boost, 0, 100) : 100;
       ui.boostFill.style.width = `${boostPct}%`;

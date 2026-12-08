@@ -1,5 +1,7 @@
-const MAP_WORLD_SIZE = 252;
-const MAP_HALF = MAP_WORLD_SIZE / 2;
+import { CITY_LAYOUT } from '../../world/RoadNetwork.js';
+
+const MAP_WORLD_SIZE = 320;
+const MAP_HALF = CITY_LAYOUT.halfSize;
 
 export class MapSystem {
   constructor(canvasEl, gameApp) {
@@ -124,8 +126,8 @@ export class MapSystem {
     const h = this.canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Background (water west, land)
-    ctx.fillStyle = '#0b2535';
+    // Background land
+    ctx.fillStyle = '#142433';
     ctx.fillRect(0, 0, w, h);
 
     const scale = (w / MAP_WORLD_SIZE) * this.zoom;
@@ -135,14 +137,22 @@ export class MapSystem {
     const toScreenX = (x) => w / 2 + (x - ox) * scale;
     const toScreenY = (z) => h / 2 + (z - oy) * scale;
 
-    // Draw water (west of -111)
-    const waterRight = toScreenX(-111);
-    ctx.fillStyle = '#0b2535';
+    // Draw coastal bay water (west of waterEdgeX)
+    const waterRight = toScreenX(CITY_LAYOUT.waterEdgeX);
+    ctx.fillStyle = '#092232';
     ctx.fillRect(0, 0, Math.max(0, waterRight), h);
 
-    // Draw coast
-    ctx.strokeStyle = 'rgba(255,255,255,.12)';
-    ctx.lineWidth = 2 * scale;
+    // Draw Coral Keys islands
+    ctx.fillStyle = '#c8af8c';
+    for (const isl of CITY_LAYOUT.islands) {
+      ctx.beginPath();
+      ctx.ellipse(toScreenX(isl.x), toScreenY(isl.z), isl.rx * scale, isl.rz * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Draw coast promenade line
+    ctx.strokeStyle = 'rgba(255,205,158,.24)';
+    ctx.lineWidth = 3 * scale;
     ctx.beginPath();
     ctx.moveTo(waterRight, 0);
     ctx.lineTo(waterRight, h);
@@ -153,38 +163,61 @@ export class MapSystem {
     ctx.lineWidth = 10 * scale;
     ctx.lineCap = 'round';
     for (let i = -3; i <= 3; i++) {
-      const r = i * 30;
-      // x-axis roads
+      const r = i * CITY_LAYOUT.roadGap;
       ctx.beginPath(); ctx.moveTo(toScreenX(-MAP_HALF), toScreenY(r)); ctx.lineTo(toScreenX(MAP_HALF), toScreenY(r)); ctx.stroke();
-      // z-axis roads
       ctx.beginPath(); ctx.moveTo(toScreenX(r), toScreenY(-MAP_HALF)); ctx.lineTo(toScreenX(r), toScreenY(MAP_HALF)); ctx.stroke();
+    }
+
+    // Draw pedestrian cut-through alleys
+    ctx.strokeStyle = 'rgba(255,189,145,.55)';
+    ctx.lineWidth = 3.5 * scale;
+    for (const a of CITY_LAYOUT.alleys) {
+      const x1 = a.axis === 'x' ? a.min : a.fixed;
+      const z1 = a.axis === 'x' ? a.fixed : a.min;
+      const x2 = a.axis === 'x' ? a.max : a.fixed;
+      const z2 = a.axis === 'x' ? a.fixed : a.max;
+      ctx.beginPath(); ctx.moveTo(toScreenX(x1), toScreenY(z1)); ctx.lineTo(toScreenX(x2), toScreenY(z2)); ctx.stroke();
     }
 
     // Draw lane dashes
     ctx.strokeStyle = 'rgba(245,211,166,.35)';
-    ctx.lineWidth = 3 * scale;
-    ctx.setLineDash([14 * scale, 10 * scale]);
+    ctx.lineWidth = 2.5 * scale;
+    ctx.setLineDash([12 * scale, 10 * scale]);
     for (let i = -3; i <= 3; i++) {
-      const r = i * 30;
+      const r = i * CITY_LAYOUT.roadGap;
       ctx.beginPath(); ctx.moveTo(toScreenX(-MAP_HALF), toScreenY(r)); ctx.lineTo(toScreenX(MAP_HALF), toScreenY(r)); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(toScreenX(r), toScreenY(-MAP_HALF)); ctx.lineTo(toScreenX(r), toScreenY(MAP_HALF)); ctx.stroke();
     }
     ctx.setLineDash([]);
 
-    // Draw buildings (simplified blocks)
-    ctx.fillStyle = 'rgba(140,145,150,.15)';
-    for (let bx = -3; bx <= 3; bx++) {
-      for (let bz = -3; bz <= 3; bz++) {
-        const blockX = bx * 30;
-        const blockZ = bz * 30;
-        if (Math.abs(blockX) < 32 && Math.abs(blockZ) < 32) continue;
-        if (blockX < -90 && Math.random() < 0.85) continue;
-        const sx = toScreenX(blockX);
-        const sy = toScreenY(blockZ);
-        const sw = 24 * scale;
-        const sh = 24 * scale;
-        ctx.fillRect(sx - sw / 2, sy - sh / 2, sw, sh);
-      }
+    // Draw actual building collision footprints from WorldBuilder (exact sync with 3D world)
+    const collisions = this.app && this.app.worldBuilder ? this.app.worldBuilder.getBuildingCollision() : [];
+    ctx.fillStyle = 'rgba(220,185,165,.22)';
+    for (const b of collisions) {
+      if (b.vehicleOnly) continue;
+      const sx = toScreenX(b.x);
+      const sy = toScreenY(b.z);
+      const sw = b.hx * 2 * scale;
+      const sh = b.hz * 2 * scale;
+      ctx.fillRect(sx - sw / 2, sy - sh / 2, sw, sh);
+    }
+
+    // Draw boat launch slips
+    ctx.fillStyle = '#5eead4';
+    for (const lz of CITY_LAYOUT.boatLaunches) {
+      const sx = toScreenX(lz.x);
+      const sy = toScreenY(lz.z);
+      ctx.fillRect(sx - 5 * scale, sy - 4 * scale, 10 * scale, 8 * scale);
+    }
+
+    // Draw 7 district labels
+    ctx.fillStyle = 'rgba(255,224,198,.48)';
+    ctx.font = `700 ${Math.max(8, Math.round(9 * scale))}px 'DM Mono',monospace`;
+    ctx.textAlign = 'center';
+    for (const d of Object.values(CITY_LAYOUT.districts)) {
+      const cx = (d.bounds.minX + d.bounds.maxX) * 0.5;
+      const cz = (d.bounds.minZ + d.bounds.maxZ) * 0.5;
+      ctx.fillText(d.name, toScreenX(cx), toScreenY(cz));
     }
 
     // Draw safehouses

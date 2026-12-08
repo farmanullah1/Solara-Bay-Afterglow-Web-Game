@@ -75,29 +75,34 @@ export class PhysicsWorld {
    * Resolve 2D AABB building & world-border collisions with normal push-out and velocity slide/bounce.
    * Returns impact speed along collision normal (0 if no collision).
    */
-  resolveBuildingCollision(pos, velVec, radius = 1.35, restitution = 0.25) {
+  resolveBuildingCollision(pos, velVec, radius = 1.35, restitution = 0.25, opts = null) {
     let maxImpact = 0;
 
-    // World bounds (-120..120)
-    const bound = 120 - radius;
-    if (pos.x < -bound) {
+    const minX = (opts && opts.minX !== undefined ? opts.minX : (opts && opts.allowWater ? -240 : -120)) + radius;
+    const maxX = (opts && opts.maxX !== undefined ? opts.maxX : 120) - radius;
+    const minZ = (opts && opts.minZ !== undefined ? opts.minZ : -120) + radius;
+    const maxZ = (opts && opts.maxZ !== undefined ? opts.maxZ : 120) - radius;
+
+    if (pos.x < minX) {
       if (velVec.x < 0) { maxImpact = Math.max(maxImpact, -velVec.x); velVec.x = -velVec.x * restitution; }
-      pos.x = -bound;
-    } else if (pos.x > bound) {
+      pos.x = minX;
+    } else if (pos.x > maxX) {
       if (velVec.x > 0) { maxImpact = Math.max(maxImpact, velVec.x); velVec.x = -velVec.x * restitution; }
-      pos.x = bound;
+      pos.x = maxX;
     }
-    if (pos.z < -bound) {
+    if (pos.z < minZ) {
       if (velVec.z < 0) { maxImpact = Math.max(maxImpact, -velVec.z); velVec.z = -velVec.z * restitution; }
-      pos.z = -bound;
-    } else if (pos.z > bound) {
+      pos.z = minZ;
+    } else if (pos.z > maxZ) {
       if (velVec.z > 0) { maxImpact = Math.max(maxImpact, velVec.z); velVec.z = -velVec.z * restitution; }
-      pos.z = bound;
+      pos.z = maxZ;
     }
 
-    const buildings = this.worldBuilder ? this.worldBuilder.getBuildingCollision() : [];
+    const buildings = (opts && opts.customBoxes) ? opts.customBoxes : (this.worldBuilder ? this.worldBuilder.getBuildingCollision() : []);
+    const isFoot = radius < 0.8;
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
+      if (b.vehicleOnly && isFoot) continue;
       const ex = b.hx + radius;
       const ez = b.hz + radius;
       const dx = pos.x - b.x;

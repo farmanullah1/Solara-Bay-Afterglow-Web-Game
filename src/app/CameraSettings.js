@@ -16,20 +16,23 @@ export class CameraSettings {
 
   /** Read a single camera setting. */
   get(key) {
-    const v = this._values[key];
-    return v;
+    if (key && key.startsWith('camera.')) {
+      return this._values[key.slice(7)];
+    }
+    return this._values[key];
   }
 
   /** Set a camera setting. Saved out of band by the app's save layer if it wants. */
   set(key, value) {
-    if (key === 'sensitivity') {
+    const k = key && key.startsWith('camera.') ? key.slice(7) : key;
+    if (k === 'sensitivity') {
       this._values.sensitivity = clampNum(value, 0.0004, 0.02, DEFAULT.sensitivity);
-    } else if (key === 'invertY') {
+    } else if (k === 'invertY') {
       this._values.invertY = !!value;
-    } else if (key === 'shakeIntensity') {
+    } else if (k === 'shakeIntensity') {
       this._values.shakeIntensity = clampNum(value, 0, 1, DEFAULT.shakeIntensity);
     } else {
-      this._values[key] = value;
+      this._values[k] = value;
     }
   }
 
@@ -50,13 +53,12 @@ export class CameraSettings {
     if (typeof data.cameraShakeIntensity === 'number') this.set('shakeIntensity', data.cameraShakeIntensity);
   }
 
-  /** Camera yaw delta contribution for a given mouse movement X, with inversion. */
+  /** Camera yaw delta contribution for a given mouse movement X. */
   yawDelta(mouseX) {
-    const sign = this._values.invertY ? -1 : 1;
-    return -mouseX * this._values.sensitivity * sign;
+    return -mouseX * this._values.sensitivity;
   }
 
-  /** Camera pitch delta contribution for a given mouse movement Y, clamped by pitch limits externally. */
+  /** Camera pitch delta contribution for a given mouse movement Y, with Y inversion. */
   pitchDelta(mouseY) {
     const sign = this._values.invertY ? 1 : -1;
     return mouseY * this._values.sensitivity * sign;

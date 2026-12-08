@@ -89,3 +89,13 @@ body.reduced-motion *{animation:none !important;transition:none !important}
 @media(max-width:760px){.map-card{width:92vw;height:85vh}.settings-card{width:90vw;height:90vh}}
 @media(max-width:760px){.topbar{padding:14px 16px;height:64px}.top-actions{gap:8px;font-size:8px}.top-actions #district-label{display:none}.brand-mark{width:30px;height:30px}.brand-name{font-size:10px}.brand-sub{font-size:7px}.hud-left{left:16px;top:80px;width:50vw}.hud-left #mission-title{font-size:13px}.hud-left #mission-copy{font-size:10px}.hud-right{right:14px;top:76px;width:118px}.minimap-frame{width:118px;height:118px}.district-chip{font-size:6px}.hud-bottom-left{left:16px;bottom:16px;gap:16px}.stat-value{font-size:16px}.health-track{width:88px}.hud-bottom-right{right:16px;bottom:15px}.vehicle-readout strong{font-size:23px}.interaction-prompt{bottom:85px}.start-content{left:8%;width:84%;top:47%}.wordmark{margin:22px 0 13px}.start-description{font-size:11px;max-width:300px}.start-controls{left:14px;right:14px;bottom:12px;gap:8px 12px;font-size:7px}.start-controls span{gap:3px}.start-footnote{font-size:7px}.pause-card{padding:32px 25px}.pause-card h1{font-size:30px}}
 @media(max-height:560px){.start-content{top:48%;width:42vw}.wordmark{width:340px;margin:12px 0}.start-description{margin-bottom:12px}.start-footnote{margin-top:12px}.hud-left{top:88px}.hud-right{top:80px}.minimap-frame{width:140px;height:140px}}
+
+.setting-select{min-width:148px;padding:6px 10px;border:1px solid rgba(255,255,255,.2);border-radius:4px;background:rgba(10,19,34,.88);color:#fff;font:9px 'DM Mono',monospace;letter-spacing:.06em;outline:none;cursor:pointer}
+.setting-select:focus{border-color:#ffbd91}
+.telemetry-summary{padding:10px 12px;border:1px solid rgba(255,255,255,.12);border-radius:4px;background:rgba(8,16,30,.72);font:9px/1.6 'DM Mono',monospace;color:rgba(255,255,255,.78);white-space:pre-line}
+.attract-banner{position:absolute;z-index:11;left:50%;bottom:34px;transform:translateX(-50%);display:flex;align-items:center;gap:16px;padding:10px 18px;border:1px solid rgba(255,195,156,.34);border-radius:4px;background:rgba(5,12,24,.78);backdrop-filter:blur(12px);font:9px 'DM Mono',monospace;letter-spacing:.14em;animation:prompt-in .3s ease-out}
+.attract-eyebrow{color:#ffd0aa}
+.attract-skip{color:rgba(255,255,255,.68)}
+#context-recovery-screen .pause-card h1{font-size:28px}
+.interior-fade{position:absolute;inset:0;z-index:15;background:#050b16;opacity:0;pointer-events:none;transition:opacity .22s ease}
+.interior-fade.active{opacity:.92}

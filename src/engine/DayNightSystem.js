@@ -1,0 +1,254 @@
+import * as THREE from 'three';
+import { clamp } from './Time.js';
+
+const COLOR_SCRATCH_A = new THREE.Color();
+const COLOR_SCRATCH_B = new THREE.Color();
+
+// Time-of-day keyframe palette (hours 0..24)
+const KEYFRAMES = [
+  { h: 0,  horizon: 0x161b33, mid: 0x0d142b, zenith: 0x050916, sun: 0x6b88c9, sunInt: 0.25, moonInt: 0.72, hemiSky: 0x3b4d78, hemiGnd: 0x101824, hemiInt: 0.62, exp: 1.18 },
+  { h: 5,  horizon: 0x392b4f, mid: 0x1e2040, zenith: 0x091024, sun: 0xff8d6e, sunInt: 0.45, moonInt: 0.42, hemiSky: 0x5c4f7a, hemiGnd: 0x161d2b, hemiInt: 0.78, exp: 1.15 },
+  { h: 7,  horizon: 0xff9f7a, mid: 0x9b6b8d, zenith: 0x264882, sun: 0xffb384, sunInt: 2.10, moonInt: 0.08, hemiSky: 0xffcdb2, hemiGnd: 0x253244, hemiInt: 1.25, exp: 1.12 },
+  { h: 12, horizon: 0x9cd2ec, mid: 0x599ad4, zenith: 0x1d5aa8, sun: 0xfff3de, sunInt: 3.35, moonInt: 0.00, hemiSky: 0xcbe8ff, hemiGnd: 0x384654, hemiInt: 1.65, exp: 1.06 },
+  { h: 17, horizon: 0xf7b28b, mid: 0x7a6ca3, zenith: 0x1f407a, sun: 0xffcb96, sunInt: 2.95, moonInt: 0.02, hemiSky: 0xffdcc2, hemiGnd: 0x293748, hemiInt: 1.52, exp: 1.12 },
+  { h: 19.7, horizon: 0xf5957b, mid: 0x6f437e, zenith: 0x132652, sun: 0xffa675, sunInt: 2.05, moonInt: 0.22, hemiSky: 0xffc8ad, hemiGnd: 0x1d293b, hemiInt: 1.18, exp: 1.12 },
+  { h: 21.5, horizon: 0x261d42, mid: 0x151836, zenith: 0x070d1f, sun: 0x8d63a8, sunInt: 0.40, moonInt: 0.65, hemiSky: 0x455382, hemiGnd: 0x121926, hemiInt: 0.70, exp: 1.17 },
+  { h: 24, horizon: 0x161b33, mid: 0x0d142b, zenith: 0x050916, sun: 0x6b88c9, sunInt: 0.25, moonInt: 0.72, hemiSky: 0x3b4d78, hemiGnd: 0x101824, hemiInt: 0.62, exp: 1.18 },
+];
+
+const DISTRICT_FOG_TUNING = {
+  'MARINA CRESCENT': 0.0029,
+  'OLD LANTERN': 0.0031,
+  'GLASSLINE': 0.0025,
+  'PALMETTO HEIGHTS': 0.0026,
+  'BREAKWATER WORKS': 0.0034,
+  'SUNFIELD': 0.0024,
+  'CORAL KEYS': 0.0028,
+  default: 0.0027,
+};
+
+/**
+ * Unified atmosphere state controller driving sun/moon orbits, skybox gradients,
+ * star field intensity, directional/CSM lights, horizon-matched FogExp2,
+ * tone-mapping exposure, and quantized PMREM environment map updates.
+ */
+export class DayNightSystem {
+  constructor() {
+    this.hour = 19.7;
+    this.dayFactor = 0.5;
+    this.overcast = 0;
+    this.wetness = 0;
+
+    this.sunDir = new THREE.Vector3(-0.7, 0.35, 0.45).normalize();
+    this.moonDir = new THREE.Vector3(0.7, -0.35, -0.45).normalize();
+    this.sunColor = new THREE.Color(0xffc59b);
+    this.moonColor = new THREE.Color(0x9bbcff);
+    this.sunIntensity = 2.6;
+    this.moonIntensity = 0.25;
+
+    this.hemiSkyColor = new THREE.Color(0xffd9c0);
+    this.hemiGroundColor = new THREE.Color(0x233247);
+    this.hemiIntensity = 1.4;
+
+    this.skyHorizon = new THREE.Color(0xf5a789);
+    this.skyMid = new THREE.Color(0x734785);
+    this.skyZenith = new THREE.Color(0x142957);
+    this.fogColor = new THREE.Color(0xf5a789);
+    this.fogDensity = 0.0027;
+    this.starIntensity = 0.2;
+    this.exposure = 1.12;
+    this.neonIntensity = 1.6;
+    this.windowEmissiveIntensity = 0.7;
+    this.neonScale = 1.0;
+
+    // Quantized PMREM update tracking (never rebuilds every frame)
+    this._lastPmremDay = -999;
+    this._lastPmremOvercast = -999;
+    this._lastPmremUpdateTime = -999;
+    this._pmremCooldown = 3.5; // seconds minimum between PMREM regenerations
+  }
+
+  _sampleKeyframes(hour) {
+    const h = ((hour % 24) + 24) % 24;
+    let k0 = KEYFRAMES[0];
+    let k1 = KEYFRAMES[KEYFRAMES.length - 1];
+    for (let i = 0; i < KEYFRAMES.length - 1; i++) {
+      if (h >= KEYFRAMES[i].h && h <= KEYFRAMES[i + 1].h) {
+        k0 = KEYFRAMES[i];
+        k1 = KEYFRAMES[i + 1];
+        break;
+      }
+    }
+    const span = Math.max(0.0001, k1.h - k0.h);
+    const t = clamp((h - k0.h) / span, 0, 1);
+    const s = t * t * (3 - 2 * t);
+    return { k0, k1, s };
+  }
+
+  _lerpHex(target, hexA, hexB, t) {
+    COLOR_SCRATCH_A.setHex(hexA);
+    COLOR_SCRATCH_B.setHex(hexB);
+    target.copy(COLOR_SCRATCH_A).lerp(COLOR_SCRATCH_B, t);
+  }
+
+  setNeonScale(scale = 1.0) {
+    this.neonScale = clamp(scale, 0, 1.5);
+  }
+
+  /**
+   * Advance and compute all coherent atmospheric parameters for this frame.
+   */
+  update({ gameSeconds, totalTime, overcast = 0, wetness = 0, district = 'default', rendererWrapper = null, waterUniforms = null, worldBuilder = null }) {
+    this.hour = ((gameSeconds / 3600) % 24 + 24) % 24;
+    this.overcast = clamp(overcast, 0, 1);
+    this.wetness = clamp(wetness, 0, 1);
+
+    // Sun angle: rises at 06:00 (0 rad), peaks at 12:00 (+PI/2), sets at 18:00 (PI)
+    const theta = ((this.hour - 6) / 24) * Math.PI * 2;
+    const sunElev = Math.sin(theta);
+    const sunAzim = Math.cos(theta);
+    this.sunDir.set(sunAzim * 0.85, sunElev, 0.36).normalize();
+    this.moonDir.copy(this.sunDir).negate();
+
+    // Smooth day factor [0=midnight .. 1=noon]
+    this.dayFactor = clamp((sunElev + 0.18) / 1.18, 0, 1);
+
+    const { k0, k1, s } = this._sampleKeyframes(this.hour);
+    this._lerpHex(this.skyHorizon, k0.horizon, k1.horizon, s);
+    this._lerpHex(this.skyMid, k0.mid, k1.mid, s);
+    this._lerpHex(this.skyZenith, k0.zenith, k1.zenith, s);
+    this._lerpHex(this.sunColor, k0.sun, k1.sun, s);
+    this._lerpHex(this.hemiSkyColor, k0.hemiSky, k1.hemiSky, s);
+    this._lerpHex(this.hemiGroundColor, k0.hemiGnd, k1.hemiGnd, s);
+
+    const rawSunInt = k0.sunInt + (k1.sunInt - k0.sunInt) * s;
+    const rawMoonInt = k0.moonInt + (k1.moonInt - k0.moonInt) * s;
+    const rawHemiInt = k0.hemiInt + (k1.hemiInt - k0.hemiInt) * s;
+    const rawExp = k0.exp + (k1.exp - k0.exp) * s;
+
+    // Apply overcast attenuation coherently across sky, sun, fog, and hemi
+    const stormHorizon = COLOR_SCRATCH_A.setHex(0x283140).lerp(COLOR_SCRATCH_B.setHex(0x637185), this.dayFactor);
+    this.skyHorizon.lerp(stormHorizon, this.overcast * 0.72);
+    this.skyMid.lerp(stormHorizon.clone().multiplyScalar(0.75), this.overcast * 0.76);
+    this.skyZenith.lerp(stormHorizon.clone().multiplyScalar(0.55), this.overcast * 0.8);
+
+    // Match fog color strictly to skybox horizon color for seamless blending
+    this.fogColor.copy(this.skyHorizon);
+
+    const baseDistrictDensity = DISTRICT_FOG_TUNING[district] ?? DISTRICT_FOG_TUNING.default;
+    const nightMist = (1 - this.dayFactor) * 0.00035;
+    this.fogDensity = baseDistrictDensity + nightMist + this.overcast * 0.0024;
+
+    this.sunIntensity = rawSunInt * (1 - this.overcast * 0.65);
+    this.moonIntensity = rawMoonInt * (1 - this.overcast * 0.7);
+    this.hemiIntensity = rawHemiInt * (1 - this.overcast * 0.25);
+    this.starIntensity = clamp((0.48 - this.dayFactor) / 0.42, 0, 1);
+    this.exposure = rawExp - this.overcast * 0.04;
+
+    // Coherent neon signage & building window curve from the same day/night state
+    const nightWeight = clamp(1.0 - this.dayFactor * 0.9, 0.2, 1.0);
+    const duskBoost = clamp(1.0 - Math.abs(this.dayFactor - 0.35) * 2.1, 0, 0.45);
+    this.neonIntensity = (0.65 + nightWeight * 1.45 + duskBoost) * clamp(this.neonScale, 0, 1.5);
+    this.windowEmissiveIntensity = (0.18 + nightWeight * 0.72) * clamp(this.neonScale, 0.2, 1.4);
+
+    if (worldBuilder && worldBuilder.updateTimeOfDayMaterials) {
+      worldBuilder.updateTimeOfDayMaterials(this.neonIntensity, this.windowEmissiveIntensity);
+    }
+
+    if (rendererWrapper) {
+      const { scene, renderer, hemi, sun, moon, skyDome, csm } = rendererWrapper;
+      if (scene) {
+        if (scene.background && scene.background.isColor) {
+          scene.background.copy(this.skyHorizon);
+        }
+        if (scene.fog) {
+          scene.fog.color.copy(this.fogColor);
+          scene.fog.density = this.fogDensity;
+        }
+        scene.environmentIntensity = 0.72 + this.dayFactor * 0.22 - this.overcast * 0.12;
+      }
+      if (renderer) {
+        renderer.toneMappingExposure = this.exposure;
+      }
+      if (hemi) {
+        hemi.color.copy(this.hemiSkyColor);
+        hemi.groundColor.copy(this.hemiGroundColor);
+        hemi.intensity = this.hemiIntensity;
+      }
+
+      // Active shadow-casting directional light follows sun by day, moon by night
+      const useMoonAsKey = this.sunDir.y < 0.06 && this.moonIntensity > this.sunIntensity * 0.4;
+      const activeDir = useMoonAsKey ? this.moonDir : this.sunDir;
+      const activeColor = useMoonAsKey ? this.moonColor : this.sunColor;
+      const activeInt = useMoonAsKey ? Math.max(0.55, this.moonIntensity * 1.15) : Math.max(0.35, this.sunIntensity);
+
+      if (sun) {
+        sun.position.copy(activeDir).multiplyScalar(140);
+        sun.position.y = Math.max(24, sun.position.y);
+        sun.color.copy(activeColor);
+        sun.intensity = csm ? 0 : activeInt; // CSM drives directional illumination when active
+      }
+      if (moon) {
+        moon.position.copy(this.moonDir).multiplyScalar(130);
+        moon.intensity = useMoonAsKey ? 0 : this.moonIntensity * 0.35;
+      }
+      if (csm) {
+        csm.lightDirection.copy(activeDir).negate();
+        if (csm.lightDirection.y > -0.18) {
+          csm.lightDirection.y = -0.18;
+          csm.lightDirection.normalize();
+        }
+        for (const light of csm.lights) {
+          light.color.copy(activeColor);
+          light.intensity = activeInt / Math.max(1, csm.lights.length * 0.52);
+        }
+      }
+
+      if (skyDome && skyDome.uniforms) {
+        const su = skyDome.uniforms;
+        su.uDay.value = this.dayFactor;
+        su.uTime.value = totalTime;
+        su.uOvercast.value = this.overcast;
+        su.uSunDir.value.copy(this.sunDir);
+        su.uMoonDir.value.copy(this.moonDir);
+        su.uHorizonColor.value.copy(this.skyHorizon);
+        su.uMidColor.value.copy(this.skyMid);
+        su.uZenithColor.value.copy(this.skyZenith);
+        su.uSunColor.value.copy(this.sunColor);
+        su.uMoonColor.value.copy(this.moonColor);
+        su.uStarIntensity.value = this.starIntensity;
+      }
+
+      // Quantized PMREM update ONLY when time-of-day or weather shifts significantly
+      const dayDelta = Math.abs(this.dayFactor - this._lastPmremDay);
+      const overcastDelta = Math.abs(this.overcast - this._lastPmremOvercast);
+      const sinceLast = totalTime - this._lastPmremUpdateTime;
+      if ((dayDelta >= 0.08 || overcastDelta >= 0.15) && (this._lastPmremUpdateTime < 0 || sinceLast >= this._pmremCooldown)) {
+        if (rendererWrapper.updateEnvironmentMap) {
+          rendererWrapper.updateEnvironmentMap({
+            skyHorizon: this.skyHorizon,
+            skyMid: this.skyMid,
+            skyZenith: this.skyZenith,
+            sunDir: this.sunDir,
+            sunColor: this.sunColor,
+            dayFactor: this.dayFactor,
+            overcast: this.overcast,
+          });
+          this._lastPmremDay = this.dayFactor;
+          this._lastPmremOvercast = this.overcast;
+          this._lastPmremUpdateTime = totalTime;
+        }
+      }
+    }
+
+    if (waterUniforms) {
+      waterUniforms.uTime.value = totalTime;
+      waterUniforms.uDay.value = this.dayFactor;
+      waterUniforms.uSunDir.value.copy(this.sunDir.y > 0.05 ? this.sunDir : this.moonDir);
+      if (waterUniforms.uHorizonColor) waterUniforms.uHorizonColor.value.copy(this.skyHorizon);
+      if (waterUniforms.uSunColor) waterUniforms.uSunColor.value.copy(this.sunDir.y > 0.05 ? this.sunColor : this.moonColor);
+      if (waterUniforms.uFogColor) waterUniforms.uFogColor.value.copy(this.fogColor);
+      if (waterUniforms.uFogDensity) waterUniforms.uFogDensity.value = this.fogDensity;
+    }
+  }
+}

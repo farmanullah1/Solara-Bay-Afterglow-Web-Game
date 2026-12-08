@@ -13,6 +13,7 @@
     <div id="game-shell">
       <canvas id="game-canvas" aria-label="Solara Bay 3D game view"></canvas>
       <div id="vignette"></div>
+      <div id="interior-fade" class="interior-fade" aria-hidden="true"></div>
       <header class="topbar">
         <div class="brand-lockup">
           <img src="./assets/solara-mark.svg" alt="Solara Bay" class="brand-mark" />
@@ -108,31 +109,130 @@
           </div>
           <div class="settings-scroll">
             <div class="settings-group">
-              <div class="group-title">Graphics</div>
+              <div class="group-title">Graphics &amp; Quality</div>
               <div class="setting-row">
-                <span class="setting-label">Pixel ratio</span>
+                <span class="setting-label">Quality Preset</span>
+                <select id="select-quality-preset" class="setting-select">
+                  <option value="auto" selected>Auto (Adaptive)</option>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Render scale</span>
                 <div class="setting-value" id="setting-pixel-ratio">100%</div>
                 <input type="range" id="slider-pixel-ratio" min="50" max="100" step="10" />
               </div>
               <div class="setting-row">
-                <span class="setting-label">Shadows</span>
-                <label class="toggle-switch"><input type="checkbox" id="toggle-shadows" /><span class="toggle-slider"></span></label>
+                <span class="setting-label">Shadows (CSM)</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-shadows" checked /><span class="toggle-slider"></span></label>
               </div>
               <div class="setting-row">
-                <span class="setting-label">Post-processing</span>
-                <select id="select-post-processing" class="setting-select">
-                  <option value="low">Low (off)</option>
-                  <option value="medium">Medium (SSAO + Bloom)</option>
-                  <option value="high">High (SSAO + Bloom + FXAA)</option>
+                <span class="setting-label">Shadow resolution</span>
+                <select id="select-shadow-resolution" class="setting-select">
+                  <option value="512">512 px</option>
+                  <option value="1024" selected>1024 px</option>
+                  <option value="2048">2048 px</option>
                 </select>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Shadow distance</span>
+                <div class="setting-value" id="setting-shadow-distance">165m</div>
+                <input type="range" id="slider-shadow-distance" min="80" max="220" step="15" value="165" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">AO quality</span>
+                <select id="select-ao-quality" class="setting-select">
+                  <option value="off">Off</option>
+                  <option value="baked">Baked Only</option>
+                  <option value="near" selected>Near-Field SSAO</option>
+                  <option value="full">Full SSAO</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Reflection quality</span>
+                <select id="select-reflection-quality" class="setting-select">
+                  <option value="off">Off</option>
+                  <option value="pmrem">PMREM</option>
+                  <option value="planar" selected>Planar + PMREM</option>
+                  <option value="ssr">Screen-Space (SSR)</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Anti-aliasing</span>
+                <select id="select-aa-mode" class="setting-select">
+                  <option value="off">Off</option>
+                  <option value="fxaa" selected>FXAA</option>
+                  <option value="smaa">SMAA</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Texture quality</span>
+                <select id="select-texture-quality" class="setting-select">
+                  <option value="low">Low (1x)</option>
+                  <option value="medium" selected>Medium (4x)</option>
+                  <option value="high">High (Max)</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">View distance / LOD</span>
+                <div class="setting-value" id="setting-lod-distance">125m</div>
+                <input type="range" id="slider-lod-distance" min="80" max="190" step="15" value="125" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Traffic &amp; crowd density</span>
+                <div class="setting-value" id="setting-entity-density">100%</div>
+                <input type="range" id="slider-entity-density" min="40" max="100" step="10" value="100" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Particle budget</span>
+                <div class="setting-value" id="setting-particle-budget">100%</div>
+                <input type="range" id="slider-particle-budget" min="25" max="100" step="25" value="100" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Water quality</span>
+                <select id="select-water-quality" class="setting-select">
+                  <option value="low">Low (Fast)</option>
+                  <option value="medium" selected>Medium (Normal Map)</option>
+                </select>
+              </div>
+            </div>
+            <div class="settings-group">
+              <div class="group-title">Post-Processing Effects</div>
+              <div class="setting-row">
+                <span class="setting-label">SSAO</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-ssao" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Screen-Space Reflections (SSR)</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-ssr" /><span class="toggle-slider"></span></label>
               </div>
               <div class="setting-row">
                 <span class="setting-label">Neon Bloom</span>
                 <label class="toggle-switch"><input type="checkbox" id="toggle-bloom" checked /><span class="toggle-slider"></span></label>
               </div>
               <div class="setting-row">
-                <span class="setting-label">Ambient Occlusion (SSAO)</span>
-                <label class="toggle-switch"><input type="checkbox" id="toggle-ssao" checked /><span class="toggle-slider"></span></label>
+                <span class="setting-label">Neon / Bloom Intensity</span>
+                <div class="setting-value" id="setting-neon-intensity">100%</div>
+                <input type="range" id="slider-neon-intensity" min="0" max="150" step="10" value="100" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Film Grain</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-film-grain" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Chromatic Aberration</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-chromatic-aberration" /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Motion Blur</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-motion-blur" /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Depth of Field</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-dof" /><span class="toggle-slider"></span></label>
               </div>
             </div>
             <div class="settings-group">
@@ -186,9 +286,32 @@
               </div>
             </div>
             <div class="settings-group">
+              <div class="group-title">Camera</div>
+              <div class="setting-row">
+                <span class="setting-label">Camera sensitivity</span>
+                <div class="setting-value" id="setting-cam-sensitivity">100%</div>
+                <input type="range" id="slider-cam-sensitivity" min="25" max="250" step="5" value="100" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Invert camera Y</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-cam-invert-y" /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Camera shake</span>
+                <div class="setting-value" id="setting-cam-shake">100%</div>
+                <input type="range" id="slider-cam-shake" min="0" max="100" step="5" value="100" />
+              </div>
+            </div>
+            <div class="settings-group">
               <div class="group-title">Controls</div>
               <div class="setting-row">
                 <span class="setting-label">Move / Drive</span><span class="setting-value" id="ctrl-move">WASD</span>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Aim / Shoulder Swap</span><span class="setting-value" id="ctrl-aim">RMB / V</span>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Crouch / Prone</span><span class="setting-value" id="ctrl-stance">C / Z</span>
               </div>
               <div class="setting-row">
                 <span class="setting-label">Vehicle</span><span class="setting-value" id="ctrl-vehicle">F</span>
@@ -215,13 +338,18 @@
               </div>
             </div>
             <div class="settings-group">
-              <div class="group-title">Save &amp; Diagnostics</div>
+              <div class="group-title">Save &amp; Telemetry Diagnostics</div>
+              <div class="setting-row">
+                <span class="setting-label">Live Telemetry HUD (F3)</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-telemetry-hud" /><span class="toggle-slider"></span></label>
+              </div>
+              <div id="telemetry-summary" class="telemetry-summary">Measuring frame-time distribution...</div>
               <div class="setting-row">
                 <span class="setting-label">Local Save Backup</span>
                 <button id="export-save-button" class="shop-btn" type="button">EXPORT SAVE</button>
               </div>
               <div class="setting-row">
-                <span class="setting-label">Diagnostic Snapshot</span>
+                <span class="setting-label">Diagnostic Snapshot (JSON)</span>
                 <button id="export-diag-button" class="shop-btn" type="button">EXPORT LOG</button>
               </div>
             </div>
@@ -231,6 +359,11 @@
           </div>
         </div>
       </section>
+
+      <div id="attract-banner" class="attract-banner hidden">
+        <span class="attract-eyebrow">SOLARA BAY · WELCOME FLYOVER</span>
+        <span class="attract-skip">PRESS ANY KEY OR CLICK TO SKIP</span>
+      </div>
 
       <section id="start-screen" class="screen-layer">
         <div class="start-backdrop"></div>
@@ -262,6 +395,16 @@
           <h1>Clean run.</h1>
           <p id="completion-copy">The city noticed. You made it count.</p>
           <button id="continue-button" class="primary-button"><span>BACK TO THE CITY</span><b>↗</b></button>
+        </div>
+      </section>
+
+      <section id="context-recovery-screen" class="screen-layer hidden">
+        <div class="pause-card">
+          <div class="edition-tag"><span></span> GRAPHICS RECOVERY</div>
+          <h1 id="recovery-title">GPU context paused.</h1>
+          <p id="recovery-copy">Your graphics driver reset the 3D context. Waiting for automatic restoration...</p>
+          <button id="recovery-safe-button" class="primary-button"><span>RELOAD IN LOW SAFE MODE</span><b>↗</b></button>
+          <button id="recovery-reload-button" class="secondary-button">RELOAD PAGE</button>
         </div>
       </section>
       <div id="loading-screen" class="loading-screen"><div class="loading-emblem">SB</div><span>BUILDING THE CITY</span><div class="loading-track"><i></i></div></div>

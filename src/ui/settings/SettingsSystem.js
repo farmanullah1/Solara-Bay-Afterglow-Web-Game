@@ -1,3 +1,74 @@
+import { setManagedTextureAnisotropy } from '../../engine/ProceduralTextures.js';
+
+export const SETTINGS_STORAGE_KEY = 'solara-bay-settings-v2';
+export const SAFE_MODE_STORAGE_KEY = 'solara-bay-safe-mode-v1';
+
+export const QUALITY_PRESETS = {
+  low: {
+    pixelRatio: 80,
+    shadows: false,
+    shadowResolution: 512,
+    shadowDistance: 95,
+    aoQuality: 'baked',
+    reflectionQuality: 'pmrem',
+    aaMode: 'off',
+    textureQuality: 'low',
+    lodDistance: 95,
+    entityDensity: 60,
+    particleBudget: 50,
+    waterQuality: 'low',
+    ssaoEnabled: false,
+    ssrEnabled: false,
+    bloomEnabled: false,
+    filmGrainEnabled: false,
+    chromaticAberrationEnabled: false,
+    motionBlurEnabled: false,
+    dofEnabled: false,
+  },
+  medium: {
+    pixelRatio: 100,
+    shadows: true,
+    shadowResolution: 1024,
+    shadowDistance: 150,
+    aoQuality: 'near',
+    reflectionQuality: 'planar',
+    aaMode: 'fxaa',
+    textureQuality: 'medium',
+    lodDistance: 125,
+    entityDensity: 90,
+    particleBudget: 75,
+    waterQuality: 'medium',
+    ssaoEnabled: true,
+    ssrEnabled: false,
+    bloomEnabled: true,
+    filmGrainEnabled: true,
+    chromaticAberrationEnabled: false,
+    motionBlurEnabled: false,
+    dofEnabled: false,
+  },
+  high: {
+    pixelRatio: 100,
+    shadows: true,
+    shadowResolution: 2048,
+    shadowDistance: 195,
+    aoQuality: 'full',
+    reflectionQuality: 'ssr',
+    aaMode: 'smaa',
+    textureQuality: 'high',
+    lodDistance: 165,
+    entityDensity: 100,
+    particleBudget: 100,
+    waterQuality: 'medium',
+    ssaoEnabled: true,
+    ssrEnabled: true,
+    bloomEnabled: true,
+    filmGrainEnabled: true,
+    chromaticAberrationEnabled: true,
+    motionBlurEnabled: false,
+    dofEnabled: false,
+  },
+};
+
 export class SettingsSystem {
   constructor(ui, audio, renderer, gameApp) {
     this.ui = ui;
@@ -7,104 +78,369 @@ export class SettingsSystem {
     this.panel = ui.settingsScreen;
     this.closeBtn = ui.settingsCloseButton;
 
-    // Defaults
     this.settings = {
-      pixelRatio: 100,
-      shadows: true,
-      postProcessing: 'medium', // 'low' | 'medium' | 'high'
-      bloomEnabled: true,
-      ssaoEnabled: true,
+      qualityPreset: 'auto',
+      ...QUALITY_PRESETS.medium,
+      telemetryHud: false,
       volumeMaster: 100,
       volumeSfx: 100,
       subtitles: true,
       highContrast: false,
       reducedMotion: false,
       uiScale: 100,
-      difficulty: 'normal', // 'easy' | 'normal' | 'hard'
+      difficulty: 'normal',
+      neonIntensity: 100,
+      cameraSensitivity: 100,
+      cameraInvertY: false,
+      cameraShake: 100,
     };
 
     this._bindUI();
     this._load();
+    this._applySafeModeIfRequested();
+    this._syncUI();
     this._apply();
   }
 
+  _applySafeModeIfRequested() {
+    let safeRequested = false;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('safeMode') === '1' || localStorage.getItem(SAFE_MODE_STORAGE_KEY) === '1') {
+        safeRequested = true;
+        localStorage.removeItem(SAFE_MODE_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage/URL access errors
+    }
+
+    if (safeRequested || (this.renderer && this.renderer.isSoftwareGl)) {
+      this.settings.qualityPreset = safeRequested ? 'low' : this.settings.qualityPreset;
+      Object.assign(this.settings, QUALITY_PRESETS.low);
+      if (safeRequested) {
+        this.settings.qualityPreset = 'low';
+      }
+    } else if (this.settings.qualityPreset === 'auto') {
+      Object.assign(this.settings, QUALITY_PRESETS.medium);
+    }
+  }
+
+  _markCustom() {
+    if (this.settings.qualityPreset !== 'custom') {
+      this.settings.qualityPreset = 'custom';
+      if (this.ui.selectQualityPreset) {
+        this.ui.selectQualityPreset.value = 'custom';
+      }
+    }
+  }
+
+  applyPreset(preset, { persist = true } = {}) {
+    this.settings.qualityPreset = preset;
+    if (preset === 'auto') {
+      const profile = this.renderer && this.renderer.isSoftwareGl ? QUALITY_PRESETS.low : QUALITY_PRESETS.medium;
+      Object.assign(this.settings, profile);
+    } else if (QUALITY_PRESETS[preset]) {
+      Object.assign(this.settings, QUALITY_PRESETS[preset]);
+    }
+    this._syncUI();
+    this._applyGraphics();
+    if (persist) this.save();
+  }
+
   _bindUI() {
-    // Graphics
-    this.ui.sliderPixelRatio.addEventListener('input', (e) => {
-      this.settings.pixelRatio = parseInt(e.target.value, 10);
-      this.ui.settingPixelRatio.textContent = `${this.settings.pixelRatio}%`;
-      this._applyPixelRatio();
+    const on = (el, evt, handler) => {
+      if (el) el.addEventListener(evt, handler);
+    };
+
+    on(this.ui.selectQualityPreset, 'change', (e) => {
+      this.applyPreset(e.target.value, { persist: true });
     });
-    this.ui.toggleShadows.addEventListener('change', (e) => {
+
+    on(this.ui.sliderPixelRatio, 'input', (e) => {
+      this._markCustom();
+      this.settings.pixelRatio = parseInt(e.target.value, 10);
+      if (this.ui.settingPixelRatio) this.ui.settingPixelRatio.textContent = `${this.settings.pixelRatio}%`;
+      this._applyPixelRatio();
+      this.save();
+    });
+
+    on(this.ui.toggleShadows, 'change', (e) => {
+      this._markCustom();
       this.settings.shadows = e.target.checked;
       this._applyShadows();
+      this.save();
     });
-    this.ui.selectPostProcessing.addEventListener('change', (e) => {
-      this.settings.postProcessing = e.target.value;
+
+    on(this.ui.selectShadowResolution, 'change', (e) => {
+      this._markCustom();
+      this.settings.shadowResolution = parseInt(e.target.value, 10);
+      this._applyShadows();
+      this.save();
+    });
+
+    on(this.ui.sliderShadowDistance, 'input', (e) => {
+      this._markCustom();
+      this.settings.shadowDistance = parseInt(e.target.value, 10);
+      if (this.ui.settingShadowDistance) this.ui.settingShadowDistance.textContent = `${this.settings.shadowDistance}m`;
+      this._applyShadows();
+      this.save();
+    });
+
+    on(this.ui.selectAoQuality, 'change', (e) => {
+      this._markCustom();
+      this.settings.aoQuality = e.target.value;
+      this.settings.ssaoEnabled = e.target.value === 'near' || e.target.value === 'full';
+      if (this.ui.toggleSsao) this.ui.toggleSsao.checked = this.settings.ssaoEnabled;
       this._applyPostProcessing();
       this.save();
     });
-    if (this.ui.toggleBloom) {
-      this.ui.toggleBloom.addEventListener('change', (e) => {
-        this.settings.bloomEnabled = e.target.checked;
-        this._applyPostProcessing();
-        this.save();
-      });
-    }
-    if (this.ui.toggleSsao) {
-      this.ui.toggleSsao.addEventListener('change', (e) => {
-        this.settings.ssaoEnabled = e.target.checked;
-        this._applyPostProcessing();
-        this.save();
-      });
-    }
+
+    on(this.ui.selectReflectionQuality, 'change', (e) => {
+      this._markCustom();
+      this.settings.reflectionQuality = e.target.value;
+      this.settings.ssrEnabled = e.target.value === 'ssr';
+      if (this.ui.toggleSsr) this.ui.toggleSsr.checked = this.settings.ssrEnabled;
+      this._applyReflections();
+      this._applyPostProcessing();
+      this.save();
+    });
+
+    on(this.ui.selectAaMode, 'change', (e) => {
+      this._markCustom();
+      this.settings.aaMode = e.target.value;
+      this._applyPostProcessing();
+      this.save();
+    });
+
+    on(this.ui.selectTextureQuality, 'change', (e) => {
+      this._markCustom();
+      this.settings.textureQuality = e.target.value;
+      this._applyTextureQuality();
+      this.save();
+    });
+
+    on(this.ui.sliderLodDistance, 'input', (e) => {
+      this._markCustom();
+      this.settings.lodDistance = parseInt(e.target.value, 10);
+      if (this.ui.settingLodDistance) this.ui.settingLodDistance.textContent = `${this.settings.lodDistance}m`;
+      this._applyLodDistance();
+      this.save();
+    });
+
+    on(this.ui.sliderEntityDensity, 'input', (e) => {
+      this._markCustom();
+      this.settings.entityDensity = parseInt(e.target.value, 10);
+      if (this.ui.settingEntityDensity) this.ui.settingEntityDensity.textContent = `${this.settings.entityDensity}%`;
+      this._applyEntityDensity();
+      this.save();
+    });
+
+    on(this.ui.sliderParticleBudget, 'input', (e) => {
+      this._markCustom();
+      this.settings.particleBudget = parseInt(e.target.value, 10);
+      if (this.ui.settingParticleBudget) this.ui.settingParticleBudget.textContent = `${this.settings.particleBudget}%`;
+      this._applyParticleBudget();
+      this.save();
+    });
+
+    on(this.ui.selectWaterQuality, 'change', (e) => {
+      this._markCustom();
+      this.settings.waterQuality = e.target.value;
+      this._applyWaterQuality();
+      this.save();
+    });
+
+    on(this.ui.toggleSsao, 'change', (e) => {
+      this._markCustom();
+      this.settings.ssaoEnabled = e.target.checked;
+      if (!e.target.checked && (this.settings.aoQuality === 'near' || this.settings.aoQuality === 'full')) {
+        this.settings.aoQuality = 'baked';
+        if (this.ui.selectAoQuality) this.ui.selectAoQuality.value = 'baked';
+      } else if (e.target.checked && (this.settings.aoQuality === 'off' || this.settings.aoQuality === 'baked')) {
+        this.settings.aoQuality = 'near';
+        if (this.ui.selectAoQuality) this.ui.selectAoQuality.value = 'near';
+      }
+      this._applyPostProcessing();
+      this.save();
+    });
+
+    on(this.ui.toggleSsr, 'change', (e) => {
+      this._markCustom();
+      this.settings.ssrEnabled = e.target.checked;
+      this.settings.reflectionQuality = e.target.checked ? 'ssr' : 'planar';
+      if (this.ui.selectReflectionQuality) this.ui.selectReflectionQuality.value = this.settings.reflectionQuality;
+      this._applyReflections();
+      this._applyPostProcessing();
+      this.save();
+    });
+
+    on(this.ui.toggleBloom, 'change', (e) => {
+      this._markCustom();
+      this.settings.bloomEnabled = e.target.checked;
+      this._applyPostProcessing();
+      this.save();
+    });
+
+    on(this.ui.sliderNeonIntensity, 'input', (e) => {
+      this._markCustom();
+      this.settings.neonIntensity = parseInt(e.target.value, 10);
+      if (this.ui.settingNeonIntensity) {
+        this.ui.settingNeonIntensity.textContent = `${this.settings.neonIntensity}%`;
+      }
+      this._applyNeonIntensity();
+      this.save();
+    });
+
+    on(this.ui.toggleFilmGrain, 'change', (e) => {
+      this._markCustom();
+      this.settings.filmGrainEnabled = e.target.checked;
+      this._applyPostProcessing();
+      this.save();
+    });
+
+    on(this.ui.toggleChromaticAberration, 'change', (e) => {
+      this._markCustom();
+      this.settings.chromaticAberrationEnabled = e.target.checked;
+      this._applyPostProcessing();
+      this.save();
+    });
+
+    on(this.ui.toggleMotionBlur, 'change', (e) => {
+      this._markCustom();
+      this.settings.motionBlurEnabled = e.target.checked;
+      this._applyPostProcessing();
+      this.save();
+    });
+
+    on(this.ui.toggleDof, 'change', (e) => {
+      this._markCustom();
+      this.settings.dofEnabled = e.target.checked;
+      this._applyPostProcessing();
+      this.save();
+    });
+
+    on(this.ui.toggleTelemetryHud, 'change', (e) => {
+      this.settings.telemetryHud = e.target.checked;
+      this._applyTelemetryHud();
+      this.save();
+    });
 
     // Audio
-    this.ui.sliderVolumeMaster.addEventListener('input', (e) => {
+    on(this.ui.sliderVolumeMaster, 'input', (e) => {
       this.settings.volumeMaster = parseInt(e.target.value, 10);
-      this.ui.settingVolumeMaster.textContent = `${this.settings.volumeMaster}%`;
+      if (this.ui.settingVolumeMaster) this.ui.settingVolumeMaster.textContent = `${this.settings.volumeMaster}%`;
       this._applyAudio();
+      this.save();
     });
-    this.ui.sliderVolumeSfx.addEventListener('input', (e) => {
+    on(this.ui.sliderVolumeSfx, 'input', (e) => {
       this.settings.volumeSfx = parseInt(e.target.value, 10);
-      this.ui.settingVolumeSfx.textContent = `${this.settings.volumeSfx}%`;
+      if (this.ui.settingVolumeSfx) this.ui.settingVolumeSfx.textContent = `${this.settings.volumeSfx}%`;
       this._applyAudio();
+      this.save();
     });
 
     // Accessibility
-    this.ui.toggleSubtitles.addEventListener('change', (e) => {
+    on(this.ui.toggleSubtitles, 'change', (e) => {
       this.settings.subtitles = e.target.checked;
       this._applyAccessibility();
+      this.save();
     });
-    this.ui.toggleHighContrast.addEventListener('change', (e) => {
+    on(this.ui.toggleHighContrast, 'change', (e) => {
       this.settings.highContrast = e.target.checked;
       this._applyAccessibility();
+      this.save();
     });
-    this.ui.toggleReducedMotion.addEventListener('change', (e) => {
+    on(this.ui.toggleReducedMotion, 'change', (e) => {
       this.settings.reducedMotion = e.target.checked;
       this._applyAccessibility();
+      this._applyPostProcessing();
+      this.save();
     });
-    this.ui.sliderUiScale.addEventListener('input', (e) => {
+    on(this.ui.sliderUiScale, 'input', (e) => {
       this.settings.uiScale = parseInt(e.target.value, 10);
-      this.ui.settingUiScale.textContent = `${this.settings.uiScale}%`;
+      if (this.ui.settingUiScale) this.ui.settingUiScale.textContent = `${this.settings.uiScale}%`;
       this._applyUiScale();
+      this.save();
     });
 
-    // Difficulty
-    if (this.ui.selectDifficulty) {
-      this.ui.selectDifficulty.addEventListener('change', (e) => {
-        this.settings.difficulty = e.target.value;
-        this._applyDifficulty();
-      });
-    }
+    on(this.ui.selectDifficulty, 'change', (e) => {
+      this.settings.difficulty = e.target.value;
+      this._applyDifficulty();
+      this.save();
+    });
 
-    this.closeBtn.addEventListener('click', () => this.hide());
-    if (this.ui.exportSaveButton) {
-      this.ui.exportSaveButton.addEventListener('click', () => this.exportSave());
-    }
-    if (this.ui.exportDiagButton) {
-      this.ui.exportDiagButton.addEventListener('click', () => this.exportDiagnostics());
-    }
+    on(this.ui.sliderCamSensitivity, 'input', (e) => {
+      this.settings.cameraSensitivity = parseInt(e.target.value, 10);
+      if (this.ui.settingCamSensitivity) this.ui.settingCamSensitivity.textContent = `${this.settings.cameraSensitivity}%`;
+      this._applyCameraSettings();
+      this.save();
+    });
+
+    on(this.ui.toggleCamInvertY, 'change', (e) => {
+      this.settings.cameraInvertY = e.target.checked;
+      this._applyCameraSettings();
+      this.save();
+    });
+
+    on(this.ui.sliderCamShake, 'input', (e) => {
+      this.settings.cameraShake = parseInt(e.target.value, 10);
+      if (this.ui.settingCamShake) this.ui.settingCamShake.textContent = `${this.settings.cameraShake}%`;
+      this._applyCameraSettings();
+      this.save();
+    });
+
+    on(this.closeBtn, 'click', () => this.hide());
+    on(this.ui.exportSaveButton, 'click', () => this.exportSave());
+    on(this.ui.exportDiagButton, 'click', () => this.exportDiagnostics());
+  }
+
+  _syncUI() {
+    const s = this.settings;
+    if (this.ui.selectQualityPreset) this.ui.selectQualityPreset.value = s.qualityPreset;
+    if (this.ui.sliderPixelRatio) this.ui.sliderPixelRatio.value = String(s.pixelRatio);
+    if (this.ui.settingPixelRatio) this.ui.settingPixelRatio.textContent = `${s.pixelRatio}%`;
+    if (this.ui.toggleShadows) this.ui.toggleShadows.checked = Boolean(s.shadows);
+    if (this.ui.selectShadowResolution) this.ui.selectShadowResolution.value = String(s.shadowResolution);
+    if (this.ui.sliderShadowDistance) this.ui.sliderShadowDistance.value = String(s.shadowDistance);
+    if (this.ui.settingShadowDistance) this.ui.settingShadowDistance.textContent = `${s.shadowDistance}m`;
+    if (this.ui.selectAoQuality) this.ui.selectAoQuality.value = s.aoQuality;
+    if (this.ui.selectReflectionQuality) this.ui.selectReflectionQuality.value = s.reflectionQuality;
+    if (this.ui.selectAaMode) this.ui.selectAaMode.value = s.aaMode;
+    if (this.ui.selectTextureQuality) this.ui.selectTextureQuality.value = s.textureQuality;
+    if (this.ui.sliderLodDistance) this.ui.sliderLodDistance.value = String(s.lodDistance);
+    if (this.ui.settingLodDistance) this.ui.settingLodDistance.textContent = `${s.lodDistance}m`;
+    if (this.ui.sliderEntityDensity) this.ui.sliderEntityDensity.value = String(s.entityDensity);
+    if (this.ui.settingEntityDensity) this.ui.settingEntityDensity.textContent = `${s.entityDensity}%`;
+    if (this.ui.sliderParticleBudget) this.ui.sliderParticleBudget.value = String(s.particleBudget);
+    if (this.ui.settingParticleBudget) this.ui.settingParticleBudget.textContent = `${s.particleBudget}%`;
+    if (this.ui.selectWaterQuality) this.ui.selectWaterQuality.value = s.waterQuality;
+
+    if (this.ui.toggleSsao) this.ui.toggleSsao.checked = Boolean(s.ssaoEnabled);
+    if (this.ui.toggleSsr) this.ui.toggleSsr.checked = Boolean(s.ssrEnabled);
+    if (this.ui.toggleBloom) this.ui.toggleBloom.checked = Boolean(s.bloomEnabled);
+    if (this.ui.sliderNeonIntensity) this.ui.sliderNeonIntensity.value = String(s.neonIntensity ?? 100);
+    if (this.ui.settingNeonIntensity) this.ui.settingNeonIntensity.textContent = `${s.neonIntensity ?? 100}%`;
+    if (this.ui.toggleFilmGrain) this.ui.toggleFilmGrain.checked = Boolean(s.filmGrainEnabled);
+    if (this.ui.toggleChromaticAberration) this.ui.toggleChromaticAberration.checked = Boolean(s.chromaticAberrationEnabled);
+    if (this.ui.toggleMotionBlur) this.ui.toggleMotionBlur.checked = Boolean(s.motionBlurEnabled);
+    if (this.ui.toggleDof) this.ui.toggleDof.checked = Boolean(s.dofEnabled);
+    if (this.ui.toggleTelemetryHud) this.ui.toggleTelemetryHud.checked = Boolean(s.telemetryHud);
+
+    if (this.ui.sliderVolumeMaster) this.ui.sliderVolumeMaster.value = String(s.volumeMaster);
+    if (this.ui.settingVolumeMaster) this.ui.settingVolumeMaster.textContent = `${s.volumeMaster}%`;
+    if (this.ui.sliderVolumeSfx) this.ui.sliderVolumeSfx.value = String(s.volumeSfx);
+    if (this.ui.settingVolumeSfx) this.ui.settingVolumeSfx.textContent = `${s.volumeSfx}%`;
+    if (this.ui.toggleSubtitles) this.ui.toggleSubtitles.checked = Boolean(s.subtitles);
+    if (this.ui.toggleHighContrast) this.ui.toggleHighContrast.checked = Boolean(s.highContrast);
+    if (this.ui.toggleReducedMotion) this.ui.toggleReducedMotion.checked = Boolean(s.reducedMotion);
+    if (this.ui.sliderUiScale) this.ui.sliderUiScale.value = String(s.uiScale);
+    if (this.ui.settingUiScale) this.ui.settingUiScale.textContent = `${s.uiScale}%`;
+    if (this.ui.selectDifficulty) this.ui.selectDifficulty.value = s.difficulty;
+    if (this.ui.sliderCamSensitivity) this.ui.sliderCamSensitivity.value = String(s.cameraSensitivity ?? 100);
+    if (this.ui.settingCamSensitivity) this.ui.settingCamSensitivity.textContent = `${s.cameraSensitivity ?? 100}%`;
+    if (this.ui.toggleCamInvertY) this.ui.toggleCamInvertY.checked = Boolean(s.cameraInvertY);
+    if (this.ui.sliderCamShake) this.ui.sliderCamShake.value = String(s.cameraShake ?? 100);
+    if (this.ui.settingCamShake) this.ui.settingCamShake.textContent = `${s.cameraShake ?? 100}%`;
   }
 
   _downloadJson(filename, obj) {
@@ -131,51 +467,172 @@ export class SettingsSystem {
   }
 
   exportDiagnostics() {
+    const snapshot = this.renderer && this.renderer.telemetry
+      ? this.renderer.telemetry.captureSnapshot({
+          preset: this.settings.qualityPreset,
+          cappedDpr: this.renderer.cappedDpr,
+          internalScale: this.renderer.renderScale,
+          effectivePixelRatio: this.renderer.adaptiveScale,
+        })
+      : null;
+
     const diag = {
       app: 'Solara Bay: Afterglow',
       version: '0.1.0',
       timestamp: new Date().toISOString(),
+      telemetry: snapshot,
       settings: this.settings,
       saveSchemaVersion: 1,
       fps: this.app ? this.app.lastFps : null,
-      userAgent: navigator.userAgent,
-      viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio },
     };
     this._downloadJson('solara-bay-diagnostics.json', diag);
     if (this.app && this.app.hud) this.app.hud.toast('DIAGNOSTICS EXPORTED');
   }
 
+  updateTelemetrySummary() {
+    if (!this.ui.telemetrySummary || !this.renderer || !this.renderer.telemetry) return;
+    const stats = this.renderer.telemetry.getPercentiles();
+    const costs = this.renderer.telemetry.passCosts;
+    const scalePct = Math.round((this.renderer.renderScale || 1) * 100);
+    const lines = [
+      `Preset: ${this.settings.qualityPreset.toUpperCase()} (${scalePct}% @ ${this.renderer.cappedDpr}x DPR cap)`,
+      `Frame time: p50 ${stats.medianMs}ms | p95 ${stats.p95Ms}ms | p99 ${stats.p99Ms}ms (~${stats.avgFps} FPS)`,
+      `Passes: SSAO ${costs.ssaoMs.toFixed(2)}ms | SSR ${costs.ssrMs.toFixed(2)}ms | Bloom ${costs.bloomMs.toFixed(2)}ms`,
+      `GPU: ${this.renderer.gpuRenderer}`,
+    ];
+    this.ui.telemetrySummary.textContent = lines.join('\n');
+  }
+
   _apply() {
-    this._applyPixelRatio();
-    this._applyShadows();
-    this._applyPostProcessing();
+    this._applyGraphics();
+    this._applyTelemetryHud();
     this._applyAudio();
     this._applyAccessibility();
     this._applyUiScale();
+    this._applyDifficulty();
+    this._applyCameraSettings();
+  }
+
+  _applyCameraSettings() {
+    if (!this.app || !this.app.cameraSettings) return;
+    const sensScale = (this.settings.cameraSensitivity ?? 100) / 100;
+    this.app.cameraSettings.set('sensitivity', 0.0022 * sensScale);
+    this.app.cameraSettings.set('invertY', Boolean(this.settings.cameraInvertY));
+    this.app.cameraSettings.set('shakeIntensity', (this.settings.cameraShake ?? 100) / 100);
+  }
+
+  _applyGraphics() {
+    this._applyPixelRatio();
+    this._applyShadows();
+    this._applyReflections();
+    this._applyTextureQuality();
+    this._applyLodDistance();
+    this._applyEntityDensity();
+    this._applyParticleBudget();
+    this._applyWaterQuality();
+    this._applyPostProcessing();
   }
 
   _applyPixelRatio() {
-    const scale = this.settings.pixelRatio / 100;
-    const base = Math.min(window.devicePixelRatio || 1, 1.5);
-    this.renderer.setPixelRatio(base * scale);
+    if (!this.renderer) return;
+    const scale = Math.max(0.5, Math.min(1.0, (this.settings.pixelRatio || 100) / 100));
+    if (this.renderer.setRenderScale) {
+      this.renderer.setRenderScale(scale);
+    } else {
+      const base = Math.min(window.devicePixelRatio || 1, 2);
+      this.renderer.setPixelRatio(base * scale);
+    }
     this.renderer.resize();
   }
 
   _applyShadows() {
-    if (this.renderer.renderer) {
+    if (!this.renderer) return;
+    const cascades = this.settings.qualityPreset === 'high' ? 4 : 3;
+    if (this.renderer.configureShadows) {
+      this.renderer.configureShadows({
+        enabled: this.settings.shadows,
+        resolution: this.settings.shadowResolution || 1024,
+        distance: this.settings.shadowDistance || 165,
+        cascades,
+      });
+    } else if (this.renderer.renderer) {
       this.renderer.renderer.shadowMap.enabled = this.settings.shadows;
     }
   }
 
+  _applyReflections() {
+    if (this.app && this.app.worldBuilder && this.app.worldBuilder.setReflectionMode) {
+      this.app.worldBuilder.setReflectionMode(this.settings.reflectionQuality);
+    }
+  }
+
+  _applyTextureQuality() {
+    if (!this.renderer || !this.renderer.renderer) return;
+    const maxAniso = this.renderer.renderer.capabilities ? this.renderer.renderer.capabilities.getMaxAnisotropy() : 4;
+    let aniso = 1;
+    if (this.settings.textureQuality === 'medium') aniso = Math.min(4, maxAniso);
+    else if (this.settings.textureQuality === 'high') aniso = Math.min(8, maxAniso);
+    setManagedTextureAnisotropy(aniso);
+  }
+
+  _applyLodDistance() {
+    if (this.app && this.app.streamer && this.app.streamer.setRenderDistance) {
+      this.app.streamer.setRenderDistance(this.settings.lodDistance || 125);
+    }
+  }
+
+  _applyEntityDensity() {
+    if (this.app) {
+      this.app.userDensityScale = Math.max(0.4, Math.min(1.0, (this.settings.entityDensity || 100) / 100));
+    }
+  }
+
+  _applyParticleBudget() {
+    if (this.app && this.app.particles && this.app.particles.setBudgetScale) {
+      this.app.particles.setBudgetScale((this.settings.particleBudget || 100) / 100);
+    }
+  }
+
+  _applyWaterQuality() {
+    if (this.app && this.app.worldBuilder && this.app.worldBuilder.setWaterQuality) {
+      this.app.worldBuilder.setWaterQuality(this.settings.waterQuality || 'medium');
+    }
+  }
+
   _applyPostProcessing() {
-    if (this.renderer.postProcessor) {
-      this.renderer.postProcessor.setQuality(this.settings.postProcessing);
-      if (this.renderer.postProcessor.bloomPass) {
-        this.renderer.postProcessor.bloomPass.enabled = this.settings.postProcessing !== 'low' && this.settings.bloomEnabled;
-      }
-      if (this.renderer.postProcessor.ssaoPass) {
-        this.renderer.postProcessor.ssaoPass.enabled = this.settings.postProcessing !== 'low' && this.settings.ssaoEnabled;
-      }
+    if (!this.renderer || !this.renderer.postProcessor) return;
+    const pp = this.renderer.postProcessor;
+    if (pp.applyConfig) {
+      pp.applyConfig({
+        preset: this.settings.qualityPreset,
+        antiAliasing: this.settings.aaMode,
+        aoQuality: this.settings.aoQuality,
+        reflectionQuality: this.settings.reflectionQuality,
+        bloom: this.settings.bloomEnabled,
+        ssao: this.settings.ssaoEnabled,
+        ssr: this.settings.ssrEnabled,
+        filmGrain: this.settings.filmGrainEnabled,
+        chromaticAberration: this.settings.chromaticAberrationEnabled,
+        motionBlur: this.settings.motionBlurEnabled,
+        dof: this.settings.dofEnabled,
+      });
+    }
+    this._applyNeonIntensity();
+  }
+
+  _applyNeonIntensity() {
+    const scale = Math.max(0, Math.min(1.5, (this.settings.neonIntensity ?? 100) / 100));
+    if (this.renderer && this.renderer.postProcessor && this.renderer.postProcessor.setNeonBloomScale) {
+      this.renderer.postProcessor.setNeonBloomScale(scale);
+    }
+    if (this.app && this.app.dayNight && this.app.dayNight.setNeonScale) {
+      this.app.dayNight.setNeonScale(scale);
+    }
+  }
+
+  _applyTelemetryHud() {
+    if (this.ui.fps) {
+      this.ui.fps.style.display = this.settings.telemetryHud ? 'block' : 'none';
     }
   }
 
@@ -207,6 +664,7 @@ export class SettingsSystem {
   }
 
   show() {
+    this.updateTelemetrySummary();
     this.panel.classList.remove('hidden');
     if (this.app) this.app.paused = true;
   }
@@ -226,29 +684,10 @@ export class SettingsSystem {
 
   _load() {
     try {
-      const raw = localStorage.getItem('solara-bay-settings-v1');
+      const raw = localStorage.getItem(SETTINGS_STORAGE_KEY) || localStorage.getItem('solara-bay-settings-v1');
       if (raw) {
         const parsed = JSON.parse(raw);
         this.settings = { ...this.settings, ...parsed };
-        // Sync UI
-        this.ui.sliderPixelRatio.value = this.settings.pixelRatio;
-        this.ui.settingPixelRatio.textContent = `${this.settings.pixelRatio}%`;
-        this.ui.toggleShadows.checked = this.settings.shadows;
-        this.ui.selectPostProcessing.value = this.settings.postProcessing;
-        if (this.ui.toggleBloom) this.ui.toggleBloom.checked = this.settings.bloomEnabled;
-        if (this.ui.toggleSsao) this.ui.toggleSsao.checked = this.settings.ssaoEnabled;
-        this.ui.sliderVolumeMaster.value = this.settings.volumeMaster;
-        this.ui.settingVolumeMaster.textContent = `${this.settings.volumeMaster}%`;
-        this.ui.sliderVolumeSfx.value = this.settings.volumeSfx;
-        this.ui.settingVolumeSfx.textContent = `${this.settings.volumeSfx}%`;
-        this.ui.toggleSubtitles.checked = this.settings.subtitles;
-        this.ui.toggleHighContrast.checked = this.settings.highContrast;
-        this.ui.toggleReducedMotion.checked = this.settings.reducedMotion;
-        this.ui.sliderUiScale.value = this.settings.uiScale;
-        this.ui.settingUiScale.textContent = `${this.settings.uiScale}%`;
-        if (this.ui.selectDifficulty) {
-          this.ui.selectDifficulty.value = this.settings.difficulty;
-        }
       }
     } catch (e) {
       console.warn('Failed to load settings:', e);
@@ -257,7 +696,7 @@ export class SettingsSystem {
 
   save() {
     try {
-      localStorage.setItem('solara-bay-settings-v1', JSON.stringify(this.settings));
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.settings));
     } catch (e) {
       console.warn('Failed to save settings:', e);
     }

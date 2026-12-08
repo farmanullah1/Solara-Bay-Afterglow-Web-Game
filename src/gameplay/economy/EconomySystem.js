@@ -14,6 +14,10 @@ export class EconomySystem {
     // Owned safehouses
     this.ownedSafehouses = [];
 
+    // Owned & equipped outfits (property wardrobe)
+    this.ownedOutfits = ['outfit.default', 'outfit.jacket'];
+    this.activeOutfit = 'outfit.default';
+
     // Reputation by faction id
     this.reputation = {};
 
@@ -154,6 +158,29 @@ export class EconomySystem {
     return this.unlockedPerks.has(perkId);
   }
 
+  // ---- Wardrobe / Outfits ----
+  ownsOutfit(outfitId) {
+    return this.ownedOutfits.includes(outfitId);
+  }
+
+  buyOutfit(outfitId, cost = 0) {
+    if (this.ownsOutfit(outfitId)) return { success: false, reason: 'already_owned' };
+    if (cost > 0 && !this.spendCash(cost)) return { success: false, reason: 'insufficient_funds' };
+    this.ownedOutfits.push(outfitId);
+    this.activeOutfit = outfitId;
+    return { success: true, cost };
+  }
+
+  setActiveOutfit(outfitId) {
+    if (!this.ownsOutfit(outfitId)) return false;
+    this.activeOutfit = outfitId;
+    return true;
+  }
+
+  getActiveOutfit() {
+    return this.activeOutfit || 'outfit.default';
+  }
+
   // ---- Save / Load ----
   toSaveData() {
     return {
@@ -162,6 +189,8 @@ export class EconomySystem {
       ownedVehicles: this.ownedVehicles,
       activeVehicleId: this.activeVehicleId,
       ownedSafehouses: this.ownedSafehouses,
+      ownedOutfits: this.ownedOutfits,
+      activeOutfit: this.activeOutfit,
       reputation: this.reputation,
       unlockedPerks: Array.from(this.unlockedPerks),
     };
@@ -173,6 +202,10 @@ export class EconomySystem {
     if (data.ownedVehicles) this.ownedVehicles = data.ownedVehicles;
     if (data.activeVehicleId) this.activeVehicleId = data.activeVehicleId;
     if (Array.isArray(data.ownedSafehouses)) this.ownedSafehouses = data.ownedSafehouses;
+    if (Array.isArray(data.ownedOutfits)) {
+      this.ownedOutfits = [...new Set(['outfit.default', 'outfit.jacket', ...data.ownedOutfits])];
+    }
+    if (typeof data.activeOutfit === 'string') this.activeOutfit = data.activeOutfit;
     if (data.reputation) this.reputation = data.reputation;
     if (data.unlockedPerks) this.unlockedPerks = new Set(data.unlockedPerks);
     if (Number.isFinite(data.saveVersion)) this.saveVersion = data.saveVersion;

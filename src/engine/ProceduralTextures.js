@@ -7,12 +7,28 @@ function makeCanvas(w, h) {
   return [c, c.getContext('2d')];
 }
 
+const managedTextures = [];
+
+export function registerManagedTexture(tex) {
+  if (tex) managedTextures.push(tex);
+  return tex;
+}
+
+export function setManagedTextureAnisotropy(anisotropy) {
+  const value = Math.max(1, anisotropy || 1);
+  for (const tex of managedTextures) {
+    if (tex) {
+      tex.anisotropy = value;
+      tex.needsUpdate = true;
+    }
+  }
+}
+
 export function createAsphaltTextures() {
   const [c, ctx] = makeCanvas(256, 256);
   ctx.fillStyle = '#252c36';
   ctx.fillRect(0, 0, 256, 256);
 
-  // Fine mineral aggregate noise
   for (let i = 0; i < 6500; i++) {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
@@ -21,7 +37,6 @@ export function createAsphaltTextures() {
     ctx.fillRect(x, y, 1.5, 1.5);
   }
 
-  // Subtle tire wear tracks along lanes
   const wear = ctx.createLinearGradient(0, 0, 256, 0);
   wear.addColorStop(0, 'rgba(12,16,22,0.12)');
   wear.addColorStop(0.28, 'rgba(12,16,22,0.32)');
@@ -31,13 +46,12 @@ export function createAsphaltTextures() {
   ctx.fillStyle = wear;
   ctx.fillRect(0, 0, 256, 256);
 
-  const map = new THREE.CanvasTexture(c);
+  const map = registerManagedTexture(new THREE.CanvasTexture(c));
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(14, 2);
   map.anisotropy = 4;
 
-  // Roughness / bump texture (smoother in tire tracks for wet-look Vice City reflections)
   const [rc, rctx] = makeCanvas(256, 256);
   rctx.fillStyle = '#b0b0b0';
   rctx.fillRect(0, 0, 256, 256);
@@ -55,7 +69,7 @@ export function createAsphaltTextures() {
   rctx.fillStyle = trackGrad;
   rctx.fillRect(0, 0, 256, 256);
 
-  const roughnessMap = new THREE.CanvasTexture(rc);
+  const roughnessMap = registerManagedTexture(new THREE.CanvasTexture(rc));
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.repeat.set(14, 2);
   roughnessMap.anisotropy = 4;
@@ -68,7 +82,6 @@ export function createSidewalkTextures() {
   ctx.fillStyle = '#9aa0a6';
   ctx.fillRect(0, 0, 256, 256);
 
-  // Concrete paver grid
   ctx.strokeStyle = 'rgba(42, 48, 58, 0.45)';
   ctx.lineWidth = 2;
   for (let x = 0; x <= 256; x += 64) {
@@ -78,7 +91,6 @@ export function createSidewalkTextures() {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
   }
 
-  // Subtle weathering speckles
   for (let i = 0; i < 3000; i++) {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
@@ -87,7 +99,7 @@ export function createSidewalkTextures() {
     ctx.fillRect(x, y, 2, 2);
   }
 
-  const map = new THREE.CanvasTexture(c);
+  const map = registerManagedTexture(new THREE.CanvasTexture(c));
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(36, 1);
@@ -95,14 +107,76 @@ export function createSidewalkTextures() {
   return { map, bumpMap: map };
 }
 
-export function createEnvironmentMap(renderer) {
+/**
+ * Tileable procedural normal map for animated coastal and marina water.
+ */
+export function createWaterNormalMap(size = 256) {
+  const data = new Uint8Array(size * size * 4);
+  const tau = Math.PI * 2;
+  for (let y = 0; y < size; y++) {
+    const v = (y / size) * tau;
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * tau;
+      const dx =
+        Math.cos(u * 2 + v * 1) * 0.42 +
+        Math.cos(u * 5 - v * 3) * 0.24 +
+        Math.sin(u * 9 + v * 6) * 0.12;
+      const dy =
+        Math.sin(v * 3 - u * 1) * 0.42 +
+        Math.sin(v * 6 + u * 4) * 0.24 +
+        Math.cos(v * 8 - u * 7) * 0.12;
+      const nx = Math.max(-1, Math.min(1, -dx * 0.45));
+      const ny = Math.max(-1, Math.min(1, -dy * 0.45));
+      const nz = Math.sqrt(Math.max(0.05, 1 - nx * nx - ny * ny));
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = registerManagedTexture(new THREE.DataTexture(data, size, size, THREE.RGBAFormat));
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a prefiltered mipmapped radiance environment map (PMREM) from the
+ * procedural sky state. Call only when time-of-day or weather shifts significantly.
+ */
+export function createEnvironmentMap(renderer, envState = null) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
+
+  const state = envState || {
+    skyHorizon: new THREE.Color(0xf5a789),
+    skyMid: new THREE.Color(0x734785),
+    skyZenith: new THREE.Color(0x142957),
+    sunDir: new THREE.Vector3(-0.75, 0.22, 0.45).normalize(),
+    sunColor: new THREE.Color(0xffc78a),
+    dayFactor: 0.5,
+    overcast: 0,
+  };
 
   const envScene = new THREE.Scene();
   const envGeo = new THREE.SphereGeometry(50, 32, 16);
   const envMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
+    uniforms: {
+      uHorizon: { value: state.skyHorizon.clone() },
+      uMid: { value: state.skyMid.clone() },
+      uZenith: { value: state.skyZenith.clone() },
+      uSunDir: { value: state.sunDir.clone().normalize() },
+      uSunColor: { value: state.sunColor.clone() },
+      uDay: { value: state.dayFactor ?? 0.5 },
+      uOvercast: { value: state.overcast ?? 0 },
+    },
     vertexShader: `
       varying vec3 vWorldPos;
       void main() {
@@ -112,26 +186,32 @@ export function createEnvironmentMap(renderer) {
       }
     `,
     fragmentShader: `
+      uniform vec3 uHorizon;
+      uniform vec3 uMid;
+      uniform vec3 uZenith;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform float uDay;
+      uniform float uOvercast;
       varying vec3 vWorldPos;
       void main() {
         vec3 dir = normalize(vWorldPos);
         float h = clamp(dir.y, -1.0, 1.0);
-        vec3 nadir = vec3(0.06, 0.11, 0.18);
-        vec3 horizon = vec3(0.98, 0.62, 0.48);
-        vec3 mid = vec3(0.45, 0.28, 0.52);
-        vec3 zenith = vec3(0.08, 0.16, 0.34);
+        vec3 nadir = mix(vec3(0.03, 0.05, 0.09), vec3(0.08, 0.11, 0.16), uDay);
         vec3 col = h < 0.0
-          ? mix(horizon * 0.45, nadir, clamp(-h * 3.0, 0.0, 1.0))
-          : (h < 0.25
-              ? mix(horizon, mid, h / 0.25)
-              : mix(mid, zenith, (h - 0.25) / 0.75));
-        // Warm sun glow on western bay horizon - enhanced for brighter reflections
-        float sunGlow = pow(max(0.0, dot(dir, normalize(vec3(-0.75, 0.18, 0.45)))), 10.0);
-        col += vec3(1.0, 0.78, 0.48) * sunGlow * 1.2;
-        
-        // Secondary glow band for richer horizon reflections (day-neutral in the PMREM env map)
-        float horizonGlow = pow(max(0.0, dir.y + 0.1), 4.0) * (1.0 - abs(dir.y));
-        col += vec3(0.98, 0.70, 0.55) * horizonGlow * 0.3;
+          ? mix(uHorizon * 0.42, nadir, clamp(-h * 3.0, 0.0, 1.0))
+          : (h < 0.28
+              ? mix(uHorizon, uMid, h / 0.28)
+              : mix(uMid, uZenith, (h - 0.28) / 0.72));
+
+        float sunVis = 1.0 - uOvercast * 0.85;
+        float sunGlow = pow(max(0.0, dot(dir, normalize(uSunDir))), 10.0);
+        col += uSunColor * sunGlow * (0.4 + uDay * 1.1) * sunVis;
+
+        // Subtle neon city bounce on lower hemisphere at night
+        float neonBounce = (1.0 - uDay) * smoothstep(0.15, -0.35, h);
+        col += vec3(0.16, 0.08, 0.26) * neonBounce * 0.55;
+
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -150,12 +230,20 @@ export function createSkyDome() {
     uTime: { value: 0 },
     uOvercast: { value: 0 },
     uSunDir: { value: new THREE.Vector3(-0.6, 0.3, 0.5).normalize() },
+    uMoonDir: { value: new THREE.Vector3(0.6, -0.3, -0.5).normalize() },
+    uHorizonColor: { value: new THREE.Color(0xf5a789) },
+    uMidColor: { value: new THREE.Color(0x734785) },
+    uZenithColor: { value: new THREE.Color(0x142957) },
+    uSunColor: { value: new THREE.Color(0xffd09c) },
+    uMoonColor: { value: new THREE.Color(0xb6d0ff) },
+    uStarIntensity: { value: 0.5 },
   };
-  const geo = new THREE.SphereGeometry(340, 32, 20);
+  const geo = new THREE.SphereGeometry(420, 32, 24);
   const mat = new THREE.ShaderMaterial({
     uniforms,
     side: THREE.BackSide,
     depthWrite: false,
+    fog: false,
     vertexShader: `
       varying vec3 vDir;
       void main() {
@@ -168,6 +256,13 @@ export function createSkyDome() {
       uniform float uTime;
       uniform float uOvercast;
       uniform vec3 uSunDir;
+      uniform vec3 uMoonDir;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uZenithColor;
+      uniform vec3 uSunColor;
+      uniform vec3 uMoonColor;
+      uniform float uStarIntensity;
       varying vec3 vDir;
 
       float hash(vec3 p) {
@@ -180,52 +275,39 @@ export function createSkyDome() {
         vec3 d = normalize(vDir);
         float h = clamp(d.y, 0.0, 1.0);
 
-        // Day / Sunset / Night palette
-        // Richer, more saturated sunset/sunrise palette
-        vec3 dayHorizon = vec3(1.0, 0.72, 0.55);
-        vec3 dayMid     = vec3(0.55, 0.60, 0.82);
-        vec3 dayZenith  = vec3(0.18, 0.45, 0.78);
-
-        vec3 nightHorizon = vec3(0.16, 0.13, 0.28);
-        vec3 nightMid     = vec3(0.07, 0.09, 0.22);
-        vec3 nightZenith  = vec3(0.02, 0.04, 0.11);
-
-        // Enhanced twilight transition colors
-        vec3 twilightHorizon = vec3(0.95, 0.45, 0.38);
-        vec3 twilightMid = vec3(0.35, 0.25, 0.55);
-        
-        float twilight = 1.0 - abs(uDay - 0.5) * 2.0; // peaks at dawn/dusk
-        twilight = pow(twilight, 2.0) * 0.6; // soften and limit
-        
-        vec3 horizon = mix(nightHorizon, dayHorizon, uDay);
-        horizon = mix(horizon, twilightHorizon, twilight * (1.0 - uDay) * uDay * 4.0);
-        
-        vec3 mid = mix(nightMid, dayMid, uDay);
-        mid = mix(mid, twilightMid, twilight * 0.5);
-        
-        vec3 zenith = mix(nightZenith, dayZenith, uDay);
-
         vec3 col = h < 0.28
-          ? mix(horizon, mid, h / 0.28)
-          : mix(mid, zenith, (h - 0.28) / 0.72);
+          ? mix(uHorizonColor, uMidColor, h / 0.28)
+          : mix(uMidColor, uZenithColor, (h - 0.28) / 0.72);
 
-        // Stormy overcast tint
-        vec3 stormCol = mix(vec3(0.08, 0.10, 0.16), vec3(0.24, 0.28, 0.36), uDay);
-        col = mix(col, stormCol, clamp(uOvercast * 0.78, 0.0, 0.85));
+        // Below horizon blends tightly into horizon color for seamless fog transition
+        if (d.y < 0.0) {
+          col = mix(uHorizonColor, uHorizonColor * 0.72, clamp(-d.y * 4.0, 0.0, 1.0));
+        }
 
-        // Solar disc & atmospheric halo
-        float sunVis = 1.0 - uOvercast * 0.85;
+        // Solar disc & atmospheric Mie halo
+        float sunVis = (1.0 - uOvercast * 0.85) * smoothstep(-0.08, 0.12, uSunDir.y);
         float sunAmt = max(0.0, dot(d, normalize(uSunDir)));
-        col += mix(vec3(0.95, 0.38, 0.52), vec3(1.0, 0.82, 0.55), uDay) * pow(sunAmt, 14.0) * (0.35 + uDay * 0.55) * sunVis;
-        col += vec3(1.0, 0.94, 0.82) * smoothstep(0.9975, 0.9994, sunAmt) * (0.2 + uDay * 1.1) * sunVis;
+        col += uSunColor * pow(sunAmt, 14.0) * (0.35 + uDay * 0.55) * sunVis;
+        col += vec3(1.0, 0.95, 0.84) * smoothstep(0.9975, 0.9994, sunAmt) * (0.25 + uDay * 1.15) * sunVis;
 
-        // Subtle twinkling stars at night
-        float nightMask = smoothstep(0.45, 0.05, uDay) * smoothstep(0.08, 0.45, h) * (1.0 - uOvercast);
+        // Lunar disc & cool night halo
+        float moonVis = (1.0 - uOvercast * 0.85) * smoothstep(-0.05, 0.15, uMoonDir.y) * smoothstep(0.65, 0.15, uDay);
+        float moonAmt = max(0.0, dot(d, normalize(uMoonDir)));
+        col += uMoonColor * pow(moonAmt, 24.0) * 0.28 * moonVis;
+        col += vec3(0.92, 0.96, 1.0) * smoothstep(0.9983, 0.9993, moonAmt) * 0.95 * moonVis;
+
+        // Multi-scale twinkling star field at night
+        float nightMask = uStarIntensity * smoothstep(0.06, 0.45, h) * (1.0 - uOvercast * 0.9);
         if (nightMask > 0.01) {
-          float s = hash(floor(d * 210.0));
-          if (s > 0.993) {
-            float twinkle = 0.65 + 0.35 * sin(uTime * 2.5 + s * 100.0);
-            col += vec3(0.82, 0.90, 1.0) * nightMask * twinkle * 0.9;
+          float s1 = hash(floor(d * 210.0));
+          if (s1 > 0.993) {
+            float twinkle = 0.6 + 0.4 * sin(uTime * 2.4 + s1 * 120.0);
+            col += vec3(0.84, 0.91, 1.0) * nightMask * twinkle * 0.95;
+          }
+          float s2 = hash(floor(d * 340.0));
+          if (s2 > 0.9965) {
+            float twinkle2 = 0.5 + 0.5 * cos(uTime * 3.1 + s2 * 85.0);
+            col += vec3(1.0, 0.88, 0.82) * nightMask * twinkle2 * 0.65;
           }
         }
 
@@ -235,5 +317,6 @@ export function createSkyDome() {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
+  mesh.renderOrder = -10;
   return { mesh, uniforms };
 }

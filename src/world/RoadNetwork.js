@@ -1,5 +1,36 @@
 import * as THREE from 'three';
+import {
+  CITY_BOUNDS,
+  DISTRICT_DEFS,
+  CORAL_KEY_ISLANDS,
+  BOAT_LAUNCH_ZONES,
+  INTERIOR_ENTRANCES,
+  getDistrictDefinition,
+} from './DistrictRegistry.js';
+
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+// Shared pedestrian alleyway shortcuts cutting between city blocks (keeps cars out via bollards)
+export const ALLEY_SEGMENTS = [
+  // Marina Crescent pedestrian cut-throughs (North-South & East-West)
+  { id: 'alley.marina-1', axis: 'x', fixed: 15, min: -102, max: -64, width: 4.2 },
+  { id: 'alley.marina-2', axis: 'z', fixed: -75, min: -46, max: -14, width: 4.2 },
+  { id: 'alley.marina-3', axis: 'x', fixed: -45, min: -104, max: -66, width: 4.0 },
+  // Old Lantern tight pedestrian alleys
+  { id: 'alley.lantern-1', axis: 'z', fixed: -15, min: -108, max: -42, width: 3.8 },
+  { id: 'alley.lantern-2', axis: 'x', fixed: -75, min: -18, max: 18, width: 3.8 },
+  // Palmetto Heights garden walkway
+  { id: 'alley.palmetto-1', axis: 'z', fixed: 15, min: 42, max: 102, width: 4.4 },
+];
+
+export const CITY_LAYOUT = {
+  ...CITY_BOUNDS,
+  alleys: ALLEY_SEGMENTS,
+  islands: CORAL_KEY_ISLANDS,
+  boatLaunches: BOAT_LAUNCH_ZONES,
+  interiors: INTERIOR_ENTRANCES,
+  districts: DISTRICT_DEFS,
+};
 
 // Lane definition: axis 'x' or 'z', fixed lateral position, travel direction, bounds.
 export function makeLane(axis, lane, dir, min, max) {
@@ -10,11 +41,9 @@ export function makeLane(axis, lane, dir, min, max) {
 export function makeJunction(x, z, halfSize = 16) {
   return {
     x, z, halfSize,
-    // traffic light cycle: 'ns' = north-south (z-axis) green, 'ew' = east-west (x-axis) green, 'all' = red
     lightState: 'ns',
     lightTimer: 0,
-    lightCycle: 7.0, // seconds per phase
-    // stop line distance from junction center
+    lightCycle: 7.0,
     stopDist: halfSize + 3,
   };
 }
@@ -22,13 +51,10 @@ export function makeJunction(x, z, halfSize = 16) {
 // Road network for the procedural city. Lanes are spaced by ROAD_GAP (30).
 export function buildRoadNetwork(worldSize = 252, roadGap = 30, roadHalfWidth = 6) {
   const lanes = [];
-  const count = 7; // -3..3
   for (let i = -3; i <= 3; i++) {
     const lane = i * roadGap;
-    // x-axis lanes (travel along x), offset laterally in z
     lanes.push(makeLane('x', lane, 1, -worldSize / 2, worldSize / 2));
     lanes.push(makeLane('x', lane, -1, -worldSize / 2, worldSize / 2));
-    // z-axis lanes (travel along z), offset laterally in x
     lanes.push(makeLane('z', lane, 1, -worldSize / 2, worldSize / 2));
     lanes.push(makeLane('z', lane, -1, -worldSize / 2, worldSize / 2));
   }
@@ -49,24 +75,21 @@ export function buildJunctions(worldSize = 252, roadGap = 30, junctionHalfSize =
   return junctions;
 }
 
-// Returns the nearest junction ahead of a vehicle in its lane, or null.
 export function junctionAhead(pos, dir, lane, junctions, lookAhead = 40) {
   let best = null;
   let bestDist = Infinity;
   for (const j of junctions) {
-    // Is this junction in front of the vehicle along its travel axis?
     const dx = j.x - pos.x;
     const dz = j.z - pos.z;
     let aheadDist = 0;
     let lateral = 0;
     if (lane.axis === 'x') {
-      aheadDist = dx * dir; // positive if junction is in travel direction
+      aheadDist = dx * dir;
       lateral = dz - lane.lane;
     } else {
       aheadDist = dz * dir;
       lateral = dx - lane.lane;
     }
-    // Must be ahead, within lookAhead, and roughly aligned with this lane
     if (aheadDist > 2 && aheadDist < lookAhead && Math.abs(lateral) < 6) {
       if (aheadDist < bestDist) {
         bestDist = aheadDist;
@@ -77,7 +100,6 @@ export function junctionAhead(pos, dir, lane, junctions, lookAhead = 40) {
   return best ? { junction: best, dist: bestDist } : null;
 }
 
-// Returns true if the position is inside a junction box.
 export function inJunction(pos, junctions, margin = 0) {
   for (const j of junctions) {
     if (Math.abs(pos.x - j.x) < j.halfSize + margin && Math.abs(pos.z - j.z) < j.halfSize + margin) return j;
@@ -85,7 +107,6 @@ export function inJunction(pos, junctions, margin = 0) {
   return null;
 }
 
-// Update traffic light states over time. Returns array of junctions whose state changed.
 export function updateJunctionLights(junctions, dt) {
   const changed = [];
   for (const j of junctions) {
@@ -102,15 +123,12 @@ export function updateJunctionLights(junctions, dt) {
   return changed;
 }
 
-// Is a lane's direction of travel permitted by the current junction light state?
-// 'ns' means z-axis (north-south) traffic has green; 'ew' means x-axis traffic has green.
 export function lightAllowsLane(junction, lane) {
   if (lane.axis === 'z') return junction.lightState === 'ns';
   if (lane.axis === 'x') return junction.lightState === 'ew';
   return false;
 }
 
-// Returns the stop-line position for a vehicle approaching a junction in its lane.
 export function stopLinePos(pos, junction, lane, dir) {
   const stopDist = junction.stopDist;
   if (lane.axis === 'x') {
@@ -138,11 +156,9 @@ export function wrapPosition(pos, lane, worldSize = 252) {
   return pos;
 }
 
-// Distance from pos to the junction box edge along travel direction.
 export function distanceToJunctionEntry(pos, dir, lane, junction) {
   if (lane.axis === 'x') {
     const sign = dir > 0 ? 1 : -1;
-    const edgeZ = junction.z - junction.halfSize;
     const edgeX = junction.x + sign * junction.halfSize;
     return Math.max(0, (edgeX - pos.x) * dir);
   } else {
@@ -151,21 +167,24 @@ export function distanceToJunctionEntry(pos, dir, lane, junction) {
   }
 }
 
+export function isPointInAlley(x, z, margin = 0.5) {
+  for (const a of ALLEY_SEGMENTS) {
+    const halfW = a.width * 0.5 + margin;
+    if (a.axis === 'x') {
+      if (Math.abs(z - a.fixed) <= halfW && x >= a.min && x <= a.max) return true;
+    } else {
+      if (Math.abs(x - a.fixed) <= halfW && z >= a.min && z <= a.max) return true;
+    }
+  }
+  return false;
+}
+
 export const clamp10 = clamp;
 
-// District zone definitions for the first cohesive district (Marina Crescent).
-export const DISTRICTS = {
-  'district.marina-crescent': {
-    id: 'district.marina-crescent',
-    name: 'Marina Crescent',
-    bounds: { x: [-126, 126], z: [-126, 126] },
-    visualTheme: 'coastal',
-    palmDensity: 0.8,
-    buildingHeightRange: [15, 48],
-    waterfront: true,
-  },
-};
+export { CORAL_KEY_ISLANDS, BOAT_LAUNCH_ZONES, INTERIOR_ENTRANCES };
+export const DISTRICTS = DISTRICT_DEFS;
 
 export function getDistrictForPos(x, z) {
-  return 'district.marina-crescent';
+  return getDistrictDefinition(x, z).name;
 }
+

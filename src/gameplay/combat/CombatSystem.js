@@ -300,6 +300,9 @@ export class CombatSystem {
 
     audio.playBeep(100, 'sawtooth', 0.2);
     if (this.app.cameraController) this.app.cameraController.addShake(0.32, 0.24);
+    if (this.app.characterAnimator && !this.app.playerState.inVehicle) {
+      this.app.characterAnimator.triggerOneShot('hit_reaction', 0.35);
+    }
     this.app.hud.showDamageNumber(amount, this.app.player.position, true);
     this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, this.app.districtFor(this.app.getFocusPosition()), this.getWeapon().name);
 

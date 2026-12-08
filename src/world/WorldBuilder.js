@@ -1,17 +1,42 @@
 import * as THREE from 'three';
-import { clamp } from '../engine/Time.js';
-import { DISTRICTS, getDistrictForPos } from './RoadNetwork.js';
-import { createAsphaltTextures, createSidewalkTextures } from '../engine/ProceduralTextures.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createAsphaltTextures, createSidewalkTextures, createWaterNormalMap } from '../engine/ProceduralTextures.js';
+import { disposeObject3DResources } from './WorldStreamer.js';
+import {
+  getDistrictDefinition,
+  CORAL_KEY_ISLANDS,
+  BOAT_LAUNCH_ZONES,
+  computeWaterDepthAt,
+  isPointInBoatLaunch,
+} from './DistrictRegistry.js';
+import { isPointInAlley } from './RoadNetwork.js';
+import {
+  buildPedestrianAlleys,
+  buildModularStorefrontsAndNeon,
+  buildRoadSignage,
+  buildInstancedStreetKit,
+  buildOuterDistrictLandmarks,
+} from './DistrictKit.js';
 
 const WORLD_SIZE = 252;
 const ROAD_GAP = 30;
 const ROAD_WIDTH = 12;
 const SIDEWALK_WIDTH = 5;
 
-const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+function seededRand(seed) {
+  let s = seed >>> 0;
+  return (min = 0, max = 1) => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return min + (s / 4294967296) * (max - min);
+  };
+}
+
+const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) =>
+  new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 
 const asphaltTex = createAsphaltTextures();
 const sidewalkTex = createSidewalkTextures();
+const waterNormalTex = createWaterNormalMap(256);
 
 const shared = {
   ground: mat(0x636c70, 0.94),
@@ -35,42 +60,68 @@ const shared = {
   lane: mat(0xf5d3a6, 0.65, 0.06),
   white: mat(0xe9e9e4, 0.45),
   dark: mat(0x111722, 0.65),
-  // Enhanced glass with higher reflectivity for modern buildings
-  glass: new THREE.MeshPhysicalMaterial({ 
-    color: 0x5f9ca7, 
-    roughness: 0.18, 
-    metalness: 0.3, 
-    transparent: true, 
+  glass: new THREE.MeshPhysicalMaterial({
+    color: 0x5f9ca7,
+    roughness: 0.18,
+    metalness: 0.3,
+    transparent: true,
     opacity: 0.8,
     reflectivity: 0.9,
-    clearcoat: 0.3
+    clearcoat: 0.3,
   }),
-  palm: mat(0x245d4e),
-  trunk: mat(0x88654d),
-  wallLight: mat(0xc4a4a0, 0.88),
-  wallDark: mat(0x8d9ca6, 0.88),
-  wallAccent: mat(0xc6b78f, 0.88),
-  storefront: mat(0x3a4550, 0.45),
-  roof: mat(0x4a5560, 0.88),
-  roofDark: mat(0x2c3540, 0.88),
-  trim: mat(0xd4c5b0, 0.55),
+  palm: mat(0x245d4e, 0.78),
+  trunk: mat(0x88654d, 0.9),
 };
 
 const buildingCollision = [];
 const palmRecords = [];
-const streetlightRecords = [];
-const propRecords = [];
-const skylineRecords = [];
 const stuntRamps = [];
 const tempObject = new THREE.Object3D();
 
+/**
+ * Bakes subtle ground-contact and cornice ambient occlusion into a geometry's
+ * vertex colors so static city blocks retain grounded depth even when real-time
+ * SSAO is off or restricted to near-field hero geometry.
+ */
+function applyVertexAO(geometry, { bottomFactor = 0.52, midFactor = 0.96, topFactor = 0.84 } = {}) {
+  const pos = geometry.attributes.position;
+  if (!pos) return geometry;
+  geometry.computeBoundingBox();
+  const minY = geometry.boundingBox.min.y;
+  const maxY = geometry.boundingBox.max.y;
+  const span = Math.max(0.001, maxY - minY);
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const yNorm = (pos.getY(i) - minY) / span;
+    let ao;
+    if (yNorm < 0.25) {
+      const t = yNorm / 0.25;
+      ao = bottomFactor + (midFactor - bottomFactor) * t;
+    } else if (yNorm > 0.85) {
+      const t = (yNorm - 0.85) / 0.15;
+      ao = midFactor + (topFactor - midFactor) * t;
+    } else {
+      ao = midFactor;
+    }
+    colors[i * 3] = ao;
+    colors[i * 3 + 1] = ao;
+    colors[i * 3 + 2] = ao;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
 function createFacadeTexture() {
   const c = document.createElement('canvas');
-  c.width = 256; c.height = 512;
+  c.width = 256;
+  c.height = 512;
   const ctx = c.getContext('2d');
   const g = ctx.createLinearGradient(0, 0, 256, 512);
-  g.addColorStop(0, '#5d6574'); g.addColorStop(0.55, '#313d50'); g.addColorStop(1, '#182537');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 512);
+  g.addColorStop(0, '#5d6574');
+  g.addColorStop(0.55, '#313d50');
+  g.addColorStop(1, '#182537');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 512);
   ctx.fillStyle = 'rgba(255,255,255,.1)';
   for (let x = 0; x <= 256; x += 64) ctx.fillRect(x, 0, 3, 512);
   for (let y = 0; y <= 512; y += 64) ctx.fillRect(0, y, 256, 3);
@@ -79,7 +130,8 @@ function createFacadeTexture() {
       const n = Math.random();
       ctx.fillStyle = n > 0.35 ? (n > 0.8 ? 'rgba(255,205,148,.92)' : 'rgba(167,208,219,.54)') : 'rgba(9,17,30,.85)';
       ctx.fillRect(x, y, 18, 19);
-      ctx.fillStyle = 'rgba(255,255,255,.13)'; ctx.fillRect(x + 2, y + 2, 14, 1);
+      ctx.fillStyle = 'rgba(255,255,255,.13)';
+      ctx.fillRect(x + 2, y + 2, 14, 1);
     }
   }
   const texture = new THREE.CanvasTexture(c);
@@ -91,17 +143,13 @@ function createFacadeTexture() {
 
 function createWindowTexture(lit = false) {
   const c = document.createElement('canvas');
-  c.width = 64; c.height = 64;
+  c.width = 64;
+  c.height = 64;
   const ctx = c.getContext('2d');
   ctx.fillStyle = lit ? '#ffe0bd' : '#1a2330';
   ctx.fillRect(0, 0, 64, 64);
-  if (lit) {
-    ctx.fillStyle = 'rgba(255,255,255,.4)';
-    ctx.fillRect(8, 8, 48, 48);
-  } else {
-    ctx.fillStyle = 'rgba(0,0,0,.5)';
-    ctx.fillRect(8, 8, 48, 48);
-  }
+  ctx.fillStyle = lit ? 'rgba(255,255,255,.4)' : 'rgba(0,0,0,.5)';
+  ctx.fillRect(8, 8, 48, 48);
   const texture = new THREE.CanvasTexture(c);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
@@ -110,18 +158,43 @@ function createWindowTexture(lit = false) {
 const windowTex = createWindowTexture(false);
 const windowTexLit = createWindowTexture(true);
 
-function addGroundAndCoast(worldGroup, scene) {
+function addGroundAndCoast(worldGroup) {
+  worldGroup.userData = worldGroup.userData || {};
+
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE), shared.ground);
-  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.16; ground.receiveShadow = true; worldGroup.add(ground);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.16;
+  ground.receiveShadow = true;
+  worldGroup.add(ground);
 
-  const promenade = new THREE.Mesh(new THREE.PlaneGeometry(40, WORLD_SIZE), mat(0xb5a89b, 0.95));
-  promenade.rotation.x = -Math.PI / 2; promenade.position.set(-116, -0.105, 0); worldGroup.add(promenade);
+  const promenade = new THREE.Mesh(new THREE.PlaneGeometry(40, WORLD_SIZE), mat(0xb5a89b, 0.94));
+  promenade.rotation.x = -Math.PI / 2;
+  promenade.position.set(-116, -0.105, 0);
+  promenade.receiveShadow = true;
+  worldGroup.add(promenade);
 
+  // Sloping crescent beach sand strip along Marina Crescent shoreline (x = -124..-134)
+  const beachSand = new THREE.Mesh(new THREE.PlaneGeometry(14, WORLD_SIZE + 12), mat(0xd8c19e, 0.96, 0.01));
+  beachSand.rotation.x = -Math.PI / 2;
+  beachSand.rotation.y = 0.05;
+  beachSand.position.set(-128, -0.26, 0);
+  beachSand.receiveShadow = true;
+  worldGroup.add(beachSand);
+
+  // Coastal & Marina Water Plane with animated normal maps, Fresnel reflection,
+  // shoreline foam, and Low/Medium quality modes.
   const waterUniforms = {
     uTime: { value: 0 },
     uDay: { value: 0.5 },
+    uQuality: { value: 1.0 }, // 1.0 = Medium/High animated normal maps, 0.0 = Low cheap mode
     uSunDir: { value: new THREE.Vector3(-0.6, 0.3, 0.5).normalize() },
+    uSunColor: { value: new THREE.Color(0xffd09c) },
+    uHorizonColor: { value: new THREE.Color(0xf5a789) },
+    uFogColor: { value: new THREE.Color(0xf5a789) },
+    uFogDensity: { value: 0.0027 },
+    uNormalMap: { value: waterNormalTex },
   };
+
   const waterMat = new THREE.ShaderMaterial({
     uniforms: waterUniforms,
     vertexShader: `
@@ -137,69 +210,102 @@ function addGroundAndCoast(worldGroup, scene) {
     fragmentShader: `
       uniform float uTime;
       uniform float uDay;
+      uniform float uQuality;
       uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      uniform sampler2D uNormalMap;
       varying vec2 vUv;
       varying vec3 vWorldPos;
+
       void main() {
-        vec2 p = vWorldPos.xz * 0.14;
-        float w1 = sin(p.x * 1.9 + uTime * 1.1) * cos(p.y * 1.4 - uTime * 0.8);
-        float w2 = sin(p.x * 3.7 - uTime * 1.7 + p.y * 2.6) * 0.5;
-        float w3 = cos(p.x * 7.2 + uTime * 2.3 - p.y * 5.8) * 0.25;
-        vec3 n = normalize(vec3((w1 + w2 + w3) * 0.12, 1.0, (w2 - w1 + w3) * 0.12));
+        vec3 n = vec3(0.0, 1.0, 0.0);
+        if (uQuality > 0.5) {
+          vec2 uvA = vWorldPos.xz * 0.045 + vec2(uTime * 0.032, uTime * 0.018);
+          vec2 uvB = vWorldPos.xz * 0.085 - vec2(uTime * 0.022, -uTime * 0.029);
+          vec3 mapA = texture2D(uNormalMap, uvA).xyz * 2.0 - 1.0;
+          vec3 mapB = texture2D(uNormalMap, uvB).xyz * 2.0 - 1.0;
+          vec3 ripple = normalize(vec3((mapA.x + mapB.x) * 0.28, 1.0, (mapA.y + mapB.y) * 0.28));
+          n = ripple;
+        } else {
+          float w = sin(vWorldPos.x * 0.22 + uTime * 1.4) * cos(vWorldPos.z * 0.18 - uTime * 1.1);
+          n = normalize(vec3(w * 0.09, 1.0, -w * 0.09));
+        }
 
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.2);
+        vec3 toCam = cameraPosition - vWorldPos;
+        float dist = length(toCam);
+        vec3 viewDir = toCam / max(dist, 0.001);
+        float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.4);
 
-        // Deep ocean and shallow coastal gradients
         vec3 deep = mix(vec3(0.012, 0.055, 0.11), vec3(0.022, 0.17, 0.28), uDay);
         vec3 shallow = mix(vec3(0.07, 0.17, 0.26), vec3(0.15, 0.45, 0.55), uDay);
-        
-        // Enhanced sky reflection with multi-band color
-        vec3 nightSky = vec3(0.08, 0.12, 0.22);
-        vec3 daySky = vec3(0.92, 0.68, 0.55);
-        vec3 horizonSky = mix(vec3(0.18, 0.14, 0.28), vec3(0.98, 0.72, 0.58), uDay);
-        vec3 skyReflect = mix(nightSky, horizonSky, smoothstep(0.0, 0.3, viewDir.y));
-        skyReflect = mix(skyReflect, daySky, smoothstep(0.3, 1.0, viewDir.y));
-
-        float shore = smoothstep(0.0, 0.22, vUv.x);
+        float shore = smoothstep(0.0, 0.24, 1.0 - vUv.x);
         vec3 base = mix(shallow, deep, shore);
-        vec3 col = mix(base, skyReflect, clamp(fresnel * 0.85, 0.0, 0.9));
 
-        // Enhanced sun specular - tighter, brighter highlight
+        vec3 skyReflect = mix(uHorizonColor * 0.45, uHorizonColor, smoothstep(0.0, 0.35, fresnel));
+        vec3 col = mix(base, skyReflect, clamp(fresnel * 0.84, 0.0, 0.88));
+
         vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-        float spec = pow(max(dot(n, halfVec), 0.0), 128.0);
-        col += vec3(1.0, 0.82, 0.55) * spec * (0.5 + uDay * 1.5);
-        
-        // Secondary broad specular for wet look
-        float specBroad = pow(max(dot(n, halfVec), 0.0), 16.0);
-        col += vec3(0.95, 0.75, 0.5) * specBroad * 0.08 * (0.3 + uDay * 0.7);
+        float specPow = uQuality > 0.5 ? 128.0 : 32.0;
+        float spec = pow(max(dot(n, halfVec), 0.0), specPow);
+        col += uSunColor * spec * (0.45 + uDay * 1.35);
 
-        // Enhanced shoreline foam with animated crests
-        float foamBase = smoothstep(0.92, 0.995, vUv.x);
-        float foamWave = 0.55 + 0.45 * sin(vWorldPos.z * 0.7 + uTime * 2.4);
-        float foamDetail = 0.3 + 0.7 * sin(vWorldPos.x * 1.3 + vWorldPos.z * 0.9 + uTime * 1.8);
-        float foam = foamBase * foamWave * foamDetail;
-        col = mix(col, vec3(0.9, 0.94, 0.96), foam * (0.4 + uDay * 0.4));
+        if (uQuality > 0.5) {
+          float specBroad = pow(max(dot(n, halfVec), 0.0), 16.0);
+          col += uSunColor * specBroad * 0.08 * (0.3 + uDay * 0.7);
+        }
+
+        // Shoreline foam along beach & marina edge (x ~= -136)
+        float foamEdge = smoothstep(0.91, 0.995, vUv.x);
+        float foamWave = 0.55 + 0.45 * sin(vWorldPos.z * 0.65 + uTime * 2.4);
+        float foamDetail = uQuality > 0.5 ? (0.35 + 0.65 * sin(vWorldPos.x * 1.3 + vWorldPos.z * 0.9 + uTime * 1.8)) : 0.75;
+        float foam = foamEdge * foamWave * foamDetail;
+        col = mix(col, vec3(0.9, 0.95, 0.98), foam * (0.38 + uDay * 0.42));
+
+        // Exponential distance fog matching skybox horizon
+        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(140, WORLD_SIZE + 25, 1, 1), waterMat);
-  water.rotation.x = -Math.PI / 2; water.position.set(-198, -0.24, 0); worldGroup.add(water);
-  worldGroup.userData = worldGroup.userData || {};
-  worldGroup.userData.waterUniforms = waterUniforms;
 
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(240, WORLD_SIZE + 180, 1, 1), waterMat);
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(-248, -0.24, 0);
+  water.receiveShadow = false;
+  water.castShadow = false;
+  worldGroup.add(water);
+  worldGroup.userData.waterUniforms = waterUniforms;
+  worldGroup.userData.waterMesh = water;
+
+  // Instanced road and sidewalk strips
   const roadGeo = new THREE.PlaneGeometry(WORLD_SIZE, ROAD_WIDTH);
   const roadsX = new THREE.InstancedMesh(roadGeo, shared.road, 7);
   const roadsZ = new THREE.InstancedMesh(roadGeo, shared.road, 7);
   for (let i = -3; i <= 3; i++) {
-    tempObject.position.set(0, -0.095, i * ROAD_GAP); tempObject.rotation.set(-Math.PI / 2, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); roadsX.setMatrixAt(i + 3, tempObject.matrix);
-    tempObject.position.set(i * ROAD_GAP, -0.094, 0); tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); roadsZ.setMatrixAt(i + 3, tempObject.matrix);
+    tempObject.position.set(0, -0.095, i * ROAD_GAP);
+    tempObject.rotation.set(-Math.PI / 2, 0, 0);
+    tempObject.scale.set(1, 1, 1);
+    tempObject.updateMatrix();
+    roadsX.setMatrixAt(i + 3, tempObject.matrix);
+
+    tempObject.position.set(i * ROAD_GAP, -0.094, 0);
+    tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+    tempObject.updateMatrix();
+    roadsZ.setMatrixAt(i + 3, tempObject.matrix);
   }
-  roadsX.instanceMatrix.needsUpdate = true; roadsZ.instanceMatrix.needsUpdate = true;
-  roadsX.receiveShadow = true; roadsZ.receiveShadow = true;
+  roadsX.instanceMatrix.needsUpdate = true;
+  roadsZ.instanceMatrix.needsUpdate = true;
+  roadsX.receiveShadow = true;
+  roadsZ.receiveShadow = true;
+  roadsX.castShadow = false;
+  roadsZ.castShadow = false;
   worldGroup.add(roadsX, roadsZ);
+  worldGroup.userData.reflectiveTargets = [roadsX, roadsZ];
 
   const sidewalkGeo = new THREE.PlaneGeometry(WORLD_SIZE, SIDEWALK_WIDTH);
   const swX = new THREE.InstancedMesh(sidewalkGeo, shared.sidewalk, 14);
@@ -207,15 +313,31 @@ function addGroundAndCoast(worldGroup, scene) {
   let swi = 0;
   for (let i = -3; i <= 3; i++) {
     const z = i * ROAD_GAP;
-    tempObject.position.set(0, -0.085, z + ROAD_WIDTH / 2 + SIDEWALK_WIDTH / 2); tempObject.rotation.set(-Math.PI / 2, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); swX.setMatrixAt(swi++, tempObject.matrix);
-    tempObject.position.set(0, -0.085, z - ROAD_WIDTH / 2 - SIDEWALK_WIDTH / 2); tempObject.rotation.set(-Math.PI / 2, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); swX.setMatrixAt(swi++, tempObject.matrix);
+    tempObject.position.set(0, -0.085, z + ROAD_WIDTH / 2 + SIDEWALK_WIDTH / 2);
+    tempObject.rotation.set(-Math.PI / 2, 0, 0);
+    tempObject.scale.set(1, 1, 1);
+    tempObject.updateMatrix();
+    swX.setMatrixAt(swi, tempObject.matrix);
+
+    tempObject.position.set(0, -0.085, z - ROAD_WIDTH / 2 - SIDEWALK_WIDTH / 2);
+    tempObject.updateMatrix();
+    swX.setMatrixAt(swi + 1, tempObject.matrix);
+
     const x = i * ROAD_GAP;
-    tempObject.position.set(x + ROAD_WIDTH / 2 + SIDEWALK_WIDTH / 2, -0.084, 0); tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); swZ.setMatrixAt(swi, tempObject.matrix);
-    tempObject.position.set(x - ROAD_WIDTH / 2 - SIDEWALK_WIDTH / 2, -0.083, 0); tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); swZ.setMatrixAt(swi + 1, tempObject.matrix);
+    tempObject.position.set(x + ROAD_WIDTH / 2 + SIDEWALK_WIDTH / 2, -0.084, 0);
+    tempObject.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+    tempObject.updateMatrix();
+    swZ.setMatrixAt(swi, tempObject.matrix);
+
+    tempObject.position.set(x - ROAD_WIDTH / 2 - SIDEWALK_WIDTH / 2, -0.083, 0);
+    tempObject.updateMatrix();
+    swZ.setMatrixAt(swi + 1, tempObject.matrix);
     swi += 2;
   }
-  swX.instanceMatrix.needsUpdate = true; swZ.instanceMatrix.needsUpdate = true;
-  swX.receiveShadow = true; swZ.receiveShadow = true;
+  swX.instanceMatrix.needsUpdate = true;
+  swZ.instanceMatrix.needsUpdate = true;
+  swX.receiveShadow = true;
+  swZ.receiveShadow = true;
   worldGroup.add(swX, swZ);
 
   const dashGeo = new THREE.BoxGeometry(3.2, 0.035, 0.16);
@@ -224,26 +346,55 @@ function addGroundAndCoast(worldGroup, scene) {
   let d = 0;
   for (let laneIndex = -3; laneIndex <= 3; laneIndex++) {
     for (let k = -8; k < 8; k++) {
-      tempObject.position.set(k * 15 + 7.5, -0.06, laneIndex * ROAD_GAP); tempObject.rotation.set(0, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); dashes.setMatrixAt(d++, tempObject.matrix);
-      tempObject.position.set(laneIndex * ROAD_GAP, -0.06, k * 15 + 7.5); tempObject.rotation.set(0, Math.PI / 2, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); dashes.setMatrixAt(d++, tempObject.matrix);
+      tempObject.position.set(k * 15 + 7.5, -0.06, laneIndex * ROAD_GAP);
+      tempObject.rotation.set(0, 0, 0);
+      tempObject.scale.set(1, 1, 1);
+      tempObject.updateMatrix();
+      dashes.setMatrixAt(d++, tempObject.matrix);
+
+      tempObject.position.set(laneIndex * ROAD_GAP, -0.06, k * 15 + 7.5);
+      tempObject.rotation.set(0, Math.PI / 2, 0);
+      tempObject.updateMatrix();
+      dashes.setMatrixAt(d++, tempObject.matrix);
     }
   }
-  dashes.count = d; dashes.instanceMatrix.needsUpdate = true; worldGroup.add(dashes);
+  dashes.count = d;
+  dashes.instanceMatrix.needsUpdate = true;
+  dashes.castShadow = false;
+  worldGroup.add(dashes);
 
-  const pierMat = mat(0x8a7969);
+  // Merge static Marina piers and pilings into 2 batched draw calls
+  const pierGeos = [];
+  const pilingGeos = [];
   for (let i = 0; i < 4; i++) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(10, 0.45, 24 + i * 4), pierMat);
-    pier.position.set(-104, 0.05, -78 + i * 50); worldGroup.add(pier);
+    const pg = applyVertexAO(new THREE.BoxGeometry(10, 0.45, 24 + i * 4), { bottomFactor: 0.72, midFactor: 1.0, topFactor: 0.98 });
+    pg.translate(-104, 0.05, -78 + i * 50);
+    pierGeos.push(pg);
     for (let j = 0; j < 5; j++) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(.22, .27, 2.6, 6), shared.trunk);
-      post.position.set(-108.7, -1.0, -86 + i * 50 + j * 5); worldGroup.add(post);
+      const postGeo = applyVertexAO(new THREE.CylinderGeometry(0.22, 0.27, 2.6, 6), { bottomFactor: 0.48, midFactor: 0.9, topFactor: 0.95 });
+      postGeo.translate(-108.7, -1.0, -86 + i * 50 + j * 5);
+      pilingGeos.push(postGeo);
     }
+  }
+  const mergedPiersGeo = mergeGeometries(pierGeos, false);
+  const mergedPilingsGeo = mergeGeometries(pilingGeos, false);
+  pierGeos.forEach((g) => g.dispose());
+  pilingGeos.forEach((g) => g.dispose());
+  if (mergedPiersGeo) {
+    const pierMesh = new THREE.Mesh(mergedPiersGeo, mat(0x8a7969, 0.9, 0.02, { vertexColors: true }));
+    pierMesh.receiveShadow = true;
+    pierMesh.castShadow = false;
+    worldGroup.add(pierMesh);
+  }
+  if (mergedPilingsGeo) {
+    const pilingMesh = new THREE.Mesh(mergedPilingsGeo, mat(0x88654d, 0.92, 0.02, { vertexColors: true }));
+    pilingMesh.castShadow = false;
+    worldGroup.add(pilingMesh);
   }
 
   const tlGeo = new THREE.BoxGeometry(0.5, 1.4, 0.4);
   const tlRed = new THREE.MeshStandardMaterial({ color: 0xff4d4d, emissive: 0x661a1a, emissiveIntensity: 2 });
-  const tlGreen = new THREE.MeshStandardMaterial({ color: 0x4dff4d, emissive: 0x661a1a, emissiveIntensity: 2 });
-  const trafficLights = new THREE.InstancedMesh(tlGeo, tlRed, 24);
+  const trafficLights = new THREE.InstancedMesh(tlGeo, tlRed, 100);
   trafficLights.castShadow = false;
   let tli = 0;
   for (let i = -2; i <= 2; i++) {
@@ -252,58 +403,95 @@ function addGroundAndCoast(worldGroup, scene) {
       const z = j * ROAD_GAP;
       if (Math.abs(x) > 110 || Math.abs(z) > 110) continue;
       const corners = [
-        { x: x - 10, z: z - 10, rot: 0 }, { x: x + 10, z: z - 10, rot: Math.PI / 2 },
-        { x: x + 10, z: z + 10, rot: Math.PI }, { x: x - 10, z: z + 10, rot: -Math.PI / 2 },
+        { x: x - 10, z: z - 10, rot: 0 },
+        { x: x + 10, z: z - 10, rot: Math.PI / 2 },
+        { x: x + 10, z: z + 10, rot: Math.PI },
+        { x: x - 10, z: z + 10, rot: -Math.PI / 2 },
       ];
       for (const c of corners) {
-        tempObject.position.set(c.x, 0.7, c.z); tempObject.rotation.set(0, c.rot, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); trafficLights.setMatrixAt(tli++, tempObject.matrix);
+        if (tli >= 100) break;
+        tempObject.position.set(c.x, 0.7, c.z);
+        tempObject.rotation.set(0, c.rot, 0);
+        tempObject.scale.set(1, 1, 1);
+        tempObject.updateMatrix();
+        trafficLights.setMatrixAt(tli++, tempObject.matrix);
       }
     }
   }
-  trafficLights.count = tli; trafficLights.instanceMatrix.needsUpdate = true;
+  trafficLights.count = tli;
+  trafficLights.instanceMatrix.needsUpdate = true;
   worldGroup.add(trafficLights);
-  worldGroup.userData = worldGroup.userData || {};
   worldGroup.userData.trafficLights = trafficLights;
 }
 
-function addBuildings(worldGroup, scene) {
+function addBuildings(worldGroup, neonCollector) {
   const facadeTex = createFacadeTexture();
+  const buildingGeo = applyVertexAO(new THREE.BoxGeometry(1, 1, 1), { bottomFactor: 0.54, midFactor: 0.96, topFactor: 0.84 });
+  // Matte coastal stucco / masonry material for Marina Crescent, Old Lantern & Palmetto Heights
   const buildingMat = new THREE.MeshStandardMaterial({
     map: facadeTex,
     bumpMap: facadeTex,
     bumpScale: 0.06,
-    roughness: 0.82,
-    metalness: 0.12,
+    roughness: 0.86,
+    metalness: 0.06,
+    vertexColors: true,
   });
-  const litWindowMat = new THREE.MeshStandardMaterial({ map: windowTexLit, emissive: 0xffd29b, emissiveIntensity: 0.6 });
+  // Reflective corporate curtain-wall material for Glassline high-rises (>= 0.25 roughness differentiation)
+  const glassBuildingMat = new THREE.MeshStandardMaterial({
+    map: facadeTex,
+    roughness: 0.28,
+    metalness: 0.48,
+    envMapIntensity: 1.15,
+    vertexColors: true,
+  });
+  const litWindowMat = new THREE.MeshStandardMaterial({ map: windowTexLit, emissive: 0xffd29b, emissiveIntensity: 0.68 });
   const darkWindowMat = new THREE.MeshStandardMaterial({ map: windowTex, emissive: 0x050a10, emissiveIntensity: 0.2 });
+  const windowFrameMat = mat(0x202935, 0.58, 0.22);
 
   const MAX_BUILDINGS_PER_CHUNK = 30;
-  const MAX_WINDOWS_PER_CHUNK = 120;
+  const MAX_WINDOWS_PER_CHUNK = 180;
 
-  // Per-chunk building instanced meshes
   const chunkBuildings = [];
+  const chunkGlassBuildings = [];
   const chunkLitWindows = [];
   const chunkDarkWindows = [];
+  const chunkWindowFrames = [];
   const chunkGroups = [];
+  const chunkDetailGroups = [];
+  const chunkCollisionSlices = Array.from({ length: 16 }, () => []);
 
-  const rand = (min, max) => min + Math.random() * (max - min);
-  const palettes = [0xc4a4a0, 0x91a6b2, 0xc6b78f, 0x9e95ba, 0xb0a49a, 0x849b93];
+  const rand = seededRand(19860517);
 
-  // Create per-chunk groups and instanced meshes
   for (let cz = 0; cz < 4; cz++) {
     for (let cx = 0; cx < 4; cx++) {
       const group = new THREE.Group();
-      const buildings = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), buildingMat, MAX_BUILDINGS_PER_CHUNK);
-      buildings.castShadow = true; buildings.receiveShadow = true;
+      const detailGroup = new THREE.Group();
+
+      const buildings = new THREE.InstancedMesh(buildingGeo, buildingMat, MAX_BUILDINGS_PER_CHUNK);
+      buildings.castShadow = true;
+      buildings.receiveShadow = true;
+
+      const glassBuildings = new THREE.InstancedMesh(buildingGeo, glassBuildingMat, MAX_BUILDINGS_PER_CHUNK);
+      glassBuildings.castShadow = true;
+      glassBuildings.receiveShadow = true;
+
       const litWindows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), litWindowMat, MAX_WINDOWS_PER_CHUNK);
       const darkWindows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), darkWindowMat, MAX_WINDOWS_PER_CHUNK);
-      group.add(buildings, litWindows, darkWindows);
+      const windowFrames = new THREE.InstancedMesh(new THREE.BoxGeometry(1.12, 0.14, 0.12), windowFrameMat, MAX_WINDOWS_PER_CHUNK);
+      litWindows.castShadow = false;
+      darkWindows.castShadow = false;
+      windowFrames.castShadow = false;
+
+      detailGroup.add(litWindows, darkWindows, windowFrames);
+      group.add(buildings, glassBuildings, detailGroup);
       worldGroup.add(group);
       chunkGroups.push(group);
+      chunkDetailGroups.push(detailGroup);
       chunkBuildings.push({ mesh: buildings, count: 0, colors: [] });
+      chunkGlassBuildings.push({ mesh: glassBuildings, count: 0 });
       chunkLitWindows.push({ mesh: litWindows, count: 0 });
       chunkDarkWindows.push({ mesh: darkWindows, count: 0 });
+      chunkWindowFrames.push({ mesh: windowFrames, count: 0 });
     }
   }
 
@@ -313,73 +501,86 @@ function addBuildings(worldGroup, scene) {
     return Math.max(0, Math.min(3, cz)) * 4 + Math.max(0, Math.min(3, cx));
   }
 
-  // Enhanced neon signage system - more varied colors and placements
   const neonMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xffffff,
-    emissiveIntensity: 2.5,
-    roughness: 0.15,
+    emissiveIntensity: 1.65,
+    roughness: 0.18,
   });
+  neonMat.userData = { baseEmissiveIntensity: 1.65 };
+  neonCollector.push(neonMat);
+
   const neonGeo = new THREE.BoxGeometry(1, 0.2, 0.2);
   const neonStrips = new THREE.InstancedMesh(neonGeo, neonMat, 96);
-  // Expanded neon palette for richer Vice City nights
-  const neonPalette = [0x00f0ff, 0xff3fa4, 0xffb347, 0x7b61ff, 0x44ff88, 0xffdd44, 0xff66aa];
+  neonStrips.castShadow = false;
+  const neonPalette = [0xffbd91, 0xff7fa8, 0x5eead4, 0xb7a0ff, 0x73c2d9, 0xffd185];
   let neonCount = 0;
-  
-  // Neon tube sign geometry (vertical signs like real storefronts)
+
   const neonSignMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xffffff,
-    emissiveIntensity: 3.0,
-    roughness: 0.1,
+    emissiveIntensity: 1.85,
+    roughness: 0.14,
   });
+  neonSignMat.userData = { baseEmissiveIntensity: 1.85 };
+  neonCollector.push(neonSignMat);
+
   const neonSignGeo = new THREE.BoxGeometry(0.15, 1.8, 0.8);
   const neonSigns = new THREE.InstancedMesh(neonSignGeo, neonSignMat, 32);
+  neonSigns.castShadow = false;
   let neonSignCount = 0;
 
-  const crownMat = mat(0x3b4859, 0.72, 0.18);
-  const crownGeo = new THREE.BoxGeometry(1, 1, 1);
+  const crownMat = mat(0x28384c, 0.72, 0.18, { vertexColors: true });
+  const crownGeo = applyVertexAO(new THREE.BoxGeometry(1, 1, 1), { bottomFactor: 0.65, midFactor: 0.95, topFactor: 0.88 });
   const crowns = new THREE.InstancedMesh(crownGeo, crownMat, 48);
   crowns.castShadow = true;
+  crowns.receiveShadow = true;
   let crownCount = 0;
-
-  let bCount = 0;
 
   for (let bx = -3; bx <= 3; bx++) {
     for (let bz = -3; bz <= 3; bz++) {
       const blockX = bx * ROAD_GAP;
       const blockZ = bz * ROAD_GAP;
       if (Math.abs(blockX) < 32 && Math.abs(blockZ) < 32) continue;
-      if (blockX < -90 && Math.random() < 0.85) continue;
+      if (blockX < -90 && rand(0, 1) < 0.72) continue;
+      // Keep Sunfield airstrip tarmac open in the southeast
+      if (blockX >= 70 && blockZ >= 70) continue;
 
-      const width = rand(9, 17);
-      const depth = rand(9, 17);
-      const height = rand(16, blockX > 55 ? 64 : 44);
-      const x = blockX + rand(-6, 6);
-      const z = blockZ + rand(-6, 6);
+      const districtDef = getDistrictDefinition(blockX, blockZ);
+      const width = rand(9, 16);
+      const depth = rand(9, 16);
+      const height = rand(districtDef.heightRange[0], districtDef.heightRange[1]);
+      const x = blockX + rand(-4.5, 4.5);
+      const z = blockZ + rand(-4.5, 4.5);
 
       if (Math.abs(x % ROAD_GAP) < ROAD_WIDTH / 2 + 2 && Math.abs(z % ROAD_GAP) < ROAD_WIDTH / 2 + 2) continue;
+      if (isPointInAlley(x, z, Math.max(width, depth) * 0.5 + 1.6)) continue;
 
       const ci = chunkIndexFor(x, z);
-      const cb = chunkBuildings[ci];
+      const isGlassline = districtDef.id === 'district.glassline';
+      const cb = isGlassline ? chunkGlassBuildings[ci] : chunkBuildings[ci];
       if (cb.count >= MAX_BUILDINGS_PER_CHUNK) continue;
 
       tempObject.position.set(x, height / 2 - 0.1, z);
-      tempObject.rotation.set(0, Math.round(Math.random() * 3) * Math.PI / 2, 0);
-      tempObject.scale.set(width, height, depth); tempObject.updateMatrix();
+      tempObject.rotation.set(0, 0, 0);
+      tempObject.scale.set(width, height, depth);
+      tempObject.updateMatrix();
       cb.mesh.setMatrixAt(cb.count, tempObject.matrix);
 
-      const palette = palettes[Math.floor(Math.random() * palettes.length)];
-      const tint = new THREE.Color(palette); tint.multiplyScalar(rand(0.85, 1.1));
+      const palette = districtDef.palette[Math.floor(rand(0, districtDef.palette.length))];
+      const tint = new THREE.Color(palette);
+      tint.multiplyScalar(rand(0.88, 1.08));
       cb.mesh.setColorAt(cb.count, tint);
-      cb.colors.push(tint);
+      if (cb.colors) cb.colors.push(tint);
       cb.count++;
 
-      buildingCollision.push({ x, z, hx: width * 0.5 + 1.2, hz: depth * 0.5 + 1.2, h: height });
+      const boxRecord = { x, z, hx: width * 0.5 + 1.2, hz: depth * 0.5 + 1.2, h: height, chunkIdx: ci };
+      buildingCollision.push(boxRecord);
+      chunkCollisionSlices[ci].push(boxRecord);
 
-      // Neon rooftop / mid-rise trim on select buildings for Vice City bloom
-      if (neonCount < 96 && (height > 26 || Math.random() < 0.5)) {
-        const neonColor = new THREE.Color(neonPalette[neonCount % neonPalette.length]);
+      if (neonCount < 96 && (rand(0, 1) < districtDef.neonDensity || height > 28)) {
+        const accents = districtDef.accentPalette || neonPalette;
+        const neonColor = new THREE.Color(accents[neonCount % accents.length]);
         tempObject.position.set(x, height - 0.5, z + depth * 0.5 + 0.06);
         tempObject.rotation.set(0, 0, 0);
         tempObject.scale.set(width * 0.78, 1, 1);
@@ -387,10 +588,9 @@ function addBuildings(worldGroup, scene) {
         neonStrips.setMatrixAt(neonCount, tempObject.matrix);
         neonStrips.setColorAt(neonCount, neonColor);
         neonCount++;
-        
-        // Sometimes add a second neon strip on different face
-        if (neonCount < 96 && Math.random() < 0.4) {
-          const neonColor2 = new THREE.Color(neonPalette[(neonCount + 2) % neonPalette.length]);
+
+        if (neonCount < 96 && rand(0, 1) < 0.4) {
+          const neonColor2 = new THREE.Color(accents[(neonCount + 1) % accents.length]);
           tempObject.position.set(x, height - 0.5, z - depth * 0.5 - 0.06);
           tempObject.rotation.set(0, Math.PI, 0);
           tempObject.scale.set(width * 0.6, 1, 1);
@@ -400,11 +600,11 @@ function addBuildings(worldGroup, scene) {
           neonCount++;
         }
       }
-      
-      // Neon vertical storefront signs on some buildings
-      if (neonSignCount < 32 && height > 18 && Math.random() < 0.35) {
-        const signColor = new THREE.Color(neonPalette[(neonSignCount + 3) % neonPalette.length]);
-        tempObject.position.set(x + width * 0.4, height * 0.6, z + depth * 0.5 + 0.1);
+
+      if (neonSignCount < 32 && height > 14 && rand(0, 1) < districtDef.neonDensity * 0.45) {
+        const accents = districtDef.accentPalette || neonPalette;
+        const signColor = new THREE.Color(accents[(neonSignCount + 2) % accents.length]);
+        tempObject.position.set(x + width * 0.4, Math.min(8.5, height * 0.5), z + depth * 0.5 + 0.12);
         tempObject.rotation.set(0, 0, 0);
         tempObject.scale.set(1, 1, 1);
         tempObject.updateMatrix();
@@ -413,8 +613,7 @@ function addBuildings(worldGroup, scene) {
         neonSignCount++;
       }
 
-      // Stepped Art Deco rooftop penthouse / spire on tall towers
-      if (crownCount < 48 && height > 28) {
+      if (crownCount < 48 && height > 26) {
         const cw = width * 0.52;
         const cd = depth * 0.52;
         const ch = 2.8 + (height % 5);
@@ -425,63 +624,86 @@ function addBuildings(worldGroup, scene) {
         crowns.setMatrixAt(crownCount++, tempObject.matrix);
       }
 
+      // Ground-floor & lower-story window details + mullions in world space
       const faces = [
-        { nx: 1, nz: 0, ox: width / 2, oz: 0, rotY: 0 },
-        { nx: -1, nz: 0, ox: -width / 2, oz: 0, rotY: Math.PI },
-        { nx: 0, nz: 1, ox: 0, oz: depth / 2, rotY: Math.PI / 2 },
-        { nx: 0, nz: -1, ox: 0, oz: -depth / 2, rotY: -Math.PI / 2 },
+        { nx: 0, nz: 1, rotY: 0, span: width, halfD: depth * 0.5 },
+        { nx: 0, nz: -1, rotY: Math.PI, span: width, halfD: depth * 0.5 },
+        { nx: 1, nz: 0, rotY: Math.PI / 2, span: depth, halfD: width * 0.5 },
+        { nx: -1, nz: 0, rotY: -Math.PI / 2, span: depth, halfD: width * 0.5 },
       ];
-      const winW = 1.4; const winH = 1.8;
-      const winSpacingX = 2.2; const winSpacingZ = 2.6;
-      const rows = Math.floor(height / winSpacingZ);
-      const colsX = Math.floor(width / winSpacingX);
-      const colsZ = Math.floor(depth / winSpacingX);
+      const winW = 1.35;
+      const winH = 1.85;
+      const colsStep = 3.2;
+      const rowsStep = 4.2;
+      const maxRows = Math.min(4, Math.floor((height - 3) / rowsStep));
 
       for (const face of faces) {
-        const winCols = face.nx !== 0 ? colsX : colsZ;
-        for (let r = 1; r < rows; r++) {
-          const wy = -height / 2 + 2.5 + r * winSpacingZ;
+        const winCols = Math.max(1, Math.floor((face.span - 2.4) / colsStep));
+        for (let r = 0; r < maxRows; r++) {
+          const wy = 2.6 + r * rowsStep;
           for (let c = 0; c < winCols; c++) {
-            const wx = face.nx !== 0 ? -width / 2 + 1.5 + c * winSpacingX : -depth / 2 + 1.5 + c * winSpacingX;
-            const lit = Math.random() < 0.3;
-            const ox = face.ox + face.nx * (wx + 0.05);
-            const oz = face.oz + face.nz * (wx + 0.05);
-            const oy = wy + winH / 2;
-            tempObject.position.set(ox, oy, oz);
-            tempObject.rotation.set(0, face.rotY, 0);
-            tempObject.scale.set(winW, winH, 1); tempObject.updateMatrix();
+            const localAlong = -((winCols - 1) * colsStep) * 0.5 + c * colsStep;
+            const wx = x + (face.nx !== 0 ? face.nx * (face.halfD + 0.04) : localAlong);
+            const wz = z + (face.nz !== 0 ? face.nz * (face.halfD + 0.04) : localAlong);
+
+            const lit = rand(0, 1) < 0.42;
             const target = lit ? chunkLitWindows[ci] : chunkDarkWindows[ci];
             if (target.count < MAX_WINDOWS_PER_CHUNK) {
-              if (lit) target.mesh.setMatrixAt(target.count++, tempObject.matrix);
-              else target.mesh.setMatrixAt(target.count++, tempObject.matrix);
+              tempObject.position.set(wx, wy, wz);
+              tempObject.rotation.set(0, face.rotY, 0);
+              tempObject.scale.set(winW, winH, 1);
+              tempObject.updateMatrix();
+              target.mesh.setMatrixAt(target.count++, tempObject.matrix);
+            }
+
+            const wf = chunkWindowFrames[ci];
+            if (wf.count < MAX_WINDOWS_PER_CHUNK) {
+              tempObject.position.set(wx, wy - winH * 0.5 - 0.08, wz);
+              tempObject.rotation.set(0, face.rotY, 0);
+              tempObject.scale.set(winW, 1, 1);
+              tempObject.updateMatrix();
+              wf.mesh.setMatrixAt(wf.count++, tempObject.matrix);
             }
           }
         }
       }
-
-      bCount++;
     }
   }
 
-  // Finalize counts
   for (let i = 0; i < chunkBuildings.length; i++) {
     const cb = chunkBuildings[i];
     cb.mesh.count = cb.count;
     cb.mesh.instanceMatrix.needsUpdate = true;
+    cb.mesh.computeBoundingSphere();
     if (cb.mesh.instanceColor) cb.mesh.instanceColor.needsUpdate = true;
+
+    const cgb = chunkGlassBuildings[i];
+    cgb.mesh.count = cgb.count;
+    cgb.mesh.instanceMatrix.needsUpdate = true;
+    cgb.mesh.computeBoundingSphere();
+    if (cgb.mesh.instanceColor) cgb.mesh.instanceColor.needsUpdate = true;
+
     const clw = chunkLitWindows[i];
     clw.mesh.count = clw.count;
     clw.mesh.instanceMatrix.needsUpdate = true;
+    clw.mesh.computeBoundingSphere();
+
     const cdw = chunkDarkWindows[i];
     cdw.mesh.count = cdw.count;
     cdw.mesh.instanceMatrix.needsUpdate = true;
+    cdw.mesh.computeBoundingSphere();
+
+    const cwf = chunkWindowFrames[i];
+    cwf.mesh.count = cwf.count;
+    cwf.mesh.instanceMatrix.needsUpdate = true;
+    cwf.mesh.computeBoundingSphere();
   }
 
   neonStrips.count = neonCount;
   neonStrips.instanceMatrix.needsUpdate = true;
   if (neonStrips.instanceColor) neonStrips.instanceColor.needsUpdate = true;
   worldGroup.add(neonStrips);
-  
+
   neonSigns.count = neonSignCount;
   neonSigns.instanceMatrix.needsUpdate = true;
   if (neonSigns.instanceColor) neonSigns.instanceColor.needsUpdate = true;
@@ -494,6 +716,9 @@ function addBuildings(worldGroup, scene) {
   worldGroup.userData = worldGroup.userData || {};
   worldGroup.userData.chunkBuildings = chunkBuildings;
   worldGroup.userData.chunkGroups = chunkGroups;
+  worldGroup.userData.chunkDetailGroups = chunkDetailGroups;
+  worldGroup.userData.chunkCollisionSlices = chunkCollisionSlices;
+  worldGroup.userData.litWindowMat = litWindowMat;
   worldGroup.userData.neonStrips = neonStrips;
 }
 
@@ -503,80 +728,114 @@ function addPalm(x, z, scale = 1) {
 
 function buildPalmInstances(worldGroup) {
   if (!palmRecords.length) return;
-  const trunkGeo = new THREE.CylinderGeometry(.22, .36, 5.2, 7);
-  const leafGeo = new THREE.ConeGeometry(.45, 4.8, 5, 1);
-  const trunks = new THREE.InstancedMesh(trunkGeo, shared.trunk, palmRecords.length);
-  const leaves = new THREE.InstancedMesh(leafGeo, shared.palm, palmRecords.length * 7);
-  trunks.castShadow = false; leaves.castShadow = false;
+  const trunkGeo = applyVertexAO(new THREE.CylinderGeometry(0.22, 0.36, 5.2, 7), { bottomFactor: 0.55, midFactor: 0.92, topFactor: 0.85 });
+  const leafGeo = new THREE.ConeGeometry(0.45, 4.8, 5, 1);
+  const trunkMat = mat(0x88654d, 0.9, 0.02, { vertexColors: true });
+  const palmMat = mat(0xffffff, 0.78, 0.02);
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, palmRecords.length);
+  const leaves = new THREE.InstancedMesh(leafGeo, palmMat, palmRecords.length * 7);
+  trunks.castShadow = false;
+  leaves.castShadow = false;
   let leafIndex = 0;
+  const leafTints = [0x245d4e, 0x2d6b58, 0x1f5244, 0x35735c];
+  const colorScratch = new THREE.Color();
   for (let i = 0; i < palmRecords.length; i++) {
     const p = palmRecords[i];
     tempObject.position.set(p.x, 2.5 * p.scale, p.z);
-    tempObject.rotation.set(0, 0, p.lean); tempObject.scale.set(p.scale, p.scale, p.scale); tempObject.updateMatrix();
+    tempObject.rotation.set(0, 0, p.lean);
+    tempObject.scale.set(p.scale, p.scale, p.scale);
+    tempObject.updateMatrix();
     trunks.setMatrixAt(i, tempObject.matrix);
+    colorScratch.setHex(leafTints[i % leafTints.length]);
     for (let j = 0; j < 7; j++) {
       const a = (j / 7) * Math.PI * 2;
       tempObject.position.set(p.x + Math.cos(a) * 1.65 * p.scale, 5.15 * p.scale, p.z + Math.sin(a) * 1.65 * p.scale);
-      tempObject.rotation.set(Math.sin(a) * .72, a, -Math.cos(a) * .72);
-      tempObject.scale.set(p.scale, p.scale, p.scale); tempObject.updateMatrix();
-      leaves.setMatrixAt(leafIndex++, tempObject.matrix);
+      tempObject.rotation.set(Math.sin(a) * 0.72, a, -Math.cos(a) * 0.72);
+      tempObject.scale.set(p.scale, p.scale, p.scale);
+      tempObject.updateMatrix();
+      leaves.setMatrixAt(leafIndex, tempObject.matrix);
+      leaves.setColorAt(leafIndex, colorScratch);
+      leafIndex++;
     }
   }
-  trunks.instanceMatrix.needsUpdate = true; leaves.instanceMatrix.needsUpdate = true;
+  trunks.instanceMatrix.needsUpdate = true;
+  leaves.instanceMatrix.needsUpdate = true;
+  if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
+  trunks.computeBoundingSphere();
+  leaves.computeBoundingSphere();
   worldGroup.add(trunks, leaves);
 }
 
-function addStreetlights(worldGroup, scene) {
-  const poleGeo = new THREE.CylinderGeometry(.09, .13, 5.6, 6);
-  const poleMat = mat(0x34414a, .5, .38);
-  const armGeo = new THREE.BoxGeometry(1.7, .12, .12);
-  const lampGeo = new THREE.SphereGeometry(.24, 8, 6);
-  // Warmer, brighter streetlamp glow for better night ambiance
-  const lampMat = new THREE.MeshStandardMaterial({ 
-    color: 0xffd29b, 
-    emissive: 0xff8c42, 
+function addStreetlights(worldGroup) {
+  const poleGeo = new THREE.CylinderGeometry(0.09, 0.13, 5.6, 6);
+  const poleMat = mat(0x34414a, 0.5, 0.38);
+  const armGeo = new THREE.BoxGeometry(1.7, 0.12, 0.12);
+  const lampGeo = new THREE.SphereGeometry(0.24, 8, 6);
+  const lampMat = new THREE.MeshStandardMaterial({
+    color: 0xffd29b,
+    emissive: 0xff8c42,
     emissiveIntensity: 2.0,
-    roughness: 0.3
+    roughness: 0.3,
   });
-  const lampGlowMat = new THREE.MeshBasicMaterial({ 
-    color: 0xffaa66, 
-    transparent: true, 
-    opacity: 0.15,
-    side: THREE.DoubleSide
+  const lampGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xffaa66,
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
   });
   const lampGlowGeo = new THREE.SphereGeometry(0.8, 8, 6);
 
   const positions = [];
-  const rand = (min, max) => min + Math.random() * (max - min);
-  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
-    if (Math.random() < 0.3) continue;
-    positions.push({ x: i * ROAD_GAP + (i > 0 ? 8.3 : -8.3), z: j * ROAD_GAP + (j > 0 ? 8.3 : -8.3) });
+  for (let i = -3; i <= 3; i++) {
+    for (let j = -3; j <= 3; j++) {
+      if ((i + j) % 2 !== 0 && Math.random() < 0.4) continue;
+      positions.push({ x: i * ROAD_GAP + (i > 0 ? 8.3 : -8.3), z: j * ROAD_GAP + (j > 0 ? 8.3 : -8.3) });
+    }
   }
 
   const poles = new THREE.InstancedMesh(poleGeo, poleMat, positions.length);
   const arms = new THREE.InstancedMesh(armGeo, poleMat, positions.length);
   const lamps = new THREE.InstancedMesh(lampGeo, lampMat, positions.length);
-  positions.forEach((p, i) => {
-    tempObject.position.set(p.x, 2.8, p.z); tempObject.rotation.set(0, 0, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); poles.setMatrixAt(i, tempObject.matrix);
-    tempObject.position.set(p.x + (p.x > 0 ? 1.45 : -1.45), 5.35, p.z); tempObject.updateMatrix(); arms.setMatrixAt(i, tempObject.matrix);
-    tempObject.position.set(p.x + (p.x > 0 ? 2.9 : -2.9), 5.2, p.z); tempObject.updateMatrix(); lamps.setMatrixAt(i, tempObject.matrix);
-  });
-  poles.instanceMatrix.needsUpdate = true; arms.instanceMatrix.needsUpdate = true; lamps.instanceMatrix.needsUpdate = true;
-  worldGroup.add(poles, arms, lamps);
+  const glowHalos = new THREE.InstancedMesh(lampGlowGeo, lampGlowMat, positions.length);
+  poles.castShadow = false;
+  arms.castShadow = false;
+  lamps.castShadow = false;
+  glowHalos.castShadow = false;
 
   const lampLights = [];
-  positions.forEach((p) => {
-    // Brighter point light for better night illumination
+  positions.forEach((p, i) => {
+    const ox = p.x > 0 ? 1.45 : -1.45;
+    const lx = p.x + (p.x > 0 ? 2.9 : -2.9);
+    tempObject.position.set(p.x, 2.8, p.z);
+    tempObject.rotation.set(0, 0, 0);
+    tempObject.scale.set(1, 1, 1);
+    tempObject.updateMatrix();
+    poles.setMatrixAt(i, tempObject.matrix);
+
+    tempObject.position.set(p.x + ox, 5.35, p.z);
+    tempObject.updateMatrix();
+    arms.setMatrixAt(i, tempObject.matrix);
+
+    tempObject.position.set(lx, 5.2, p.z);
+    tempObject.updateMatrix();
+    lamps.setMatrixAt(i, tempObject.matrix);
+
+    tempObject.position.set(lx, 5.1, p.z);
+    tempObject.updateMatrix();
+    glowHalos.setMatrixAt(i, tempObject.matrix);
+
     const glow = new THREE.PointLight(0xff9944, 0, 18, 2);
-    glow.position.set(p.x + (p.x > 0 ? 2.9 : -2.9), 5.1, p.z);
+    glow.position.set(lx, 5.1, p.z);
     worldGroup.add(glow);
     lampLights.push(glow);
-    
-    // Add visible glow sphere around lamp
-    const glowSphere = new THREE.Mesh(lampGlowGeo, lampGlowMat);
-    glowSphere.position.set(p.x + (p.x > 0 ? 2.9 : -2.9), 5.1, p.z);
-    worldGroup.add(glowSphere);
   });
+
+  poles.instanceMatrix.needsUpdate = true;
+  arms.instanceMatrix.needsUpdate = true;
+  lamps.instanceMatrix.needsUpdate = true;
+  glowHalos.instanceMatrix.needsUpdate = true;
+  worldGroup.add(poles, arms, lamps, glowHalos);
+
   worldGroup.userData = worldGroup.userData || {};
   worldGroup.userData.streetlightLights = lampLights;
 }
@@ -584,6 +843,7 @@ function addStreetlights(worldGroup, scene) {
 function addStreetFurniture(worldGroup) {
   const rand = (min, max) => min + Math.random() * (max - min);
 
+  // 1. Benches (InstancedMesh)
   const benchGeo = new THREE.BoxGeometry(1.6, 0.5, 0.7);
   const benchMat = mat(0x5d6574, 0.8);
   const benchRecords = [];
@@ -595,11 +855,84 @@ function addStreetFurniture(worldGroup) {
     benchRecords.push({ x: z - 4, z: 108, rot: Math.PI });
   }
   const benches = new THREE.InstancedMesh(benchGeo, benchMat, benchRecords.length);
+  benches.castShadow = false;
   benchRecords.forEach((b, i) => {
-    tempObject.position.set(b.x, 0.25, b.z); tempObject.rotation.set(0, b.rot, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); benches.setMatrixAt(i, tempObject.matrix);
+    tempObject.position.set(b.x, 0.25, b.z);
+    tempObject.rotation.set(0, b.rot, 0);
+    tempObject.scale.set(1, 1, 1);
+    tempObject.updateMatrix();
+    benches.setMatrixAt(i, tempObject.matrix);
   });
-  benches.instanceMatrix.needsUpdate = true; worldGroup.add(benches);
+  benches.instanceMatrix.needsUpdate = true;
+  worldGroup.add(benches);
 
+  // 2. Sidewalk Trash Bins (InstancedMesh)
+  const binGeo = new THREE.CylinderGeometry(0.26, 0.23, 0.78, 8);
+  const binMat = mat(0x283642, 0.65, 0.35);
+  const binRecords = [];
+  for (let i = -2; i <= 2; i++) {
+    for (let j = -2; j <= 2; j++) {
+      binRecords.push({ x: i * ROAD_GAP + 8.6, z: j * ROAD_GAP - 9.2 });
+    }
+  }
+  const bins = new THREE.InstancedMesh(binGeo, binMat, binRecords.length);
+  bins.castShadow = false;
+  binRecords.forEach((b, i) => {
+    tempObject.position.set(b.x, 0.39, b.z);
+    tempObject.rotation.set(0, 0, 0);
+    tempObject.scale.set(1, 1, 1);
+    tempObject.updateMatrix();
+    bins.setMatrixAt(i, tempObject.matrix);
+  });
+  bins.instanceMatrix.needsUpdate = true;
+  worldGroup.add(bins);
+
+  // 3. Traffic Cones along Marina & Stunt Approach corners (InstancedMesh)
+  const coneGeo = new THREE.ConeGeometry(0.24, 0.68, 7);
+  const coneMat = new THREE.MeshStandardMaterial({ color: 0xff6229, roughness: 0.42, metalness: 0.05 });
+  const coneSpots = [
+    [-97, -28], [-97, -20], [-97, 22], [-97, 30],
+    [-4, -63], [4, -63], [56, 27], [64, 27],
+    [-86, -24], [-94, -24], [0, -75], [60, 38],
+  ];
+  const cones = new THREE.InstancedMesh(coneGeo, coneMat, coneSpots.length);
+  cones.castShadow = false;
+  coneSpots.forEach(([cx, cz], i) => {
+    tempObject.position.set(cx, 0.34, cz);
+    tempObject.rotation.set(0, 0, 0);
+    tempObject.scale.set(1, 1, 1);
+    tempObject.updateMatrix();
+    cones.setMatrixAt(i, tempObject.matrix);
+  });
+  cones.instanceMatrix.needsUpdate = true;
+  worldGroup.add(cones);
+
+  // 4. Distant Crowd Silhouettes along Promenade & Plaza perimeter (InstancedMesh)
+  const crowdGeo = new THREE.CapsuleGeometry(0.22, 1.05, 3, 5);
+  const crowdMat = mat(0x2a3548, 0.9, 0.02);
+  const crowdCount = 44;
+  const crowdSilhouettes = new THREE.InstancedMesh(crowdGeo, crowdMat, crowdCount);
+  crowdSilhouettes.castShadow = false;
+  const crowdColors = [0x263244, 0x3b354f, 0x2f434a, 0x4b3847];
+  const cc = new THREE.Color();
+  for (let i = 0; i < crowdCount; i++) {
+    const px = i < 28 ? -113 + rand(-5, 5) : rand(-42, 42);
+    const pz = i < 28 ? -105 + i * 7.4 : (i % 2 === 0 ? -109 : 109);
+    const sc = rand(0.9, 1.12);
+    tempObject.position.set(px, 0.8 * sc, pz);
+    tempObject.rotation.set(0, rand(0, Math.PI * 2), 0);
+    tempObject.scale.set(sc, sc, sc);
+    tempObject.updateMatrix();
+    crowdSilhouettes.setMatrixAt(i, tempObject.matrix);
+    cc.setHex(crowdColors[i % crowdColors.length]);
+    crowdSilhouettes.setColorAt(i, cc);
+  }
+  crowdSilhouettes.instanceMatrix.needsUpdate = true;
+  if (crowdSilhouettes.instanceColor) crowdSilhouettes.instanceColor.needsUpdate = true;
+  crowdSilhouettes.computeBoundingSphere();
+  worldGroup.add(crowdSilhouettes);
+
+  // 5. Palms along beachfront & inner avenues
   for (let i = 0; i < 26; i++) {
     const x = -112 + Math.random() * 24;
     const z = -112 + i * 10 + rand(-3, 3);
@@ -614,21 +947,43 @@ function addStreetFurniture(worldGroup) {
 }
 
 function addMarinaSign(worldGroup) {
-  const signCanvas = document.createElement('canvas'); signCanvas.width = 512; signCanvas.height = 128;
-  const sctx = signCanvas.getContext('2d'); sctx.fillStyle = '#172b39'; sctx.fillRect(0, 0, 512, 128); sctx.strokeStyle = '#ffb58d'; sctx.lineWidth = 5; sctx.strokeRect(5, 5, 502, 118);
-  sctx.fillStyle = '#ffe0bd'; sctx.font = '800 43px Arial'; sctx.textAlign = 'center'; sctx.fillText('SOLARA MARINA', 256, 78);
-  const signTexture = new THREE.CanvasTexture(signCanvas); signTexture.colorSpace = THREE.SRGBColorSpace;
-  const board = new THREE.Mesh(new THREE.BoxGeometry(13, 0.12, 2.8), mat(0x263b48)); board.position.set(-78, 6, -112); worldGroup.add(board);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(12.8, 2.4), new THREE.MeshBasicMaterial({ map: signTexture })); sign.position.set(-78, 6, -110.54); worldGroup.add(sign);
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512;
+  signCanvas.height = 128;
+  const sctx = signCanvas.getContext('2d');
+  sctx.fillStyle = '#172b39';
+  sctx.fillRect(0, 0, 512, 128);
+  sctx.strokeStyle = '#ffb58d';
+  sctx.lineWidth = 5;
+  sctx.strokeRect(5, 5, 502, 118);
+  sctx.fillStyle = '#ffe0bd';
+  sctx.font = '800 43px Arial';
+  sctx.textAlign = 'center';
+  sctx.fillText('SOLARA MARINA', 256, 78);
+  const signTexture = new THREE.CanvasTexture(signCanvas);
+  signTexture.colorSpace = THREE.SRGBColorSpace;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(13, 0.12, 2.8), mat(0x263b48));
+  board.position.set(-78, 6, -112);
+  worldGroup.add(board);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(12.8, 2.4), new THREE.MeshBasicMaterial({ map: signTexture }));
+  sign.position.set(-78, 6, -110.54);
+  worldGroup.add(sign);
 
-  // Neon Oceanfront Club Sign
-  const clubCanvas = document.createElement('canvas'); clubCanvas.width = 512; clubCanvas.height = 128;
+  const clubCanvas = document.createElement('canvas');
+  clubCanvas.width = 512;
+  clubCanvas.height = 128;
   const cctx = clubCanvas.getContext('2d');
-  cctx.fillStyle = '#140c24'; cctx.fillRect(0, 0, 512, 128);
-  cctx.strokeStyle = '#ff3fa4'; cctx.lineWidth = 6; cctx.strokeRect(6, 6, 500, 116);
-  cctx.fillStyle = '#00f0ff'; cctx.font = '800 42px Arial'; cctx.textAlign = 'center';
+  cctx.fillStyle = '#140c24';
+  cctx.fillRect(0, 0, 512, 128);
+  cctx.strokeStyle = '#ff3fa4';
+  cctx.lineWidth = 6;
+  cctx.strokeRect(6, 6, 500, 116);
+  cctx.fillStyle = '#00f0ff';
+  cctx.font = '800 42px Arial';
+  cctx.textAlign = 'center';
   cctx.fillText('CLUB AFTERGLOW', 256, 78);
-  const clubTex = new THREE.CanvasTexture(clubCanvas); clubTex.colorSpace = THREE.SRGBColorSpace;
+  const clubTex = new THREE.CanvasTexture(clubCanvas);
+  clubTex.colorSpace = THREE.SRGBColorSpace;
   const clubBoard = new THREE.Mesh(new THREE.BoxGeometry(11, 2.4, 0.25), mat(0x161224));
   clubBoard.position.set(-96, 5.2, 42);
   clubBoard.rotation.y = Math.PI / 2;
@@ -638,7 +993,6 @@ function addMarinaSign(worldGroup) {
   clubFace.rotation.y = -Math.PI / 2;
   worldGroup.add(clubFace);
 
-  // Anchored Harbor Yachts in Solara Bay
   const yachtHullMat = new THREE.MeshPhysicalMaterial({ color: 0xf4f6f9, roughness: 0.25, clearcoat: 0.8 });
   const yachtCabinMat = new THREE.MeshStandardMaterial({ color: 0x1e2c3a, roughness: 0.35 });
   const yachtGlowMat = new THREE.MeshStandardMaterial({ color: 0xffdca8, emissive: 0xffb347, emissiveIntensity: 1.8 });
@@ -657,7 +1011,6 @@ function addMarinaSign(worldGroup) {
     worldGroup.add(yacht);
   }
 
-  // Neon Stunt Ramps on Marina & Main Boulevards
   const rampSpecs = [
     { x: -90, z: -24, hx: 3.2, hz: 5.5, height: 2.6 },
     { x: 0, z: -68, hx: 3.2, hz: 5.5, height: 2.8 },
@@ -680,36 +1033,95 @@ function addMarinaSign(worldGroup) {
   }
 }
 
+/**
+ * Adds simplified distant LOD city silhouette impostors around unreachable
+ * outer districts and a coastal breakwater island so the horizon feels vast
+ * without loading full street/window geometry.
+ */
 function addDistantSkyline(worldGroup) {
-  const skylineMat = mat(0x2c3540, 0.95);
-  const skylineGeo = new THREE.BoxGeometry(1, 1, 1);
-  const skyline = new THREE.InstancedMesh(skylineGeo, skylineMat, 12);
+  const skylineGeo = applyVertexAO(new THREE.BoxGeometry(1, 1, 1), { bottomFactor: 0.45, midFactor: 0.85, topFactor: 0.95 });
+  const skylineMat = mat(0x2d3848, 0.96, 0.04, { vertexColors: true });
+  const skyline = new THREE.InstancedMesh(skylineGeo, skylineMat, 56);
+  skyline.castShadow = false;
+  skyline.receiveShadow = false;
+
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff9466 });
+  const beacons = new THREE.InstancedMesh(new THREE.BoxGeometry(0.8, 0.4, 0.8), beaconMat, 24);
+  beacons.castShadow = false;
+
   let si = 0;
-  const farX = [-150, 150];
-  for (const fx of farX) {
-    for (let i = 0; i < 6; i++) {
-      const height = 28 + Math.random() * 42;
-      const depth = 6 + Math.random() * 10;
-      const z = -90 + i * 36 + (Math.random() - 0.5) * 8;
-      tempObject.position.set(fx, height / 2, z);
+  let bi = 0;
+  const tint = new THREE.Color();
+
+  // Eastern high-rise horizon + Northern & Southern perimeter rings
+  const rings = [
+    { axis: 'z', fixed: 162, span: 190, count: 14, hMin: 34, hMax: 84 },
+    { axis: 'z', fixed: 205, span: 230, count: 12, hMin: 42, hMax: 96 },
+    { axis: 'x', fixed: -165, span: 185, count: 12, hMin: 24, hMax: 62 },
+    { axis: 'x', fixed: 165, span: 185, count: 12, hMin: 24, hMax: 62 },
+  ];
+
+  for (const ring of rings) {
+    for (let i = 0; i < ring.count && si < 56; i++) {
+      const along = -ring.span + (i / Math.max(1, ring.count - 1)) * ring.span * 2 + (Math.random() - 0.5) * 10;
+      const height = ring.hMin + Math.random() * (ring.hMax - ring.hMin);
+      const w = 11 + Math.random() * 14;
+      const d = 11 + Math.random() * 14;
+      const px = ring.axis === 'z' ? ring.fixed + (Math.random() - 0.5) * 14 : along;
+      const pz = ring.axis === 'z' ? along : ring.fixed + (Math.random() - 0.5) * 14;
+
+      tempObject.position.set(px, height / 2 - 0.5, pz);
       tempObject.rotation.set(0, 0, 0);
-      tempObject.scale.set(depth, height, depth);
+      tempObject.scale.set(w, height, d);
       tempObject.updateMatrix();
-      skyline.setMatrixAt(si++, tempObject.matrix);
+      skyline.setMatrixAt(si, tempObject.matrix);
+      tint.setHex(i % 3 === 0 ? 0x354356 : 0x263242);
+      skyline.setColorAt(si, tint);
+      si++;
+
+      if (bi < 24 && height > 52) {
+        tempObject.position.set(px, height + 0.2, pz);
+        tempObject.scale.set(1.2, 1, 1.2);
+        tempObject.updateMatrix();
+        beacons.setMatrixAt(bi++, tempObject.matrix);
+      }
     }
   }
-  skyline.count = si; skyline.instanceMatrix.needsUpdate = true;
-  worldGroup.add(skyline);
-  skylineRecords.push(skyline);
+
+  // Far bay breakwater lighthouse silhouette to the west
+  if (si < 56) {
+    tempObject.position.set(-285, 6, -40);
+    tempObject.scale.set(14, 14, 48);
+    tempObject.updateMatrix();
+    skyline.setMatrixAt(si, tempObject.matrix);
+    skyline.setColorAt(si, tint.setHex(0x1f2b3a));
+    si++;
+  }
+
+  skyline.count = si;
+  skyline.instanceMatrix.needsUpdate = true;
+  if (skyline.instanceColor) skyline.instanceColor.needsUpdate = true;
+  skyline.computeBoundingSphere();
+
+  beacons.count = bi;
+  beacons.instanceMatrix.needsUpdate = true;
+  beacons.computeBoundingSphere();
+
+  worldGroup.add(skyline, beacons);
 }
 
-function collidesWithBuildings(pos, radius = 0.65) {
-  if (Math.abs(pos.x) > 120 || Math.abs(pos.z) > 120) return true;
+function collidesWithBuildings(pos, radius = 0.65, { allowWater = false } = {}) {
+  const minX = allowWater ? -242 : -120;
+  if (pos.x < minX || pos.x > 120 || Math.abs(pos.z) > 120) return true;
+  const isFoot = radius < 0.8;
   for (const b of buildingCollision) {
+    if (b.vehicleOnly && isFoot) continue;
     if (Math.abs(pos.x - b.x) < b.hx + radius && Math.abs(pos.z - b.z) < b.hz + radius) return true;
   }
   return false;
 }
+
+export { computeWaterDepthAt, isPointInBoatLaunch };
 
 export class WorldBuilder {
   constructor(worldGroup, scene) {
@@ -718,12 +1130,100 @@ export class WorldBuilder {
   }
 
   build() {
-    addGroundAndCoast(this.worldGroup, this.scene);
-    addBuildings(this.worldGroup, this.scene);
-    addStreetlights(this.worldGroup, this.scene);
+    buildingCollision.length = 0;
+    palmRecords.length = 0;
+    stuntRamps.length = 0;
+
+    const neonMaterials = [];
+    this.worldGroup.userData = this.worldGroup.userData || {};
+    this.worldGroup.userData.neonMaterials = neonMaterials;
+
+    addGroundAndCoast(this.worldGroup);
+    addBuildings(this.worldGroup, neonMaterials);
+    buildPedestrianAlleys(this.worldGroup, buildingCollision, mat);
+    buildModularStorefrontsAndNeon(this.worldGroup, neonMaterials, mat);
+    buildRoadSignage(this.worldGroup, mat);
+    buildInstancedStreetKit(this.worldGroup, buildingCollision, neonMaterials, mat);
+    buildOuterDistrictLandmarks(this.worldGroup, buildingCollision, neonMaterials, mat, addPalm);
+    addStreetlights(this.worldGroup);
     addStreetFurniture(this.worldGroup);
     addDistantSkyline(this.worldGroup);
     addMarinaSign(this.worldGroup);
+  }
+
+  updateTimeOfDayMaterials(neonIntensity, windowIntensity) {
+    const ud = this.worldGroup.userData;
+    if (!ud) return;
+    if (ud.litWindowMat) {
+      ud.litWindowMat.emissiveIntensity = windowIntensity;
+    }
+    if (Array.isArray(ud.neonMaterials)) {
+      const ratio = neonIntensity / 1.65;
+      for (const m of ud.neonMaterials) {
+        if (!m) continue;
+        if (!m.userData || m.userData.baseEmissiveIntensity === undefined) {
+          m.userData = { ...(m.userData || {}), baseEmissiveIntensity: m.emissiveIntensity || 1.2 };
+        }
+        m.emissiveIntensity = m.userData.baseEmissiveIntensity * ratio;
+      }
+    }
+  }
+
+  setWaterQuality(mode = 'medium') {
+    const wu = this.getWaterUniforms();
+    if (wu && wu.uQuality) {
+      wu.uQuality.value = mode === 'low' ? 0.0 : 1.0;
+    }
+  }
+
+  setReflectionMode(mode = 'pmrem') {
+    if (shared.road) {
+      shared.road.envMapIntensity = mode === 'off' ? 0.15 : mode === 'ssr' ? 1.25 : 0.9;
+    }
+  }
+
+  getWaterDepthAt(x, z) {
+    return computeWaterDepthAt(x, z);
+  }
+
+  isBoatLaunchAt(x, z) {
+    return isPointInBoatLaunch(x, z);
+  }
+
+  groundHeightAt(x, z) {
+    let h = 0;
+    for (const isl of CORAL_KEY_ISLANDS) {
+      const dx = (x - isl.x) / Math.max(1, isl.rx);
+      const dz = (z - isl.z) / Math.max(1, isl.rz);
+      const r2 = dx * dx + dz * dz;
+      if (r2 <= 1.0) {
+        h = Math.max(h, isl.height * (1 - r2));
+      }
+    }
+    for (const r of stuntRamps) {
+      const dx = x - r.x;
+      const dz = z - r.z;
+      if (Math.abs(dx) < r.hx && Math.abs(dz) < r.hz) {
+        const t = Math.max(0, Math.min(1, (dz + r.hz) / (r.hz * 2)));
+        h = Math.max(h, t * r.height);
+      }
+    }
+    return h;
+  }
+
+  getCollisionForChunks(activeChunkSet) {
+    const slices = this.worldGroup.userData && this.worldGroup.userData.chunkCollisionSlices;
+    if (!slices || !activeChunkSet || activeChunkSet.size === 0) return buildingCollision;
+    const active = [];
+    for (const chunk of activeChunkSet) {
+      const idx = chunk.cz * 4 + chunk.cx;
+      if (slices[idx]) active.push(...slices[idx]);
+    }
+    return active.length > 0 ? active : buildingCollision;
+  }
+
+  getReflectiveTargets() {
+    return (this.worldGroup.userData && this.worldGroup.userData.reflectiveTargets) || [];
   }
 
   getBuildingCollision() { return buildingCollision; }
@@ -733,5 +1233,10 @@ export class WorldBuilder {
   getStreetlightLights() { return this.worldGroup.userData && this.worldGroup.userData.streetlightLights; }
   getTrafficLights() { return this.worldGroup.userData && this.worldGroup.userData.trafficLights; }
   getChunkGroups() { return this.worldGroup.userData && this.worldGroup.userData.chunkGroups; }
-  collidesWithBuildings(pos, radius) { return collidesWithBuildings(pos, radius); }
+  getChunkDetailGroups() { return this.worldGroup.userData && this.worldGroup.userData.chunkDetailGroups; }
+  collidesWithBuildings(pos, radius, opts) { return collidesWithBuildings(pos, radius, opts); }
+
+  dispose() {
+    disposeObject3DResources(this.worldGroup);
+  }
 }

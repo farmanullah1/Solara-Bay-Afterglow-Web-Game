@@ -1,6 +1,6 @@
-const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+import * as THREE from 'three';
 
-// Clip identity names — stable IDs used by the animator and save/state paths.
+// Clip identity names — stable IDs used by the animator, GLTF brief, and save/state paths.
 export const CLIP = {
   idle: 'idle',
   walk: 'walk',
@@ -19,47 +19,219 @@ export const CLIP = {
   hitReaction: 'hit_reaction',
 };
 
-// Locomotion speed bands (m/s) and base cycle rates for the temporary procedural clips.
-// When authored clips arrive, these become clip metadata instead of the procedural source.
+export const UPPER_BODY_BONES = [
+  'Spine',
+  'Chest',
+  'Neck',
+  'Head',
+  'Shoulder_L',
+  'Shoulder_R',
+  'UpperArm_L',
+  'UpperArm_R',
+  'LowerArm_L',
+  'LowerArm_R',
+];
+
+// Locomotion speed bands (m/s) and base cycle metadata
 export const LOCOMOTION = {
-  [CLIP.idle]:   { min: 0,     max: 0.35, cycleRate: 0,  swingAmp: 0,    transition: 0.25 },
-  [CLIP.walk]:   { min: 0.35,  max: 4.2,  cycleRate: 9,  swingAmp: 0.55, transition: 0.35 },
-  [CLIP.jog]:    { min: 4.2,   max: 7.0,  cycleRate: 12, swingAmp: 0.85, transition: 0.35 },
-  [CLIP.sprint]: { min: 7.0,   max: 100,  cycleRate: 16, swingAmp: 1.1,  transition: 0.4 },
+  [CLIP.idle]:   { min: 0,    max: 0.35, cycleRate: 0,  swingAmp: 0,    transition: 0.22 },
+  [CLIP.walk]:   { min: 0.35, max: 4.2,  cycleRate: 9,  swingAmp: 0.55, transition: 0.26 },
+  [CLIP.jog]:    { min: 4.2,  max: 7.5,  cycleRate: 12, swingAmp: 0.85, transition: 0.28 },
+  [CLIP.sprint]: { min: 7.5,  max: 100,  cycleRate: 16, swingAmp: 1.10, transition: 0.30 },
+  [CLIP.jump]:   { min: 0,    max: 100,  cycleRate: 0,  swingAmp: 0,    transition: 0.16 },
+  [CLIP.crouch]: { min: 0,    max: 10,   cycleRate: 6,  swingAmp: 0.35, transition: 0.24 },
+  [CLIP.prone]:  { min: 0,    max: 5,    cycleRate: 4,  swingAmp: 0.22, transition: 0.32 },
+  [CLIP.turn]:   { min: 0,    max: 6,    cycleRate: 8,  swingAmp: 0.25, transition: 0.18 },
+  [CLIP.start]:  { min: 0,    max: 6,    cycleRate: 10, swingAmp: 0.5,  transition: 0.16 },
+  [CLIP.stop]:   { min: 0,    max: 6,    cycleRate: 6,  swingAmp: 0.2,  transition: 0.18 },
+  [CLIP.stumble]:{ min: 0,    max: 12,   cycleRate: 10, swingAmp: 0.6,  transition: 0.14 },
+  [CLIP.enterVehicle]: { min: 0, max: 10, cycleRate: 0, swingAmp: 0,   transition: 0.20 },
+  [CLIP.exitVehicle]:  { min: 0, max: 10, cycleRate: 0, swingAmp: 0,   transition: 0.20 },
 };
 
-// Temporary procedural clip sources. Replace these with loaded clips once the
-// Blender-authored character exists; until then this is the original rig's animation.
-export function createTemporaryClipSources(rig) {
+const _e = new THREE.Euler();
+const _q = new THREE.Quaternion();
+
+function qTrack(boneName, times, eulerXYZList) {
+  const values = [];
+  for (let i = 0; i < eulerXYZList.length; i++) {
+    const [rx, ry, rz] = eulerXYZList[i];
+    _e.set(rx, ry, rz, 'XYZ');
+    _q.setFromEuler(_e);
+    values.push(_q.x, _q.y, _q.z, _q.w);
+  }
+  return new THREE.QuaternionKeyframeTrack(`${boneName}.quaternion`, times, values);
+}
+
+function posTrack(boneName, times, xyzList) {
+  const values = [];
+  for (let i = 0; i < xyzList.length; i++) {
+    values.push(xyzList[i][0], xyzList[i][1], xyzList[i][2]);
+  }
+  return new THREE.VectorKeyframeTrack(`${boneName}.position`, times, values);
+}
+
+function makeCycleClip(name, duration, ampLeg, ampArm, leanX = 0.04, hipDrop = 0.03) {
+  const t = [0, duration * 0.25, duration * 0.5, duration * 0.75, duration];
+  return new THREE.AnimationClip(name, duration, [
+    posTrack('Hips', t, [
+      [0, 0.86, 0],
+      [0, 0.86 - hipDrop, 0],
+      [0, 0.86, 0],
+      [0, 0.86 - hipDrop, 0],
+      [0, 0.86, 0],
+    ]),
+    qTrack('Spine', t, [[leanX, 0, 0], [leanX, 0.05, 0], [leanX, 0, 0], [leanX, -0.05, 0], [leanX, 0, 0]]),
+    qTrack('Chest', t, [[leanX * 0.5, -0.04, 0], [leanX * 0.5, 0.06, 0], [leanX * 0.5, -0.04, 0], [leanX * 0.5, -0.06, 0], [leanX * 0.5, -0.04, 0]]),
+    qTrack('UpperLeg_L', t, [[0, 0, 0], [ampLeg, 0, 0], [0, 0, 0], [-ampLeg, 0, 0], [0, 0, 0]]),
+    qTrack('UpperLeg_R', t, [[0, 0, 0], [-ampLeg, 0, 0], [0, 0, 0], [ampLeg, 0, 0], [0, 0, 0]]),
+    qTrack('LowerLeg_L', t, [[0.06, 0, 0], [0.42 * ampLeg, 0, 0], [0.06, 0, 0], [0.12, 0, 0], [0.06, 0, 0]]),
+    qTrack('LowerLeg_R', t, [[0.06, 0, 0], [0.12, 0, 0], [0.06, 0, 0], [0.42 * ampLeg, 0, 0], [0.06, 0, 0]]),
+    qTrack('UpperArm_L', t, [[0, 0, 0], [-ampArm, 0, 0], [0, 0, 0], [ampArm, 0, 0], [0, 0, 0]]),
+    qTrack('UpperArm_R', t, [[0, 0, 0], [ampArm, 0, 0], [0, 0, 0], [-ampArm, 0, 0], [0, 0, 0]]),
+    qTrack('LowerArm_L', t, [[-0.25, 0, 0], [-0.45, 0, 0], [-0.25, 0, 0], [-0.15, 0, 0], [-0.25, 0, 0]]),
+    qTrack('LowerArm_R', t, [[-0.25, 0, 0], [-0.15, 0, 0], [-0.25, 0, 0], [-0.45, 0, 0], [-0.25, 0, 0]]),
+  ]);
+}
+
+/**
+ * Generates real THREE.AnimationClip definitions for all 15 required character states
+ * targeting our articulated rig skeleton hierarchy.
+ */
+export function buildProceduralAnimationClips() {
+  const tIdle = [0, 1.1, 2.2];
+  const tPose = [0, 0.5];
+
   return {
-    [CLIP.idle]: { clipId: CLIP.idle, cycleRate: 0, swingAmp: 0 },
-    [CLIP.walk]: { clipId: CLIP.walk, cycleRate: LOCOMOTION[CLIP.walk].cycleRate, swingAmp: LOCOMOTION[CLIP.walk].swingAmp },
-    [CLIP.jog]: { clipId: CLIP.jog, cycleRate: LOCOMOTION[CLIP.jog].cycleRate, swingAmp: LOCOMOTION[CLIP.jog].swingAmp },
-    [CLIP.sprint]: { clipId: CLIP.sprint, cycleRate: LOCOMOTION[CLIP.sprint].cycleRate, swingAmp: LOCOMOTION[CLIP.sprint].swingAmp },
+    [CLIP.idle]: new THREE.AnimationClip(CLIP.idle, 2.2, [
+      posTrack('Hips', tIdle, [[0, 0.86, 0], [0, 0.868, 0], [0, 0.86, 0]]),
+      qTrack('Spine', tIdle, [[0.01, -0.02, 0], [0.03, 0.02, 0], [0.01, -0.02, 0]]),
+      qTrack('Chest', tIdle, [[0.02, 0, 0], [0.05, 0, 0], [0.02, 0, 0]]),
+      qTrack('UpperLeg_L', tIdle, [[0, 0, 0.02], [0, 0, 0.02], [0, 0, 0.02]]),
+      qTrack('UpperLeg_R', tIdle, [[0, 0, -0.02], [0, 0, -0.02], [0, 0, -0.02]]),
+      qTrack('LowerLeg_L', tIdle, [[0.03, 0, 0], [0.03, 0, 0], [0.03, 0, 0]]),
+      qTrack('LowerLeg_R', tIdle, [[0.03, 0, 0], [0.03, 0, 0], [0.03, 0, 0]]),
+      qTrack('UpperArm_L', tIdle, [[0.04, 0, 0.06], [0.06, 0, 0.08], [0.04, 0, 0.06]]),
+      qTrack('UpperArm_R', tIdle, [[0.04, 0, -0.06], [0.06, 0, -0.08], [0.04, 0, -0.06]]),
+      qTrack('LowerArm_L', tIdle, [[-0.14, 0, 0], [-0.18, 0, 0], [-0.14, 0, 0]]),
+      qTrack('LowerArm_R', tIdle, [[-0.14, 0, 0], [-0.18, 0, 0], [-0.14, 0, 0]]),
+    ]),
+    [CLIP.walk]: makeCycleClip(CLIP.walk, 0.85, 0.52, 0.42, 0.04, 0.02),
+    [CLIP.jog]: makeCycleClip(CLIP.jog, 0.62, 0.82, 0.72, 0.11, 0.045),
+    [CLIP.sprint]: makeCycleClip(CLIP.sprint, 0.46, 1.05, 0.96, 0.22, 0.065),
+    [CLIP.jump]: new THREE.AnimationClip(CLIP.jump, 0.5, [
+      posTrack('Hips', tPose, [[0, 0.92, 0], [0, 0.90, 0]]),
+      qTrack('Spine', tPose, [[0.08, 0, 0], [0.10, 0, 0]]),
+      qTrack('UpperLeg_L', tPose, [[-0.55, 0, 0], [-0.45, 0, 0]]),
+      qTrack('LowerLeg_L', tPose, [[0.85, 0, 0], [0.75, 0, 0]]),
+      qTrack('UpperLeg_R', tPose, [[-0.18, 0, 0], [-0.24, 0, 0]]),
+      qTrack('LowerLeg_R', tPose, [[0.38, 0, 0], [0.42, 0, 0]]),
+      qTrack('UpperArm_L', tPose, [[-0.65, 0, 0.25], [-0.55, 0, 0.25]]),
+      qTrack('UpperArm_R', tPose, [[-0.65, 0, -0.25], [-0.55, 0, -0.25]]),
+    ]),
+    [CLIP.crouch]: new THREE.AnimationClip(CLIP.crouch, 0.9, [
+      posTrack('Hips', [0, 0.45, 0.9], [[0, 0.58, 0], [0, 0.56, 0], [0, 0.58, 0]]),
+      qTrack('Spine', [0, 0.45, 0.9], [[0.28, 0, 0], [0.30, 0, 0], [0.28, 0, 0]]),
+      qTrack('UpperLeg_L', [0, 0.45, 0.9], [[-0.95, 0, 0], [-0.82, 0, 0], [-0.95, 0, 0]]),
+      qTrack('LowerLeg_L', [0, 0.45, 0.9], [[1.35, 0, 0], [1.20, 0, 0], [1.35, 0, 0]]),
+      qTrack('UpperLeg_R', [0, 0.45, 0.9], [[-0.85, 0, 0], [-0.98, 0, 0], [-0.85, 0, 0]]),
+      qTrack('LowerLeg_R', [0, 0.45, 0.9], [[1.25, 0, 0], [1.38, 0, 0], [1.25, 0, 0]]),
+      qTrack('UpperArm_L', [0, 0.45, 0.9], [[-0.2, 0, 0.12], [-0.25, 0, 0.12], [-0.2, 0, 0.12]]),
+      qTrack('UpperArm_R', [0, 0.45, 0.9], [[-0.2, 0, -0.12], [-0.25, 0, -0.12], [-0.2, 0, -0.12]]),
+    ]),
+    [CLIP.prone]: new THREE.AnimationClip(CLIP.prone, 1.1, [
+      posTrack('Hips', [0, 0.55, 1.1], [[0, 0.24, 0], [0, 0.25, 0], [0, 0.24, 0]]),
+      qTrack('Spine', [0, 0.55, 1.1], [[1.32, 0, 0], [1.28, 0.06, 0], [1.32, 0, 0]]),
+      qTrack('Chest', [0, 0.55, 1.1], [[-0.25, 0, 0], [-0.22, -0.06, 0], [-0.25, 0, 0]]),
+      qTrack('Head', [0, 0.55, 1.1], [[-0.85, 0, 0], [-0.82, 0, 0], [-0.85, 0, 0]]),
+      qTrack('UpperLeg_L', [0, 0.55, 1.1], [[1.45, 0, 0.08], [1.40, 0, 0.08], [1.45, 0, 0.08]]),
+      qTrack('UpperLeg_R', [0, 0.55, 1.1], [[1.45, 0, -0.08], [1.40, 0, -0.08], [1.45, 0, -0.08]]),
+      qTrack('UpperArm_L', [0, 0.55, 1.1], [[-1.1, 0, 0.25], [-0.95, 0, 0.28], [-1.1, 0, 0.25]]),
+      qTrack('UpperArm_R', [0, 0.55, 1.1], [[-1.1, 0, -0.25], [-0.95, 0, -0.28], [-1.1, 0, -0.25]]),
+    ]),
+    [CLIP.turn]: new THREE.AnimationClip(CLIP.turn, 0.45, [
+      posTrack('Hips', [0, 0.22, 0.45], [[0, 0.85, 0], [0, 0.83, 0], [0, 0.86, 0]]),
+      qTrack('Spine', [0, 0.22, 0.45], [[0, -0.18, 0], [0, 0.18, 0], [0, 0, 0]]),
+      qTrack('UpperLeg_L', [0, 0.22, 0.45], [[0, 0, 0], [-0.28, 0, 0], [0, 0, 0]]),
+      qTrack('UpperLeg_R', [0, 0.22, 0.45], [[0, 0, 0], [0.22, 0, 0], [0, 0, 0]]),
+    ]),
+    [CLIP.start]: new THREE.AnimationClip(CLIP.start, 0.4, [
+      posTrack('Hips', [0, 0.2, 0.4], [[0, 0.84, 0], [0, 0.82, 0], [0, 0.85, 0]]),
+      qTrack('Spine', [0, 0.2, 0.4], [[0.18, 0, 0], [0.22, 0, 0], [0.10, 0, 0]]),
+      qTrack('UpperLeg_L', [0, 0.2, 0.4], [[-0.35, 0, 0], [0.45, 0, 0], [0.20, 0, 0]]),
+      qTrack('UpperLeg_R', [0, 0.2, 0.4], [[0.35, 0, 0], [-0.30, 0, 0], [-0.15, 0, 0]]),
+    ]),
+    [CLIP.stop]: new THREE.AnimationClip(CLIP.stop, 0.4, [
+      posTrack('Hips', [0, 0.2, 0.4], [[0, 0.82, 0], [0, 0.84, 0], [0, 0.86, 0]]),
+      qTrack('Spine', [0, 0.2, 0.4], [[-0.12, 0, 0], [-0.04, 0, 0], [0, 0, 0]]),
+      qTrack('UpperLeg_L', [0, 0.2, 0.4], [[0.32, 0, 0], [0.12, 0, 0], [0, 0, 0]]),
+      qTrack('UpperLeg_R', [0, 0.2, 0.4], [[-0.24, 0, 0], [-0.08, 0, 0], [0, 0, 0]]),
+    ]),
+    [CLIP.stumble]: new THREE.AnimationClip(CLIP.stumble, 0.55, [
+      posTrack('Hips', [0, 0.22, 0.55], [[0, 0.80, 0], [0, 0.72, 0], [0, 0.86, 0]]),
+      qTrack('Spine', [0, 0.22, 0.55], [[0.35, 0, 0.14], [-0.18, 0, -0.10], [0.02, 0, 0]]),
+      qTrack('UpperArm_L', [0, 0.22, 0.55], [[-0.5, 0, 0.5], [-0.2, 0, 0.3], [0, 0, 0.08]]),
+      qTrack('UpperArm_R', [0, 0.22, 0.55], [[-0.4, 0, -0.5], [-0.1, 0, -0.3], [0, 0, -0.08]]),
+      qTrack('UpperLeg_L', [0, 0.22, 0.55], [[-0.5, 0, 0], [0.35, 0, 0], [0, 0, 0]]),
+    ]),
+    [CLIP.enterVehicle]: new THREE.AnimationClip(CLIP.enterVehicle, 0.45, [
+      posTrack('Hips', [0, 0.25, 0.45], [[0, 0.86, 0], [0, 0.65, 0], [0, 0.55, 0]]),
+      qTrack('Spine', [0, 0.25, 0.45], [[0.1, 0, 0], [0.22, -0.25, 0], [0.05, 0, 0]]),
+      qTrack('UpperLeg_L', [0, 0.25, 0.45], [[0, 0, 0], [-0.95, 0, 0], [-1.25, 0, 0]]),
+      qTrack('UpperLeg_R', [0, 0.25, 0.45], [[0, 0, 0], [-0.75, 0, 0], [-1.25, 0, 0]]),
+    ]),
+    [CLIP.exitVehicle]: new THREE.AnimationClip(CLIP.exitVehicle, 0.45, [
+      posTrack('Hips', [0, 0.25, 0.45], [[0, 0.55, 0], [0, 0.72, 0], [0, 0.86, 0]]),
+      qTrack('Spine', [0, 0.25, 0.45], [[0.08, 0, 0], [0.16, 0.2, 0], [0.02, 0, 0]]),
+      qTrack('UpperLeg_L', [0, 0.25, 0.45], [[-1.2, 0, 0], [-0.55, 0, 0], [0, 0, 0]]),
+      qTrack('UpperLeg_R', [0, 0.25, 0.45], [[-1.2, 0, 0], [-0.45, 0, 0], [0, 0, 0]]),
+    ]),
+    // Upper-body ONLY mask: drives shoulders, arms, chest, neck, head; keeps hips & legs free!
+    [CLIP.aim]: new THREE.AnimationClip(CLIP.aim, 0.4, [
+      qTrack('Chest', [0, 0.4], [[0.06, -0.18, 0], [0.06, -0.18, 0]]),
+      qTrack('Shoulder_R', [0, 0.4], [[0, -0.15, 0], [0, -0.15, 0]]),
+      qTrack('UpperArm_R', [0, 0.4], [[-1.42, 0.08, -0.05], [-1.42, 0.08, -0.05]]),
+      qTrack('LowerArm_R', [0, 0.4], [[-0.22, 0, 0], [-0.22, 0, 0]]),
+      qTrack('UpperArm_L', [0, 0.4], [[-1.12, -0.38, 0.12], [-1.12, -0.38, 0.12]]),
+      qTrack('LowerArm_L', [0, 0.4], [[-0.55, 0, 0], [-0.55, 0, 0]]),
+    ]),
+    // Upper-body hit reaction flinch
+    [CLIP.hitReaction]: new THREE.AnimationClip(CLIP.hitReaction, 0.35, [
+      qTrack('Spine', [0, 0.12, 0.35], [[0, 0, 0], [-0.28, 0.16, -0.08], [0, 0, 0]]),
+      qTrack('Chest', [0, 0.12, 0.35], [[0, 0, 0], [-0.22, 0.12, 0], [0, 0, 0]]),
+      qTrack('Head', [0, 0.12, 0.35], [[0, 0, 0], [-0.24, -0.15, 0], [0, 0, 0]]),
+    ]),
   };
 }
 
-// Which clip should be active given controller state. This is the "drive from the
-// controller, not a fighting state machine" decision point.
-export function locomotionClipForState(speed, sprint, grounded, crouch, jump) {
-  // Prone-style slow state — placeholder for a future prone clip.
-  if (crouch && speed < 1.5 && !sprint) return CLIP.crouch;
+export function createTemporaryClipSources() {
+  return buildProceduralAnimationClips();
+}
 
-  // Airborne / jump state.
+/**
+ * Pure controller-driven locomotion selector. Animation never overrides physics.
+ */
+export function locomotionClipForState(
+  speed,
+  sprint,
+  grounded,
+  crouch,
+  jump,
+  { prone = false, stumble = false, turnRate = 0, enterExit = null } = {},
+) {
+  if (enterExit === 'enter') return CLIP.enterVehicle;
+  if (enterExit === 'exit') return CLIP.exitVehicle;
+  if (stumble) return CLIP.stumble;
   if (!grounded || jump) return CLIP.jump;
-
-  // Stumble placeholder: if the controller reports a stumble, pick it. Otherwise keep locomotion.
-  if (crouch && speed < 0.35) return CLIP.crouch;
-
+  if (prone) return CLIP.prone;
+  if (crouch) return CLIP.crouch;
   if (speed > 0.35) {
     if (sprint) return CLIP.sprint;
     if (speed > 4.2) return CLIP.jog;
     return CLIP.walk;
   }
-
+  if (Math.abs(turnRate) > 1.8) return CLIP.turn;
   return CLIP.idle;
 }
 
-// Upper-body aim clip name. The aim layer drives shoulders/arms/head; lower body keeps
-// whatever locomotion clip is playing.
 export { CLIP as clipNames };

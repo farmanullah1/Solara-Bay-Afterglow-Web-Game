@@ -13,6 +13,13 @@ export function validateSaveData(raw) {
     ? raw.ownedWeapons.filter(id => typeof id === 'string' && id.length <= 64).slice(0, 16)
     : ['weapon.bare-hands'];
 
+  const ownedOutfits = Array.isArray(raw.ownedOutfits)
+    ? raw.ownedOutfits.filter(id => typeof id === 'string' && id.length <= 64).slice(0, 16)
+    : ['outfit.default', 'outfit.jacket'];
+  const playerOutfit = typeof raw.playerOutfit === 'string' && raw.playerOutfit.length <= 64
+    ? raw.playerOutfit
+    : (typeof raw.outfitId === 'string' && raw.outfitId.length <= 64 ? raw.outfitId : 'outfit.default');
+
   return {
     ...raw,
     schemaVersion,
@@ -24,6 +31,8 @@ export function validateSaveData(raw) {
     completed: clampNum(raw.completed, 0, 999, 0),
     completedMissions,
     ownedWeapons,
+    ownedOutfits,
+    playerOutfit,
     equippedWeapon: typeof raw.equippedWeapon === 'string' && raw.equippedWeapon.length <= 64 ? raw.equippedWeapon : 'weapon.bare-hands',
   };
 }
