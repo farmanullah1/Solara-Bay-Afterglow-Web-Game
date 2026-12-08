@@ -1778,7 +1778,7 @@ export class GameApp {
             const grounded = this.character ? this.character.grounded : true;
             const crouch = this.character ? this.character.state.crouch : false;
             const jump = !grounded && (this.character ? this.character.verticalVel > 0 : false);
-            const aim = this.characterAnimator.aimLayerSupported ? !!this.input.isPressed('KeyF') : false;
+            const aim = this.characterAnimator.aimLayerSupported && typeof this.input.isPressed === 'function' && this.input.isPressed('KeyF');
             this.characterAnimator.update(
               fixedDt,
               speed,

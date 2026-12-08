@@ -86,8 +86,8 @@ export class CharacterController {
   update(dt, input, cameraYaw) {
     if (this.state.inVehicle) return;
     this.crouchTimer = Math.max(0, this.crouchTimer - dt);
-    if (!this.crouch && (input.isPressed('KeyC') || input.isAnyMovement() === false)) {
-      // No automatic crouch from inactivity; crouch is an explicit input intent.
+    if (typeof input.isPressed === 'function' && input.isPressed('KeyC')) {
+      this.crouchTimer = Math.max(this.crouchTimer, 1.0);
     }
     const forward = v3(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
     const right = v3(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
@@ -168,7 +168,7 @@ export class CharacterController {
     }
     this.state.yaw = this.state.moving ? Math.atan2(this.state.velocity.x, this.state.velocity.z) : cameraYaw;
     this.mesh.rotation.y = this.state.yaw;
-    if (input.isPressed('KeyC') && this.grounded && !this.crouchTimer && this.state.moving === false) {
+    if (typeof input.isPressed === 'function' && input.isPressed('KeyC') && this.grounded && !this.crouchTimer && this.state.moving === false) {
       this.crouchTimer = 1.0;
     }
     if (this.crouchTimer > 0) {
