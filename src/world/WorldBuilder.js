@@ -16,6 +16,7 @@ import {
   buildRoadSignage,
   buildInstancedStreetKit,
   buildOuterDistrictLandmarks,
+  buildAuthoredMovementAffordances,
 } from './DistrictKit.js';
 
 const WORLD_SIZE = 252;
@@ -1110,12 +1111,14 @@ function addDistantSkyline(worldGroup) {
   worldGroup.add(skyline, beacons);
 }
 
-function collidesWithBuildings(pos, radius = 0.65, { allowWater = false } = {}) {
+function collidesWithBuildings(pos, radius = 0.65, { allowWater = false, y = pos.y || 0 } = {}) {
   const minX = allowWater ? -242 : -120;
   if (pos.x < minX || pos.x > 120 || Math.abs(pos.z) > 120) return true;
   const isFoot = radius < 0.8;
   for (const b of buildingCollision) {
     if (b.vehicleOnly && isFoot) continue;
+    if (b.isOpen) continue;
+    if (isFoot && (b.climbable || b.steppable) && y >= (b.topY ?? b.h) - 0.08) continue;
     if (Math.abs(pos.x - b.x) < b.hx + radius && Math.abs(pos.z - b.z) < b.hz + radius) return true;
   }
   return false;
@@ -1145,6 +1148,11 @@ export class WorldBuilder {
     buildRoadSignage(this.worldGroup, mat);
     buildInstancedStreetKit(this.worldGroup, buildingCollision, neonMaterials, mat);
     buildOuterDistrictLandmarks(this.worldGroup, buildingCollision, neonMaterials, mat, addPalm);
+    const authored = buildAuthoredMovementAffordances(this.worldGroup, buildingCollision, mat);
+    this.worldGroup.userData.movementAffordances = authored.affordances;
+    this.worldGroup.userData.walkableMeshes = authored.walkableMeshes;
+    this.worldGroup.userData.doors = authored.doors;
+    this.worldGroup.userData.slickZones = authored.slickZones;
     addStreetlights(this.worldGroup);
     addStreetFurniture(this.worldGroup);
     addDistantSkyline(this.worldGroup);
@@ -1224,6 +1232,48 @@ export class WorldBuilder {
 
   getReflectiveTargets() {
     return (this.worldGroup.userData && this.worldGroup.userData.reflectiveTargets) || [];
+  }
+
+  getMovementAffordances() {
+    return (this.worldGroup.userData && this.worldGroup.userData.movementAffordances) || [];
+  }
+
+  getWalkableMeshes() {
+    return (this.worldGroup.userData && this.worldGroup.userData.walkableMeshes) || [];
+  }
+
+  getSurfaceAt(x, z) {
+    const zones = (this.worldGroup.userData && this.worldGroup.userData.slickZones) || [];
+    for (let i = 0; i < zones.length; i++) {
+      const s = zones[i];
+      if (Math.abs(x - s.x) <= s.hx && Math.abs(z - s.z) <= s.hz) {
+        return { surface: s.surface, friction: s.friction };
+      }
+    }
+    return { surface: 'dry', friction: 1.0 };
+  }
+
+  toggleDoor(doorId) {
+    const doors = (this.worldGroup.userData && this.worldGroup.userData.doors) || [];
+    const door = doors.find((d) => d.id === doorId);
+    if (!door) return null;
+    door.isOpen = !door.isOpen;
+    door.targetAngle = door.isOpen ? Math.PI * 0.48 : 0;
+    if (door.colBox) door.colBox.isOpen = door.isOpen;
+    door.label = door.isOpen ? 'CLOSE DOOR' : 'OPEN DOOR';
+    return door;
+  }
+
+  updateDoors(dt) {
+    const doors = (this.worldGroup.userData && this.worldGroup.userData.doors) || [];
+    const rate = Math.min(1, (dt || 0.016) * 8);
+    for (let i = 0; i < doors.length; i++) {
+      const d = doors[i];
+      if (Math.abs(d.angle - d.targetAngle) > 0.002) {
+        d.angle += (d.targetAngle - d.angle) * rate;
+        if (d.pivot) d.pivot.rotation.y = d.angle;
+      }
+    }
   }
 
   getBuildingCollision() { return buildingCollision; }

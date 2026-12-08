@@ -296,7 +296,11 @@ export class CharacterAnimator {
     }
 
     let desiredLocomotion;
-    if (extra.stumble || !grounded || jump || crouch || extra.prone) {
+    if (extra.traversalType === 'vault' || extra.traversalType === 'climb') {
+      desiredLocomotion = CLIP.jump;
+    } else if (extra.sliding) {
+      desiredLocomotion = CLIP.stumble;
+    } else if (extra.stumble || !grounded || jump || crouch || extra.prone) {
       if (this._oneShotClip === CLIP.start || this._oneShotClip === CLIP.stop) {
         this._oneShotClip = null;
         this._oneShotTimer = 0;

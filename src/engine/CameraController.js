@@ -34,6 +34,7 @@ export class CameraController {
     this.distance = this.footDistance;
     this.currentArmDist = this.footDistance;
     this.height = 3.15;
+    this.targetHeight = 1.52;
 
     this.damping = 10;
     this.springDamping = 11;
@@ -144,10 +145,10 @@ export class CameraController {
     return safeDist;
   }
 
-  update(dt, targetPos, targetYaw, speed = 0) {
+  update(dt, targetPos, targetYaw, speed = 0, opts = {}) {
     const safeDt = clamp(dt || 0.016, 0, 0.05);
     const rotRate = 1 - Math.exp(-this.damping * safeDt);
-    const springRate = 1 - Math.exp(-this.springDamping * safeDt);
+    const springRate = 1 - Math.exp(-(this.inVehicle ? 6.8 : this.springDamping) * safeDt);
 
     // Honor player-steered pointer-lock yaw when actively looking around on foot,
     // or gently follow vehicle heading when driving.
@@ -169,6 +170,11 @@ export class CameraController {
     this.distance = lerp(this.distance, goalDist, springRate);
     this.height = lerp(this.height, goalHeight, springRate);
 
+    const desiredTargetY = this.inVehicle
+      ? 1.25
+      : (typeof opts.cameraHeight === 'number' ? opts.cameraHeight : 1.52);
+    this.targetHeight = lerp(this.targetHeight, desiredTargetY, springRate);
+
     const reducedMotion = typeof document !== 'undefined' && document.body && document.body.classList.contains('reduced-motion');
     if (!reducedMotion && this.camera && typeof this.camera.updateProjectionMatrix === 'function') {
       const targetFov = this.aiming
@@ -182,7 +188,7 @@ export class CameraController {
 
     _shoulderVec.set(Math.cos(this.yaw) * this.shoulderOffset, 0, -Math.sin(this.yaw) * this.shoulderOffset);
     _camTarget.copy(targetPos).add(_shoulderVec);
-    _camTarget.y += this.inVehicle ? 1.25 : 1.52;
+    _camTarget.y += this.targetHeight;
 
     const pitchOffset = Math.sin(this.pitch) * this.distance * 0.65;
     _desiredPos.set(

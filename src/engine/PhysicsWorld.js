@@ -100,9 +100,12 @@ export class PhysicsWorld {
 
     const buildings = (opts && opts.customBoxes) ? opts.customBoxes : (this.worldBuilder ? this.worldBuilder.getBuildingCollision() : []);
     const isFoot = radius < 0.8;
+    const footY = pos.y || 0;
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (b.vehicleOnly && isFoot) continue;
+      if (b.isOpen) continue;
+      if (isFoot && (b.climbable || b.steppable) && footY >= (b.topY ?? b.h) - 0.08) continue;
       const ex = b.hx + radius;
       const ez = b.hz + radius;
       const dx = pos.x - b.x;

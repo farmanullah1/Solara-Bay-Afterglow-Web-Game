@@ -19,6 +19,8 @@ export class InputManager {
     this.canvas = canvas;
     /** @type {Object} Key state map (key code -> boolean) */
     this.keys = Object.create(null);
+    /** @type {boolean} Walk pace toggle state */
+    this.walkToggled = false;
     /** @type {boolean} Whether pointer lock is active */
     this.pointerLocked = false;
     /** @type {number} Camera yaw angle */
@@ -65,6 +67,9 @@ export class InputManager {
    */
   _onKeyDown(e) {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    if (e.code === 'KeyX' && !this.keys[e.code]) {
+      this.walkToggled = !this.walkToggled;
+    }
     this.keys[e.code] = true;
   }
 
@@ -141,6 +146,14 @@ export class InputManager {
   isAnyMovement() {
     return this.isPressed('KeyW') || this.isPressed('KeyS') || this.isPressed('KeyA') || this.isPressed('KeyD') ||
       this.isPressed('ArrowUp') || this.isPressed('ArrowDown') || this.isPressed('ArrowLeft') || this.isPressed('ArrowRight');
+  }
+
+  /**
+   * Check if walk pace is active (Alt held or KeyX toggle).
+   * @returns {boolean}
+   */
+  walkHeld() {
+    return this.walkToggled || this.isPressed('AltLeft') || this.isPressed('AltRight');
   }
 
   /**

@@ -6,7 +6,8 @@ import { WeatherSystem } from '../engine/WeatherSystem.js';
 import { ParticleEffects } from '../engine/ParticleEffects.js';
 import { PhysicsWorld } from '../engine/PhysicsWorld.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
-import { makeHumanoid, makeCar, CharacterController, VehicleController } from '../actors/CharacterController.js';
+import { makeHumanoid, makeCar, CharacterController, VehicleController, resolveVehicleExitPosition } from '../actors/CharacterController.js';
+import { MOVEMENT_CONFIG } from '../data/movement-config.js';
 import { applyOutfitToHumanoid, characterOutfitCatalog } from '../actors/CharacterModel.js';
 import { disposeObject3DResources } from '../world/WorldStreamer.js';
 import { CharacterAnimator } from '../actors/CharacterAnimator.js';
@@ -100,12 +101,45 @@ export class GameApp {
     this.player = makeHumanoid('outfit.default', 'face.default', true);
     this.renderer.scene.add(this.player);
     /** @type {Object} Player state (velocity, yaw, health, cash, wanted, etc.) */
-    this.playerState = { velocity: new THREE.Vector3(), yaw: 0, health: 100, cash: 2450, wanted: 0, inVehicle: false, inBoat: false, moving: false, swimming: false, crouch: false, prone: false, stumble: 0, turnRate: 0 };
+    this.playerState = {
+      velocity: new THREE.Vector3(),
+      yaw: 0,
+      health: 100,
+      stamina: MOVEMENT_CONFIG.stamina.max,
+      cash: 2450,
+      wanted: 0,
+      inVehicle: false,
+      inBoat: false,
+      moving: false,
+      swimming: false,
+      crouch: false,
+      prone: false,
+      walking: false,
+      stumble: false,
+      sliding: false,
+      grounded: true,
+      coyoteActive: false,
+      posture: 'stand',
+      cameraHeight: MOVEMENT_CONFIG.postures.stand.cameraHeight,
+      slopeAngleDeg: 0,
+      surfaceType: 'dry',
+      turnRate: 0,
+      traversalType: null,
+      justRecovered: false,
+      lastLanding: null,
+      raycastGrounded: false,
+    };
     /** @type {CharacterController} Character controller */
     this.character = new CharacterController(this.player, this.worldBuilder, this.physics);
     this.character.state = this.playerState;
     this.interiorManager = new InteriorManager(this.renderer.scene, this.renderer.worldGroup);
     this.characterAnimator = new CharacterAnimator(this.player);
+    this.movementDebug = null;
+    if (import.meta.env.DEV) {
+      import('../ui/MovementDebugOverlay.js').then(({ MovementDebugOverlay }) => {
+        if (!this._disposed) this.movementDebug = new MovementDebugOverlay();
+      }).catch(() => {});
+    }
     this.playerOutfit = 'outfit.default';
     this._applyOutfit = (outfitId) => {
       if (!this.player) return;
@@ -689,16 +723,24 @@ export class GameApp {
     }
     if (this.playerState.inVehicle) {
       this.playerState.inVehicle = false;
-      const side = new THREE.Vector3(Math.cos(this.carState.yaw), 0, -Math.sin(this.carState.yaw));
-      const candidate = this.playerCar.position.clone().addScaledVector(side, 2.1);
-      if (this.worldBuilder.collidesWithBuildings(candidate, .7)) candidate.copy(this.playerCar.position).addScaledVector(side, -2.1);
-      this.player.position.set(candidate.x, 0, candidate.z); this.playerState.yaw = this.carState.yaw;
-      this.player.visible = true; this.playerCar.userData.playerInCar = false;
+      const exitRes = resolveVehicleExitPosition(
+        this.playerCar.position,
+        this.carState.yaw,
+        this.worldBuilder,
+        this.parkedVehicles,
+      );
+      this.player.position.copy(exitRes.position);
+      this.playerState.yaw = this.carState.yaw;
+      this.player.visible = true;
+      this.playerCar.userData.playerInCar = false;
+      if (this.vehicle && typeof this.vehicle.triggerDoor === 'function') {
+        this.vehicle.triggerDoor(0.55, exitRes.doorSide);
+      }
       this.cameraController.setAiming(false);
       this.cameraController.setInVehicle(false);
       if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.35);
       this.hud.toast('YOU LEFT THE VEHICLE');
-    } else if (this.player.position.distanceTo(this.playerCar.position) < 5.5) {
+    } else if (this.player.position.distanceTo(this.playerCar.position) < MOVEMENT_CONFIG.vehicle.enterRange) {
       if (this.carState.health <= 0) {
         this.carState.health = 35;
         this.carState.damaged = true;
@@ -707,12 +749,18 @@ export class GameApp {
         return;
       }
       this.cameraController.setAiming(false);
-      this.playerState.inVehicle = true; this.player.visible = false; this.playerCar.userData.playerInCar = true;
-      this.carState.velocity = 0; this.cameraController.setInVehicle(true);
+      this.playerState.inVehicle = true;
+      this.player.visible = false;
+      this.playerCar.userData.playerInCar = true;
+      this.carState.velocity = 0;
+      if (this.vehicle && typeof this.vehicle.triggerDoor === 'function') {
+        this.vehicle.triggerDoor(0.55, 'driver');
+      }
+      this.cameraController.setInVehicle(true);
       if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
       this.vehicle.setEngine(true);
       this.hud.toast('VEHICLE ACQUIRED');
-    } else if (this.player.position.distanceTo(this.boatMesh.position) < 15.0) {
+    } else if (this.player.position.distanceTo(this.boatMesh.position) < MOVEMENT_CONFIG.vehicle.boatEnterRange) {
       this.cameraController.setAiming(false);
       this.playerState.inBoat = true;
       this.player.visible = false;
@@ -722,7 +770,7 @@ export class GameApp {
       if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
       this.hud.toast('SPEEDBOAT BOARDED · HIT CYAN BUOY TO RACE');
     } else {
-      const parked = this.parkedVehicles.find(p => this.player.position.distanceTo(p.position) < 6);
+      const parked = this.parkedVehicles.find(p => this.player.position.distanceTo(p.position) < MOVEMENT_CONFIG.vehicle.enterRange);
       if (parked) { this.switchVehicle(parked); return; }
       this.hud.toast('MOVE CLOSER TO A VEHICLE');
     }
@@ -1225,6 +1273,20 @@ export class GameApp {
       return;
     }
 
+    // Contextual movement affordances: vault low barriers, climb authored ledges, open doors
+    if (!this.playerState.inVehicle && !this.playerState.inBoat && this.character) {
+      const ctxAction = this.character.triggerContextualAction();
+      if (ctxAction) {
+        if (ctxAction.kind === 'door') {
+          audio.playBeep(ctxAction.affordance?.isOpen ? 540 : 410, 'triangle', 0.09);
+          this.hud.toast(ctxAction.affordance?.isOpen ? 'DOOR OPENED' : 'DOOR CLOSED');
+        } else {
+          audio.playBeep(460, 'sine', 0.07);
+        }
+        return;
+      }
+    }
+
     const contactPos = this.mission.getContactPosition();
     if (!this.mission.isActive() && contactPos && pos.distanceTo(new THREE.Vector3(...contactPos)) < 7.5) {
       const nextMissionId = await this.getNextAvailableMissionId();
@@ -1527,6 +1589,12 @@ export class GameApp {
           const side = this.cameraController.swapShoulder();
           this.hud.toast(`CAMERA · ${side > 0 ? 'RIGHT' : 'LEFT'} SHOULDER`);
         }
+        if (e.code === 'Space' && this.running && !this.paused && !this.playerState.inVehicle && !this.playerState.inBoat && this.character) {
+          const aff = this.character.findNearbyAffordance();
+          if (aff && (aff.type === 'vault' || aff.type === 'ledge')) {
+            this.character.triggerContextualAction();
+          }
+        }
         if (e.code === 'F3') {
           const next = ui.fps.style.display !== 'block';
           ui.fps.style.display = next ? 'block' : 'none';
@@ -1535,6 +1603,10 @@ export class GameApp {
             if (ui.toggleTelemetryHud) ui.toggleTelemetryHud.checked = next;
             this.settings.save();
           }
+        }
+        if (import.meta.env.DEV && e.code === 'F4' && this.movementDebug) {
+          const on = this.movementDebug.toggle();
+          this.hud.toast(`MOVEMENT DEBUG · ${on ? 'ON' : 'OFF'}`);
         }
         if (e.code === 'KeyP' && this.running) this.saveGame();
       }
@@ -1625,6 +1697,10 @@ export class GameApp {
       ? this.interiorManager.findNearbyEntrance(pos)
       : null;
 
+    const aff = (!this.playerState.inVehicle && !this.playerState.inBoat && this.character)
+      ? this.character.findNearbyAffordance()
+      : null;
+
     // Safehouse
     const nearestSafe = this.safehouseSystem ? this.safehouseSystem.getNearestSafehouse(pos, 7.5) : null;
     if (entrance) {
@@ -1646,9 +1722,10 @@ export class GameApp {
     } else if (this.playerState.inVehicle) {
       if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) { label = 'REPAIR VEHICLE'; key = 'E'; }
       else { label = 'EXIT VEHICLE'; key = 'F'; }
-    } else if (pos.distanceTo(this.boatMesh.position) < 15.0) { label = 'BOARD SPEEDBOAT'; key = 'F'; }
-    else if (pos.distanceTo(this.playerCar.position) < 5.5) { label = 'ENTER VEHICLE'; key = 'F'; }
+    } else if (pos.distanceTo(this.boatMesh.position) < MOVEMENT_CONFIG.vehicle.boatEnterRange) { label = 'BOARD SPEEDBOAT'; key = 'F'; }
+    else if (pos.distanceTo(this.playerCar.position) < MOVEMENT_CONFIG.vehicle.enterRange) { label = 'ENTER VEHICLE'; key = 'F'; }
     else if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) { label = 'VEHICLE SHOP'; key = 'E'; }
+    else if (aff) { label = aff.label; key = aff.type === 'door' ? 'E' : 'SPACE / E'; }
     else if (!this.mission.isActive() && pos.distanceTo(this.mission.getContact().position) < 7.5) { label = 'START MARINA RELAY'; key = 'E'; }
 
     if (label) {
@@ -1662,7 +1739,9 @@ export class GameApp {
     const speed = this.playerState.inBoat
       ? Math.abs(this.boat.state.velocity)
       : (this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z));
-    this.cameraController.update(dt, target, yaw, speed);
+    this.cameraController.update(dt, target, yaw, speed, {
+      cameraHeight: this.playerState.cameraHeight,
+    });
     if (!this.input.pointerLocked) {
       this.input.cameraYaw = this.cameraController.yaw;
     }
@@ -2165,7 +2244,34 @@ export class GameApp {
           this.input.keys[key] = this._keys[key];
         }
         if (!this.playerState.inBoat) {
+          this.character.setWetness(wetness);
           this.character.update(fixedDt, this.input, this.input.cameraYaw);
+          if (this.playerState.lastLanding) {
+            const land = this.playerState.lastLanding;
+            if (this.particles) {
+              const col = land.isWater ? 0xb8f3ff : 0xdbe6ee;
+              for (let p = 0; p < 5; p++) {
+                const a = (p / 5) * Math.PI * 2;
+                this.particles.emit(
+                  land.x + Math.cos(a) * 0.25,
+                  land.y + 0.08,
+                  land.z + Math.sin(a) * 0.25,
+                  Math.cos(a) * 1.4,
+                  0.6 + Math.random() * 0.4,
+                  Math.sin(a) * 1.4,
+                  { color: col, scale: 0.34, grow: 1.5, life: 0.35 },
+                );
+              }
+            }
+            if (land.speed > 5.5) audio.playImpact();
+            if (land.speed > 11 && this.cameraController) {
+              this.cameraController.addShake(Math.min(0.28, land.speed * 0.018), 0.18);
+            }
+          }
+          if (this.playerState.justRecovered) {
+            this._flashInteriorFade();
+            this.hud.toast('RECOVERED TO SAFE GROUND');
+          }
           if (this.characterAnimator) {
             const speed = Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
             const grounded = this.character ? this.character.grounded : true;
@@ -2187,6 +2293,8 @@ export class GameApp {
                 prone: Boolean(this.playerState.prone),
                 stumble: Number(this.playerState.stumble || 0),
                 turnRate: Number(this.playerState.turnRate || 0),
+                sliding: Boolean(this.playerState.sliding),
+                traversalType: this.playerState.traversalType || null,
               },
             );
           }
@@ -2194,6 +2302,7 @@ export class GameApp {
         }
         this.boat.update(fixedDt, this.input, this.totalTime);
         if (this.physics) this.physics.updateProps(fixedDt);
+        if (this.worldBuilder && this.worldBuilder.updateDoors) this.worldBuilder.updateDoors(fixedDt);
       }
       if (this.playerState.inVehicle && this.carState.waterDamaged) {
         this.vehicle.takeDamage(35);
@@ -2370,6 +2479,9 @@ export class GameApp {
     }
     if (this.running && !this.paused) this.updatePerformance(dt);
     if (this.running && !this.paused) this.maybeAdjustAutoQuality();
+    if (import.meta.env.DEV && this.movementDebug) {
+      this.movementDebug.update(this.playerState, this.character, this.characterAnimator);
+    }
     this.renderer.render(dt);
   }
 
@@ -2377,7 +2489,12 @@ export class GameApp {
    * Clean up all game resources and unload the application.
    */
   dispose() {
+    this._disposed = true;
     this.input.uninstall();
+    if (import.meta.env.DEV && this.movementDebug) {
+      this.movementDebug.dispose();
+      this.movementDebug = null;
+    }
     if (this.combat) this.combat.uninstall();
     if (this.weather) this.weather.dispose();
     if (this.particles) this.particles.dispose();

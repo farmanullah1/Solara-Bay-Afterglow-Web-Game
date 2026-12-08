@@ -415,3 +415,214 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
   runwayLights.instanceMatrix.needsUpdate = true;
   worldGroup.add(runwayLights);
 }
+
+/**
+ * Builds authored contextual movement affordances:
+ * - Low vault barriers along Marina Promenade & Sunset Plaza
+ * - Walkable stair flights & climbable crate/terrace ledges
+ * - Interactive hinged doors on alley courtyard & promenade gates
+ * Returns { affordances, walkableMeshes, doors, slickZones }.
+ */
+export function buildAuthoredMovementAffordances(worldGroup, collisionList, matFn) {
+  const affordances = [];
+  const walkableMeshes = [];
+  const doors = [];
+  const slickZones = [
+    // Boat launch wet concrete ramp & Breakwater slick pier edge
+    { id: 'slick.boat-launch', x: -123, z: 58, hx: 8, hz: 6, surface: 'wet', friction: 0.35 },
+    { id: 'slick.breakwater-ice', x: -82, z: -96, hx: 6, hz: 5, surface: 'ice', friction: 0.14 },
+  ];
+
+  const barrierMat = matFn(0xe8a484, 0.72, 0.08);
+  const trimMat = matFn(0x284359, 0.48, 0.35);
+  const stairMat = matFn(0xb8a99a, 0.84, 0.04);
+  const crateMat = matFn(0x3b6e84, 0.62, 0.25);
+  const doorFrameMat = matFn(0x222f3e, 0.45, 0.48);
+  const doorPanelMat = matFn(0xd97d65, 0.52, 0.12);
+
+  // 1. Low Vault Barriers (0.85m high)
+  const vaultSpots = [
+    { id: 'vault.marina-north', x: -103, z: -18, hx: 0.32, hz: 2.2, h: 0.85, label: 'VAULT SEAWALL BARRIER' },
+    { id: 'vault.marina-south', x: -103, z: 24, hx: 0.32, hz: 2.2, h: 0.85, label: 'VAULT SEAWALL BARRIER' },
+    { id: 'vault.plaza-rail', x: -72, z: -14, hx: 2.1, hz: 0.32, h: 0.82, label: 'VAULT PROMENADE RAIL' },
+    { id: 'vault.alley-planter', x: -24, z: 12, hx: 1.8, hz: 0.35, h: 0.8, label: 'VAULT COURTYARD WALL' },
+  ];
+  for (const v of vaultSpots) {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(v.hx * 2, v.h, v.hz * 2), barrierMat);
+    body.position.set(v.x, v.h * 0.5, v.z);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(v.hx * 2 + 0.06, 0.1, v.hz * 2 + 0.06), trimMat);
+    cap.position.set(v.x, v.h + 0.03, v.z);
+    worldGroup.add(body, cap);
+    walkableMeshes.push(body, cap);
+
+    collisionList.push({
+      id: v.id,
+      x: v.x,
+      z: v.z,
+      hx: v.hx,
+      hz: v.hz,
+      h: v.h,
+      topY: v.h,
+      climbable: true,
+    });
+    affordances.push({
+      id: v.id,
+      type: 'vault',
+      x: v.x,
+      z: v.z,
+      hx: v.hx,
+      hz: v.hz,
+      topY: v.h,
+      label: v.label,
+    });
+  }
+
+  // 2. Walkable Stairway Steps (4 steps rising 0.25m each -> 1.0m total) at Marina Promenade Terrace
+  const stairOriginX = -92;
+  const stairOriginZ = 4;
+  for (let i = 0; i < 4; i++) {
+    const stepH = (i + 1) * 0.25;
+    const sz = stairOriginZ + i * 0.9;
+    const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(3.4, stepH, 0.9), stairMat);
+    stepMesh.position.set(stairOriginX, stepH * 0.5, sz);
+    stepMesh.receiveShadow = true;
+    stepMesh.castShadow = true;
+    worldGroup.add(stepMesh);
+    walkableMeshes.push(stepMesh);
+    collisionList.push({
+      id: `stair.marina-${i}`,
+      x: stairOriginX,
+      z: sz,
+      hx: 1.7,
+      hz: 0.45,
+      h: stepH,
+      topY: stepH,
+      steppable: true,
+    });
+  }
+  // Upper landing deck attached to stairs
+  const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.0, 3.0), stairMat);
+  deckMesh.position.set(stairOriginX, 0.5, stairOriginZ + 4.2);
+  deckMesh.receiveShadow = true;
+  worldGroup.add(deckMesh);
+  walkableMeshes.push(deckMesh);
+  collisionList.push({
+    id: 'ledge.marina-terrace',
+    x: stairOriginX,
+    z: stairOriginZ + 4.2,
+    hx: 1.8,
+    hz: 1.5,
+    h: 1.0,
+    topY: 1.0,
+    climbable: true,
+  });
+  affordances.push({
+    id: 'ledge.marina-terrace',
+    type: 'ledge',
+    x: stairOriginX,
+    z: stairOriginZ + 4.2,
+    hx: 1.8,
+    hz: 1.5,
+    topY: 1.0,
+    label: 'CLIMB TERRACE LEDGE',
+  });
+
+  // 3. Authored Climbable Ledges (shipping crates / pier platforms ~0.95-1.08m high)
+  const ledgeSpots = [
+    { id: 'ledge.pier-platform', x: -116, z: -26, hx: 1.6, hz: 1.6, topY: 0.95, label: 'CLIMB PIER DECK' },
+    { id: 'ledge.breakwater-crate', x: -76, z: -102, hx: 1.5, hz: 1.2, topY: 1.05, label: 'CLIMB CARGO CRATE' },
+  ];
+  for (const l of ledgeSpots) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(l.hx * 2, l.topY, l.hz * 2), crateMat);
+    mesh.position.set(l.x, l.topY * 0.5, l.z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    worldGroup.add(mesh);
+    walkableMeshes.push(mesh);
+
+    collisionList.push({
+      id: l.id,
+      x: l.x,
+      z: l.z,
+      hx: l.hx,
+      hz: l.hz,
+      h: l.topY,
+      topY: l.topY,
+      climbable: true,
+    });
+    affordances.push({
+      id: l.id,
+      type: 'ledge',
+      x: l.x,
+      z: l.z,
+      hx: l.hx,
+      hz: l.hz,
+      topY: l.topY,
+      label: l.label,
+    });
+  }
+
+  // 4. Interactive Authored Doors (alley gate & marina service courtyard door)
+  const doorSpecs = [
+    { id: 'door.alley-gate', x: -18, z: -16, rotY: 0, width: 1.6, height: 2.35, label: 'OPEN COURTYARD DOOR' },
+    { id: 'door.marina-gate', x: -94, z: 28, rotY: Math.PI / 2, width: 1.6, height: 2.35, label: 'OPEN MARINA GATE' },
+  ];
+  for (const d of doorSpecs) {
+    const frameGroup = new THREE.Group();
+    frameGroup.position.set(d.x, 0, d.z);
+    frameGroup.rotation.y = d.rotY;
+
+    const postL = new THREE.Mesh(new THREE.BoxGeometry(0.16, d.height + 0.15, 0.22), doorFrameMat);
+    postL.position.set(-d.width * 0.5 - 0.08, (d.height + 0.15) * 0.5, 0);
+    const postR = postL.clone();
+    postR.position.x = d.width * 0.5 + 0.08;
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(d.width + 0.32, 0.18, 0.24), doorFrameMat);
+    lintel.position.set(0, d.height + 0.09, 0);
+
+    const hingePivot = new THREE.Group();
+    hingePivot.position.set(-d.width * 0.5, 0, 0);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.height, 0.1), doorPanelMat);
+    leaf.position.set(d.width * 0.5, d.height * 0.5, 0);
+    leaf.castShadow = true;
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.16), trimMat);
+    handle.position.set(d.width * 0.86, 1.05, 0);
+    hingePivot.add(leaf, handle);
+
+    frameGroup.add(postL, postR, lintel, hingePivot);
+    worldGroup.add(frameGroup);
+
+    const rotX = Math.abs(Math.sin(d.rotY)) > 0.5;
+    const colBox = {
+      id: d.id,
+      x: d.x,
+      z: d.z,
+      hx: rotX ? 0.2 : d.width * 0.5,
+      hz: rotX ? d.width * 0.5 : 0.2,
+      h: d.height,
+      isOpen: false,
+    };
+    collisionList.push(colBox);
+
+    const doorRecord = {
+      id: d.id,
+      type: 'door',
+      x: d.x,
+      z: d.z,
+      hx: colBox.hx,
+      hz: colBox.hz,
+      pivot: hingePivot,
+      colBox,
+      isOpen: false,
+      angle: 0,
+      targetAngle: 0,
+      label: d.label,
+    };
+    doors.push(doorRecord);
+    affordances.push(doorRecord);
+  }
+
+  return { affordances, walkableMeshes, doors, slickZones };
+}
+

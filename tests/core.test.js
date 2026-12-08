@@ -491,4 +491,232 @@ test('EconomySystem and SaveManager persist purchased outfits and playerOutfit a
   assert.equal(econ2.getActiveOutfit(), 'outfit.velvet');
 });
 
+test('CharacterController normalizes diagonal WASD/Arrow input, uses data-driven accel curves, walk/jog/sprint, and prone restrictions', async () => {
+  const { MOVEMENT_CONFIG } = await import('../src/data/movement-config.js');
+  const makeWb = () => ({
+    getBuildingCollision: () => [],
+    collidesWithBuildings: () => false,
+    getStuntRamps: () => [],
+    groundHeightAt: () => 0,
+    getWaterDepthAt: () => 0,
+    getWalkableMeshes: () => [],
+    getSurfaceAt: () => ({ surface: 'dry', friction: 1.0 }),
+  });
+
+  // Diagonal speed must equal cardinal speed (no sqrt(2) speed boost)
+  const makeCtrl = (cfg) => {
+    const m = makeHumanoid();
+    m.position.set(0, 0, 0);
+    return new CharacterController(m, makeWb(), null, cfg);
+  };
+  const card = makeCtrl();
+  const diag = makeCtrl();
+  const cardInput = { isPressed: (k) => k === 'ArrowUp', walkHeld: () => false, sprintHeld: () => false, brakeHeld: () => false };
+  const diagInput = { isPressed: (k) => k === 'KeyW' || k === 'KeyD', walkHeld: () => false, sprintHeld: () => false, brakeHeld: () => false };
+  for (let i = 0; i < 40; i++) {
+    card.update(1 / 60, cardInput, 0);
+    diag.update(1 / 60, diagInput, 0);
+  }
+  const cardSpd = Math.hypot(card.state.velocity.x, card.state.velocity.z);
+  const diagSpd = Math.hypot(diag.state.velocity.x, diag.state.velocity.z);
+  assert.ok(Math.abs(cardSpd - diagSpd) < 0.05, `diagonal ${diagSpd} vs cardinal ${cardSpd}`);
+  assert.ok(cardSpd > MOVEMENT_CONFIG.speeds.walk && cardSpd <= MOVEMENT_CONFIG.speeds.jog + 0.05);
+
+  // Walk vs Jog vs Sprint distinct speeds & acceleration curve (not instant velocity)
+  const walkCtrl = makeCtrl();
+  const walkInput = { isPressed: (k) => k === 'KeyW', walkHeld: () => true, sprintHeld: () => false, brakeHeld: () => false };
+  walkCtrl.update(1 / 60, walkInput, 0);
+  const firstStepSpd = Math.hypot(walkCtrl.state.velocity.x, walkCtrl.state.velocity.z);
+  assert.ok(firstStepSpd < MOVEMENT_CONFIG.speeds.walk * 0.6, `acceleration should ramp smoothly, got ${firstStepSpd}`);
+  for (let i = 0; i < 60; i++) walkCtrl.update(1 / 60, walkInput, 0);
+  const steadyWalkSpd = Math.hypot(walkCtrl.state.velocity.x, walkCtrl.state.velocity.z);
+  assert.ok(Math.abs(steadyWalkSpd - MOVEMENT_CONFIG.speeds.walk) < 0.15);
+
+  // Prone restrictions: disables sprint, lowers cameraHeight, caps turning rate
+  const proneCtrl = makeCtrl({ postures: { prone: { maxTurnRateRadPerSec: 2.0, cameraHeight: 0.48, allowSprint: false } } });
+  const toggleProne = { isPressed: (k) => k === 'KeyZ', walkHeld: () => false, sprintHeld: () => false, brakeHeld: () => false };
+  proneCtrl.update(1 / 60, toggleProne, 0);
+  assert.equal(proneCtrl.state.prone, true);
+  assert.equal(proneCtrl.state.cameraHeight, 0.48);
+
+  const proneTurnSprint = { isPressed: (k) => k === 'KeyW', walkHeld: () => false, sprintHeld: () => true, brakeHeld: () => false };
+  const prevStamina = proneCtrl.state.stamina;
+  proneCtrl.update(1 / 60, proneTurnSprint, Math.PI);
+  assert.equal(proneCtrl.state.stamina, prevStamina, 'prone must disallow sprinting');
+  assert.ok(Math.abs(proneCtrl.state.turnRate) <= 2.05, `prone turn rate should be capped, got ${proneCtrl.state.turnRate}`);
+});
+
+test('CharacterController supports coyote time, jump buffering, variable jump height, no infinite jumping, and raycast landing effects', () => {
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(40, 0.2, 40), new THREE.MeshBasicMaterial());
+  floor.position.set(0, -0.1, 0);
+  floor.updateMatrixWorld(true);
+
+  const wb = {
+    getBuildingCollision: () => [],
+    collidesWithBuildings: () => false,
+    getStuntRamps: () => [],
+    groundHeightAt: () => 0,
+    getWaterDepthAt: () => 0,
+    getWalkableMeshes: () => [floor],
+    getSurfaceAt: () => ({ surface: 'dry', friction: 1.0 }),
+  };
+
+  // 1. Variable jump height: releasing jump early cuts upward velocity
+  const fullJump = new CharacterController(makeHumanoid(), wb, null);
+  const shortJump = new CharacterController(makeHumanoid(), wb, null);
+  fullJump.mesh.position.set(0, 0, 0);
+  shortJump.mesh.position.set(0, 0, 0);
+
+  const holdJump = { isPressed: () => false, walkHeld: () => false, sprintHeld: () => false, brakeHeld: () => true };
+  const releaseJump = { isPressed: () => false, walkHeld: () => false, sprintHeld: () => false, brakeHeld: () => false };
+
+  fullJump.update(1 / 60, holdJump, 0);
+  shortJump.update(1 / 60, holdJump, 0);
+  for (let i = 0; i < 15; i++) {
+    fullJump.update(1 / 60, holdJump, 0);
+    shortJump.update(1 / 60, releaseJump, 0);
+  }
+  assert.ok(fullJump.mesh.position.y > shortJump.mesh.position.y + 0.35, `full ${fullJump.mesh.position.y} vs short ${shortJump.mesh.position.y}`);
+
+  // Holding jump in mid-air cannot trigger a second infinite jump
+  const midAirVel = fullJump.verticalVel;
+  fullJump.update(1 / 60, holdJump, 0);
+  assert.ok(fullJump.verticalVel < midAirVel);
+
+  // 2. Coyote time allows jump briefly after walking off ledge
+  const coyote = new CharacterController(makeHumanoid(), wb, null);
+  coyote.grounded = false;
+  coyote.coyoteTimer = 0.08;
+  coyote.update(1 / 60, holdJump, 0);
+  assert.ok(coyote.verticalVel > 5.0, 'coyote jump should launch upward');
+
+  // 3. Jump buffering triggers immediately upon landing + emits lastLanding
+  const buf = new CharacterController(makeHumanoid(), wb, null);
+  buf.mesh.position.set(0, 0.2, 0);
+  buf.grounded = false;
+  buf.verticalVel = -5.0;
+  buf.update(1 / 60, holdJump, 0); // buffer pressed 1 frame before ground hit
+  let landed = false;
+  for (let i = 0; i < 6; i++) {
+    buf.update(1 / 60, releaseJump, 0);
+    if (buf.state.lastLanding) landed = true;
+  }
+  assert.equal(landed, true);
+  assert.ok(buf.verticalVel > 4.0, 'buffered jump should fire upon landing');
+});
+
+test('CharacterController handles steep/wet slope sliding, stair stepping, auto-climb, fall recovery, and authored affordances', async () => {
+  const { buildAuthoredMovementAffordances } = await import('../src/world/DistrictKit.js');
+  const worldGroup = new THREE.Group();
+  const cols = [];
+  const matFn = (c) => new THREE.MeshBasicMaterial({ color: c });
+  const authored = buildAuthoredMovementAffordances(worldGroup, cols, matFn);
+  worldGroup.updateMatrixWorld(true);
+
+  let steep = false;
+  let surface = 'dry';
+  const wb = {
+    getBuildingCollision: () => cols,
+    collidesWithBuildings: () => false,
+    getStuntRamps: () => [],
+    groundHeightAt: (x) => (steep ? Math.max(0, x * 0.95) : 0),
+    getWaterDepthAt: () => 0,
+    getWalkableMeshes: () => authored.walkableMeshes,
+    getSurfaceAt: () => ({ surface, friction: surface === 'ice' ? 0.14 : 1.0 }),
+    getMovementAffordances: () => authored.affordances,
+    toggleDoor: (id) => {
+      const d = authored.doors.find((x) => x.id === id);
+      if (d) { d.isOpen = !d.isOpen; d.colBox.isOpen = d.isOpen; }
+      return d;
+    },
+  };
+
+  const cc = new CharacterController(makeHumanoid(), wb, null);
+  const idleInput = { isPressed: () => false, walkHeld: () => false, sprintHeld: () => false, brakeHeld: () => false };
+
+  // Steep slope (> 38 deg) triggers sliding downhill
+  steep = true;
+  cc.mesh.position.set(5, 4.75, 0);
+  cc.grounded = true;
+  cc.update(1 / 60, idleInput, 0);
+  assert.equal(cc.state.sliding, true);
+  assert.ok(cc.state.slopeAngleDeg > 38);
+
+  // Stair stepping up 0.25m Marina step via raycast probe
+  steep = false;
+  surface = 'dry';
+  cc.mesh.position.set(-92, 0, 3.4);
+  cc.grounded = true;
+  const stepFwd = { isPressed: (k) => k === 'KeyW', walkHeld: () => false, sprintHeld: () => false, brakeHeld: () => false };
+  for (let i = 0; i < 20; i++) cc.update(1 / 60, stepFwd, 0);
+  assert.ok(cc.mesh.position.y >= 0.2, `expected stair step climb >= 0.2m, got ${cc.mesh.position.y}`);
+
+  // Authored vault & door affordances
+  cc.mesh.position.set(-103.8, 0, -18);
+  cc.state.velocity.set(0, 0, 0);
+  const vaultAct = cc.triggerContextualAction();
+  assert.equal(vaultAct?.kind, 'vault');
+  for (let i = 0; i < 35; i++) cc.update(1 / 60, idleInput, 0);
+  assert.ok(cc.mesh.position.x > -103, `vault should cross seawall barrier, got x=${cc.mesh.position.x}`);
+
+  cc.mesh.position.set(-18, 0, -14.8);
+  const doorAct = cc.triggerContextualAction();
+  assert.equal(doorAct?.kind, 'door');
+  assert.equal(doorAct?.affordance?.isOpen, true);
+
+  // Fall recovery returns to lastSafeGroundPos without losing state
+  cc.lastSafeGroundPos.set(12, 0, 14);
+  cc.mesh.position.set(12, -15, 14);
+  cc.update(1 / 60, idleInput, 0);
+  assert.equal(cc.state.justRecovered, true);
+  assert.equal(cc.mesh.position.x, 12);
+  assert.equal(cc.mesh.position.y, 0);
+  assert.equal(cc.mesh.position.z, 14);
+});
+
+test('Vehicle door animation opens/closes and resolveVehicleExitPosition avoids blocked walls and car chassis', async () => {
+  const { resolveVehicleExitPosition } = await import('../src/actors/CharacterController.js');
+  const car = makeCar();
+  const vc = new VehicleController(car, { collidesWithBuildings: () => false, getStuntRamps: () => [] });
+  assert.ok(car.userData.driverDoorPivot);
+  vc.triggerDoor(0.5, 'driver');
+  for (let i = 0; i < 12; i++) vc.updateDoor(1 / 60);
+  assert.ok(Math.abs(car.userData.driverDoorPivot.rotation.y) > 0.4, 'driver door should swing open');
+
+  // Block driver side (-X) with a wall; exit resolver must pick passenger side (+X) clear of walls and chassis
+  const carPos = new THREE.Vector3(0, 0, 0);
+  const wb = {
+    collidesWithBuildings: (pos) => pos.x < -1.0,
+    groundHeightAt: () => 0,
+    getWaterDepthAt: () => 0,
+  };
+  const res = resolveVehicleExitPosition(carPos, 0, wb, []);
+  assert.equal(res.doorSide, 'passenger');
+  assert.ok(res.position.x >= 2.0, `expected passenger side exit >= 2.0, got ${res.position.x}`);
+});
+
+test('MovementDebugOverlay formats telemetry cleanly', async () => {
+  const { MovementDebugOverlay } = await import('../src/ui/MovementDebugOverlay.js');
+  const dbg = new MovementDebugOverlay();
+  const text = dbg.formatSnapshot(
+    {
+      velocity: { x: 3.2, z: 4.1 },
+      grounded: true,
+      raycastGrounded: true,
+      slopeAngleDeg: 12.5,
+      surfaceType: 'dry',
+      stamina: 82,
+      posture: 'crouch',
+    },
+    { verticalVel: 0 },
+    { state: { locomotion: 'crouch' }, aimBlending: 0.5 },
+  );
+  assert.match(text, /VEL/);
+  assert.match(text, /SLOPE: 12\.5°/);
+  assert.match(text, /STAM : 82%/);
+  assert.match(text, /ANIM : crouch/);
+  dbg.dispose();
+});
+
+
 
