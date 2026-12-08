@@ -4,14 +4,27 @@ const lerpAngle = (a, b, t) => {
   return a + d * t;
 };
 
+/**
+ * InputManager handles keyboard and mouse input for the game.
+ * Provides key state tracking, pointer lock for camera control,
+ * and steering/throttle/brake input mapping.
+ */
 export class InputManager {
-  constructor(canvas, cameraSettings = null) {
+  /**
+   * Create a new InputManager instance.
+   * @param {HTMLCanvasElement} canvas - Canvas element for pointer lock
+   */
+  constructor(canvas) {
+    /** @type {HTMLCanvasElement} Canvas element for pointer lock */
     this.canvas = canvas;
+    /** @type {Object} Key state map (key code -> boolean) */
     this.keys = Object.create(null);
+    /** @type {boolean} Whether pointer lock is active */
     this.pointerLocked = false;
+    /** @type {number} Camera yaw angle */
     this.cameraYaw = 0;
+    /** @type {number} Camera pitch angle */
     this.cameraPitch = 0.18;
-    this.cameraSettings = cameraSettings;
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onBlur = this._onBlur.bind(this);
@@ -20,6 +33,9 @@ export class InputManager {
     this._onMouseMove = this._onMouseMove.bind(this);
   }
 
+  /**
+   * Install input event listeners.
+   */
   install() {
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
@@ -29,6 +45,9 @@ export class InputManager {
     document.addEventListener('mousemove', this._onMouseMove);
   }
 
+  /**
+   * Uninstall input event listeners.
+   */
   uninstall() {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
@@ -39,19 +58,37 @@ export class InputManager {
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
+  /**
+   * Keydown event handler.
+   * @param {KeyboardEvent} e - Keyboard event
+   * @private
+   */
   _onKeyDown(e) {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     this.keys[e.code] = true;
   }
 
+  /**
+   * Keyup event handler.
+   * @param {KeyboardEvent} e - Keyboard event
+   * @private
+   */
   _onKeyUp(e) {
     this.keys[e.code] = false;
   }
 
+  /**
+   * Blur event handler - clears all keys.
+   * @private
+   */
   _onBlur() {
     this.keys = Object.create(null);
   }
 
+  /**
+   * Click event handler - requests pointer lock.
+   * @private
+   */
   _onClick() {
     if (this.canvas.requestPointerLock) {
       try {
@@ -61,10 +98,19 @@ export class InputManager {
     }
   }
 
+  /**
+   * Pointer lock change handler.
+   * @private
+   */
   _onPointerLockChange() {
     this.pointerLocked = document.pointerLockElement === this.canvas;
   }
 
+  /**
+   * Mouse move handler for camera rotation when pointer locked.
+   * @param {MouseEvent} e - Mouse event
+   * @private
+   */
   _onMouseMove(e) {
     if (!this.pointerLocked) return;
     if (this.cameraSettings && typeof this.cameraSettings.yawDelta === 'function') {
@@ -79,35 +125,68 @@ export class InputManager {
     }
   }
 
+  /**
+   * Check if a key is currently pressed.
+   * @param {string} code - Key code (e.g., 'KeyW')
+   * @returns {boolean} Whether the key is pressed
+   */
   isPressed(code) {
     return !!this.keys[code];
   }
 
+  /**
+   * Check if any movement key is pressed.
+   * @returns {boolean} Whether any movement key is pressed
+   */
   isAnyMovement() {
     return this.isPressed('KeyW') || this.isPressed('KeyS') || this.isPressed('KeyA') || this.isPressed('KeyD') ||
       this.isPressed('ArrowUp') || this.isPressed('ArrowDown') || this.isPressed('ArrowLeft') || this.isPressed('ArrowRight');
   }
 
+  /**
+   * Check if sprint key is held.
+   * @returns {boolean} Whether sprint key is pressed
+   */
   sprintHeld() {
     return this.isPressed('ShiftLeft') || this.isPressed('ShiftRight');
   }
 
+  /**
+   * Check if boost key is held (same as sprint).
+   * @returns {boolean} Whether boost key is pressed
+   */
   boostHeld() {
     return this.isPressed('ShiftLeft') || this.isPressed('ShiftRight');
   }
 
+  /**
+   * Check if throttle key is held.
+   * @returns {boolean} Whether throttle key is pressed
+   */
   throttleHeld() {
     return this.isPressed('KeyW') || this.isPressed('ArrowUp');
   }
 
+  /**
+   * Check if reverse key is held.
+   * @returns {boolean} Whether reverse key is pressed
+   */
   reverseHeld() {
     return this.isPressed('KeyS') || this.isPressed('ArrowDown');
   }
 
+  /**
+   * Check if brake key is held.
+   * @returns {boolean} Whether brake key is pressed
+   */
   brakeHeld() {
     return this.isPressed('Space');
   }
 
+  /**
+   * Get steering input value (-1 to 1).
+   * @returns {number} Steering input (-1 left, 0 center, 1 right)
+   */
   steerInput() {
     return (this.isPressed('KeyD') || this.isPressed('ArrowRight') ? 1 : 0) -
       (this.isPressed('KeyA') || this.isPressed('ArrowLeft') ? 1 : 0);

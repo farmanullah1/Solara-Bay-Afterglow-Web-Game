@@ -1,10 +1,23 @@
 import * as THREE from 'three';
 
+/**
+ * Particle effects system for tire smoke, water wake, sparks, and other transient effects.
+ * Uses instanced meshes for efficient rendering of many small particles.
+ */
 export class ParticleEffects {
+  /**
+   * Create a new ParticleEffects instance.
+   * @param {THREE.Scene} scene - Three.js scene to add particles to
+   * @param {number} maxParticles - Maximum number of active particles (default: 160)
+   */
   constructor(scene, maxParticles = 160) {
+    /** @type {THREE.Scene} Scene to add particles to */
     this.scene = scene;
+    /** @type {number} Maximum number of active particles */
     this.max = maxParticles;
+    /** @type {Array} Particle data array */
     this.particles = [];
+    /** @type {number} Circular buffer cursor for particle reuse */
     this.cursor = 0;
 
     const geo = new THREE.SphereGeometry(0.26, 6, 5);
@@ -14,6 +27,7 @@ export class ParticleEffects {
       opacity: 0.72,
       depthWrite: false,
     });
+    /** @type {THREE.InstancedMesh} Instanced mesh for particle rendering */
     this.mesh = new THREE.InstancedMesh(geo, mat, this.max);
     this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -39,6 +53,20 @@ export class ParticleEffects {
     this._tempObj = new THREE.Object3D();
   }
 
+  /**
+   * Emit a particle at a position with velocity and styling.
+   * @param {number} x - X position
+   * @param {number} y - Y position
+   * @param {number} z - Z position
+   * @param {number} vx - X velocity
+   * @param {number} vy - Y velocity
+   * @param {number} vz - Z velocity
+   * @param {Object} [options] - Particle options
+   * @param {number} [options.color=0xdbe6ee] - Particle color
+   * @param {number} [options.scale=0.6] - Initial scale
+   * @param {number} [options.grow=1.6] - Growth factor
+   * @param {number} [options.life=0.7] - Life time in seconds
+   */
   emit(x, y, z, vx, vy, vz, { color = 0xdbe6ee, scale = 0.6, grow = 1.6, life = 0.7 } = {}) {
     const p = this.particles[this.cursor];
     this.cursor = (this.cursor + 1) % this.max;
@@ -53,6 +81,13 @@ export class ParticleEffects {
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 
+  /**
+   * Emit tire smoke particle at a position near a wheel.
+   * @param {number} x - X position
+   * @param {number} y - Y position
+   * @param {number} z - Z position
+   * @param {number} yaw - Vehicle yaw angle
+   */
   emitTireSmoke(pos, yaw) {
     const bx = pos.x - Math.sin(yaw) * 1.4;
     const bz = pos.z - Math.cos(yaw) * 1.4;
@@ -67,6 +102,11 @@ export class ParticleEffects {
     );
   }
 
+  /**
+   * Emit water wake particles at boat position.
+   * @param {THREE.Vector3} pos - Boat position
+   * @param {number} yaw - Boat yaw angle
+   */
   emitWaterWake(pos, yaw) {
     const bx = pos.x - Math.sin(yaw) * 2.8;
     const bz = pos.z - Math.cos(yaw) * 2.8;
@@ -81,6 +121,10 @@ export class ParticleEffects {
     );
   }
 
+  /**
+   * Emit spark particles at a position (e.g., collision sparks).
+   * @param {THREE.Vector3} pos - Spark position
+   */
   emitSparks(pos) {
     for (let i = 0; i < 6; i++) {
       this.emit(
@@ -95,6 +139,10 @@ export class ParticleEffects {
     }
   }
 
+  /**
+   * Update all active particles (positions, scale, lifecycle).
+   * @param {number} dt - Delta time in seconds
+   */
   update(dt) {
     let dirty = false;
     for (let i = 0; i < this.max; i++) {
@@ -123,6 +171,9 @@ export class ParticleEffects {
     }
   }
 
+  /**
+   * Dispose of particle system resources.
+   */
   dispose() {
     if (this.mesh) {
       this.scene.remove(this.mesh);

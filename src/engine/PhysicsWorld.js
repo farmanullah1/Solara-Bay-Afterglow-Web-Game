@@ -1,15 +1,33 @@
 import * as THREE from 'three';
 
+/**
+ * Physics simulation world for building collisions, debris, and traffic/pedestrian physics.
+ * Uses simple circle/box collision without an external physics engine.
+ */
 export class PhysicsWorld {
+  /**
+   * Create a new PhysicsWorld instance.
+   * @param {WorldBuilder} worldBuilder - World builder for collision geometry
+   * @param {THREE.Scene} scene - Three.js scene for debris rendering
+   */
   constructor(worldBuilder, scene) {
+    /** @type {WorldBuilder} Reference to world builder for building collision */
     this.worldBuilder = worldBuilder;
+    /** @type {THREE.Scene} Three.js scene for debris rendering */
     this.scene = scene;
+    /** @type {number} Gravity constant */
     this.gravity = 22;
+    /** @type {Array} Active debris props */
     this.props = [];
+    /** @type {THREE.InstancedMesh|null} Instanced mesh for prop rendering */
     this.propMesh = null;
+    /** @type {THREE.Object3D} Temporary object for matrix calculations */
     this._tempObj = new THREE.Object3D();
   }
 
+  /**
+   * Initialize street props (knockable traffic cones) near intersections.
+   */
   initStreetProps() {
     if (!this.scene) return;
     const coords = [];
@@ -114,6 +132,16 @@ export class PhysicsWorld {
   /**
    * Resolve 2D circle-circle momentum impulse between two bodies.
    * Returns relative impact speed (> 0 if collided and approaching).
+   * @param {THREE.Vector3} posA - Position of body A
+   * @param {THREE.Vector3} velA - Velocity of body A
+   * @param {number} massA - Mass of body A
+   * @param {number} radA - Radius of body A
+   * @param {THREE.Vector3} posB - Position of body B
+   * @param {THREE.Vector3} velB - Velocity of body B
+   * @param {number} massB - Mass of body B
+   * @param {number} radB - Radius of body B
+   * @param {number} restitution - Restitution coefficient (0-1)
+   * @returns {number} Relative impact speed (> 0 if collided and approaching)
    */
   resolveCircleImpulse(posA, velA, massA, radA, posB, velB, massB, radB, restitution = 0.45) {
     const dx = posB.x - posA.x;
@@ -153,6 +181,12 @@ export class PhysicsWorld {
     return -velAlongNormal;
   }
 
+  /**
+   * Collide props with a point position (e.g., player hitting trash cans).
+   * @param {THREE.Vector3} pos - Position to collide against
+   * @param {THREE.Vector3} velVec - Velocity vector of the colliding object
+   * @param {number} radius - Collision radius
+   */
   collideWithProps(pos, velVec, radius = 1.35) {
     for (let i = 0; i < this.props.length; i++) {
       const p = this.props[i];
@@ -176,6 +210,10 @@ export class PhysicsWorld {
     }
   }
 
+  /**
+   * Update all active props (physics + rendering).
+   * @param {number} dt - Delta time in seconds
+   */
   updateProps(dt) {
     if (!this.propMesh) return;
     let dirty = false;
@@ -218,6 +256,9 @@ export class PhysicsWorld {
     }
   }
 
+  /**
+   * Dispose of physics world resources (props, meshes).
+   */
   dispose() {
     if (this.propMesh) {
       if (this.scene) this.scene.remove(this.propMesh);

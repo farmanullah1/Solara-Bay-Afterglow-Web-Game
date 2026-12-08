@@ -1,24 +1,52 @@
 import * as THREE from 'three';
 import { clamp, lerp } from './Time.js';
 
+/**
+ * Weather states available in the system.
+ * @type {string[]}
+ */
 const WEATHER_STATES = ['clear', 'overcast', 'rain'];
 
+/**
+ * Weather system managing day/night transitions, rain, fog, and ambient conditions.
+ */
 export class WeatherSystem {
+  /**
+   * Create a new WeatherSystem instance.
+   * @param {THREE.Scene} scene - Three.js scene for rain particles
+   * @param {WorldBuilder} worldBuilder - World builder for material updates
+   * @param {Renderer} renderer - Renderer for sky dome uniforms
+   */
   constructor(scene, worldBuilder, renderer) {
+    /** @type {THREE.Scene} Three.js scene for rain particles */
     this.scene = scene;
+    /** @type {WorldBuilder} World builder for material updates */
     this.worldBuilder = worldBuilder;
+    /** @type {Renderer} Renderer for sky dome uniforms */
     this.renderer = renderer;
+    /** @type {string} Current weather state ('clear', 'overcast', 'rain') */
     this.current = 'clear';
+    /** @type {string} Target weather state */
     this.target = 'clear';
-    this.wetness = 0; // 0 = dry, 1 = soaked
-    this.overcast = 0; // 0 = clear, 1 = storm
-    this.cycleTimer = 90; // seconds before next automatic weather shift
+    /** @type {number} Wetness level (0 = dry, 1 = soaked) */
+    this.wetness = 0;
+    /** @type {number} Overcast level (0 = clear, 1 = storm) */
+    this.overcast = 0;
+    /** @type {number} Cycle timer in seconds before next automatic weather shift */
+    this.cycleTimer = 90;
+    /** @type {THREE.Points|null} Rain particle system */
     this.rainParticles = null;
+    /** @type {Float32Array} Rain particle positions */
     this.rainPositions = null;
+    /** @type {number} Number of rain particles */
     this.rainCount = 900;
     this._initRain();
   }
 
+  /**
+   * Initialize the rain particle system.
+   * @private
+   */
   _initRain() {
     const geo = new THREE.BufferGeometry();
     const positions = new Float32Array(this.rainCount * 3);
@@ -41,12 +69,20 @@ export class WeatherSystem {
     this.scene.add(this.rainParticles);
   }
 
+  /**
+   * Set the target weather state.
+   * @param {string} state - Weather state ('clear', 'overcast', 'rain')
+   */
   setWeather(state) {
     if (!WEATHER_STATES.includes(state)) return;
     this.target = state;
     this.current = state;
   }
 
+  /**
+   * Cycle to the next weather state.
+   * @returns {string} The new weather state
+   */
   cycleWeather() {
     const idx = WEATHER_STATES.indexOf(this.target);
     const next = WEATHER_STATES[(idx + 1) % WEATHER_STATES.length];
@@ -55,6 +91,11 @@ export class WeatherSystem {
     return next;
   }
 
+  /**
+   * Update weather system state.
+   * @param {number} dt - Delta time in seconds
+   * @param {THREE.Vector3} focusPos - Player focus position for rain positioning
+   */
   update(dt, focusPos) {
     this.cycleTimer -= dt;
     if (this.cycleTimer <= 0) {
@@ -105,10 +146,27 @@ export class WeatherSystem {
     }
   }
 
+  /**
+   * Get current weather state.
+   * @returns {string} Current weather state
+   */
   getWeather() { return this.target; }
+
+  /**
+   * Get overcast level.
+   * @returns {number} Overcast level (0 = clear, 1 = storm)
+   */
   getOvercast() { return this.overcast; }
+
+  /**
+   * Get wetness level.
+   * @returns {number} Wetness level (0 = dry, 1 = soaked)
+   */
   getWetness() { return this.wetness; }
 
+  /**
+   * Dispose of weather system resources (rain particles).
+   */
   dispose() {
     if (this.rainParticles) {
       this.scene.remove(this.rainParticles);

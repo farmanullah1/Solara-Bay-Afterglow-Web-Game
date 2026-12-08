@@ -1,16 +1,23 @@
-import * as THREE from 'three';
-
-const TEMP_VEL = new THREE.Vector3();
-const TEMP_QUAT = new THREE.Quaternion();
-const TEMP_SCALE = new THREE.Vector3();
-const ZERO_SCALE = new THREE.Vector3(0, 0, 0);
-
+/**
+ * Debris pool for managing instanced debris objects (crumpled metal, crates, etc.).
+ * Uses instanced rendering for efficient rendering of many small debris pieces.
+ */
 export class DebrisPool {
+  /**
+   * Create a new DebrisPool instance.
+   * @param {THREE.Scene} scene - Three.js scene to add debris mesh to
+   * @param {number} maxDebris - Maximum number of debris objects (default: 60)
+   */
   constructor(scene, maxDebris = 60) {
+    /** @type {THREE.Scene} Scene to add debris mesh to */
     this.scene = scene;
+    /** @type {number} Maximum number of debris objects */
     this.max = maxDebris;
+    /** @type {Array} Debris item data array */
     this.items = [];
+    /** @type {number} Circular buffer cursor for debris reuse */
     this.cursor = 0;
+    /** @type {Array} Disposal queue */
     this.disposeMe = [];
 
     const geo = new THREE.BoxGeometry(0.35, 0.35, 0.35);
@@ -21,6 +28,7 @@ export class DebrisPool {
       transparent: true,
       opacity: 1,
     });
+    /** @type {THREE.InstancedMesh} Instanced mesh for debris rendering */
     this.mesh = new THREE.InstancedMesh(geo, mat, this.max);
     this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -45,6 +53,15 @@ export class DebrisPool {
     this._tmpQuat = new THREE.Quaternion();
   }
 
+  /**
+   * Spawn a debris object at a position with direction.
+   * @param {number} x - X position
+   * @param {number} y - Y position
+   * @param {number} z - Z position
+   * @param {THREE.Vector3} dirVec - Direction vector
+   * @param {number} [speed=4.5] - Initial speed
+   * @param {number} [size=1] - Size multiplier
+   */
   spawn(x, y, z, dirVec, speed = 4.5, size = 1) {
     const item = this.items[this.cursor];
     this.cursor = (this.cursor + 1) % this.max;
@@ -61,6 +78,12 @@ export class DebrisPool {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  /**
+   * Write debris matrix to instanced mesh at given index.
+   * @param {Object} item - Debris item data
+   * @param {number} idx - Index in instanced mesh
+   * @private
+   */
   _writeMatrix(item, idx) {
     const t = 1 - item.life / item.maxLife;
     const s = item.scale * (1 - t * 0.5);
@@ -76,6 +99,10 @@ export class DebrisPool {
     this.mesh.setMatrixAt(idx, this._tmpObj.matrix);
   }
 
+  /**
+   * Update all active debris (positions, rotation, lifecycle).
+   * @param {number} dt - Delta time in seconds
+   */
   update(dt) {
     let dirty = false;
     for (let i = 0; i < this.max; i++) {
@@ -97,6 +124,9 @@ export class DebrisPool {
     }
   }
 
+  /**
+   * Dispose of debris pool resources.
+   */
   dispose() {
     if (this.mesh) {
       this.scene.remove(this.mesh);
