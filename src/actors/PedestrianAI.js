@@ -101,7 +101,7 @@ export class PedestrianAI {
         if (pd < 15 && npc.state !== STATE_FLEE && partner.state !== STATE_FLEE) {
           // Move toward partner if too far
           if (pd > 4) {
-            const dir = new THREE.Vector3().subVectors(partner.position, npc.position).normalize();
+            const dir = this.tempVec.subVectors(partner.position, npc.position).normalize();
             npc.direction = Math.atan2(dir.x, dir.z);
             npc.state = STATE_WALK;
             npc.speed = 1.0;
@@ -283,17 +283,18 @@ export class PedestrianAI {
 
   updateFlee(npc, dt) {
     if (!npc.fleeFrom) return;
-    const away = new THREE.Vector3().subVectors(npc.position, npc.fleeFrom).normalize();
+    const away = this.tempVec.subVectors(npc.position, npc.fleeFrom).normalize();
     npc.speed = 1.8;
     const dx = away.x * npc.speed * dt;
     const dz = away.z * npc.speed * dt;
-    const next = npc.position.clone().add(new THREE.Vector3(dx, 0, dz));
-    if (!this.worldBuilder.collidesWithBuildings(next, .45)) {
-      npc.position.copy(next);
-    } else {
-      npc.direction = Math.atan2(away.x, away.z);
+    const nextX = npc.position.x + dx;
+    const nextZ = npc.position.z + dz;
+    away.set(nextX, npc.position.y, nextZ);
+    if (!this.worldBuilder.collidesWithBuildings(away, .45)) {
+      npc.position.x = nextX;
+      npc.position.z = nextZ;
     }
-    npc.direction = Math.atan2(away.x, away.z);
+    npc.direction = Math.atan2(dx, dz);
   }
 
   getNPCs() { return this.npcs; }
