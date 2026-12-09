@@ -77,6 +77,16 @@ export class CameraController {
     return 1;
   }
 
+  _vehicleDistanceScale() {
+    if (this.settings && typeof this.settings.get === 'function') {
+      const v = this.settings.get('vehicleDistanceScale');
+      if (typeof v === 'number') return clamp(v, 0.75, 1.4);
+      const legacy = this.settings.get('camera.vehicleDistanceScale');
+      if (typeof legacy === 'number') return clamp(legacy, 0.75, 1.4);
+    }
+    return 1.0;
+  }
+
   setInVehicle(inVehicle) {
     this.inVehicle = Boolean(inVehicle);
     if (this.inVehicle) this.aiming = false;
@@ -150,14 +160,32 @@ export class CameraController {
     const rotRate = 1 - Math.exp(-this.damping * safeDt);
     const springRate = 1 - Math.exp(-(this.inVehicle ? 6.8 : this.springDamping) * safeDt);
 
-    // Honor player-steered pointer-lock yaw when actively looking around on foot,
-    // or gently follow vehicle heading when driving.
-    const followYaw = this.input && this.input.pointerLocked ? this.input.cameraYaw : targetYaw;
-    if (this.input && this.input.pointerLocked) {
-      this.yaw = lerpAngle(this.yaw, followYaw, 1 - Math.exp(-18 * safeDt));
-    } else {
-      this.yaw = lerpAngle(this.yaw, followYaw, rotRate);
+    const absSpeed = Math.abs(speed);
+    const slipDeg = Number(opts.slipAngleDeg || 0);
+    // Compute vehicle chase heading with subtle drift-lag toward velocity vector during wide drifts
+    let chaseYaw = targetYaw;
+    if (this.inVehicle && typeof opts.velocityYaw === 'number' && absSpeed > 6 && slipDeg > 8) {
+      const driftBlend = clamp((slipDeg - 8) / 42, 0, 0.42);
+      chaseYaw = lerpAngle(targetYaw, opts.velocityYaw, driftBlend);
     }
+
+    const pointerLocked = Boolean(this.input && this.input.pointerLocked);
+    const mouseIdleTime = this.input && typeof this.input.mouseIdleTime === 'number' ? this.input.mouseIdleTime : 99;
+    const activelyLooking = pointerLocked && (!this.inVehicle || mouseIdleTime < 1.6);
+
+    if (activelyLooking) {
+      this.yaw = lerpAngle(this.yaw, this.input.cameraYaw, 1 - Math.exp(-20 * safeDt));
+    } else if (this.inVehicle) {
+      // Smooth auto-recenter behind vehicle once mouse rests or when driving normally
+      const recenterRate = 1 - Math.exp(-(absSpeed > 2 ? 5.2 : 2.8) * safeDt);
+      this.yaw = lerpAngle(this.yaw, chaseYaw, recenterRate);
+      if (this.input && pointerLocked && mouseIdleTime >= 1.6) {
+        this.input.cameraYaw = this.yaw;
+      }
+    } else {
+      this.yaw = lerpAngle(this.yaw, targetYaw, rotRate);
+    }
+
     const basePitch = this.input && typeof this.input.cameraPitch === 'number' ? this.input.cameraPitch : this.pitch;
     this.pitch = clamp(basePitch, -0.08, 0.62);
 
@@ -165,8 +193,10 @@ export class CameraController {
     const goalShoulder = targetSide === 0 ? 0 : (this.aiming ? 0.78 * targetSide : 0.62 * targetSide);
     this.shoulderOffset = lerp(this.shoulderOffset, goalShoulder, springRate);
 
-    const goalDist = this.inVehicle ? this.vehicleDistance : (this.aiming ? this.aimDistance : this.footDistance);
-    const goalHeight = this.inVehicle ? 4.35 : (this.aiming ? 1.48 : 3.15);
+    const speedRatio = clamp(absSpeed / 45, 0, 1);
+    const vehicleDist = lerp(9.2, 13.2, speedRatio) * this._vehicleDistanceScale();
+    const goalDist = this.inVehicle ? vehicleDist : (this.aiming ? this.aimDistance : this.footDistance);
+    const goalHeight = this.inVehicle ? lerp(4.1, 4.75, speedRatio) : (this.aiming ? 1.48 : 3.15);
     this.distance = lerp(this.distance, goalDist, springRate);
     this.height = lerp(this.height, goalHeight, springRate);
 
@@ -179,7 +209,7 @@ export class CameraController {
     if (!reducedMotion && this.camera && typeof this.camera.updateProjectionMatrix === 'function') {
       const targetFov = this.aiming
         ? this.aimFov
-        : this.baseFov + clamp((Math.abs(speed) - 10) * 0.36, 0, 12);
+        : this.baseFov + clamp((absSpeed - 10) * 0.36, 0, 12);
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = lerp(this.camera.fov, targetFov, 1 - Math.exp(-8 * safeDt));
         this.camera.updateProjectionMatrix();

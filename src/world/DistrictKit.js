@@ -414,6 +414,18 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
   }
   runwayLights.instanceMatrix.needsUpdate = true;
   worldGroup.add(runwayLights);
+
+  const centerDashMat = matFn(0xf3efe7, 0.72, 0.04);
+  const centerDashes = new THREE.InstancedMesh(new THREE.BoxGeometry(3.4, 0.04, 0.45), centerDashMat, 7);
+  for (let i = 0; i < 7; i++) {
+    tempObj.position.set(68 + i * 8, -0.04, 94);
+    tempObj.rotation.set(0, 0, 0);
+    tempObj.scale.set(1, 1, 1);
+    tempObj.updateMatrix();
+    centerDashes.setMatrixAt(i, tempObj.matrix);
+  }
+  centerDashes.instanceMatrix.needsUpdate = true;
+  worldGroup.add(centerDashes);
 }
 
 /**

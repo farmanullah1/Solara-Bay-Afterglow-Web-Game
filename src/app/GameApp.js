@@ -9,16 +9,18 @@ import { RagdollPool } from '../engine/RagdollPool.js';
 import { SpatialGrid2D } from '../engine/SpatialGrid.js';
 import { SeededRandom, SIM_SEEDS } from '../engine/SeededRandom.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
-import { makeHumanoid, makeCar, CharacterController, VehicleController, resolveVehicleExitPosition } from '../actors/CharacterController.js';
+import { makeHumanoid, makeCar, makeVehicleMesh, CharacterController, VehicleController, resolveVehicleExitPosition } from '../actors/CharacterController.js';
 import { MOVEMENT_CONFIG } from '../data/movement-config.js';
 import { applyOutfitToHumanoid, characterOutfitCatalog } from '../actors/CharacterModel.js';
 import { disposeObject3DResources } from '../world/WorldStreamer.js';
 import { CharacterAnimator } from '../actors/CharacterAnimator.js';
 import { makeBoat, BoatController } from '../actors/BoatController.js';
+import { makePlane, AircraftController } from '../actors/AircraftController.js';
 import { PoliceController } from '../actors/PoliceController.js';
 import { PedestrianAI } from '../actors/PedestrianAI.js';
 import { MissionSystem, markerAnimate } from '../gameplay/MissionSystem.js';
 import { wantedSystem } from '../gameplay/WantedSystem.js';
+import { TrafficLawSystem } from '../gameplay/TrafficLawSystem.js';
 import { SaveManager } from '../persistence/SaveManager.js';
 import { InputManager } from './InputManager.js';
 import { CameraSettings } from './CameraSettings.js';
@@ -28,9 +30,9 @@ import { Minimap } from '../ui/Minimap.js';
 import { DialogueSystem } from '../ui/Dialogue.js';
 import { getMission, getMissionIds, isMissionUnlocked } from '../data/missions/index.js';
 import { getVehicleDef, vehicleCatalog } from '../data/vehicles/vehicle-catalog.js';
-import { getVehiclePrice, getSafehouses, shopCatalog } from '../data/economy/shop-catalog.js';
+import { getVehiclePrice, getPaintColor, getSafehouses, shopCatalog } from '../data/economy/shop-catalog.js';
 import { getWeapon, getTargetHealth, equipmentCatalog } from '../data/combat/equipment-catalog.js';
-import { EconomySystem } from '../gameplay/economy/EconomySystem.js';
+import { EconomySystem, IMPOUND_RELEASE_FEE } from '../gameplay/economy/EconomySystem.js';
 import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
 import { CollectiblesSystem } from '../gameplay/CollectiblesSystem.js';
@@ -120,6 +122,7 @@ export class GameApp {
       wanted: 0,
       inVehicle: false,
       inBoat: false,
+      inPlane: false,
       moving: false,
       swimming: false,
       crouch: false,
@@ -182,16 +185,43 @@ export class GameApp {
 
     const coupeDef = getVehicleDef('vehicle.coupe');
     /** @type {THREE.Group} Player's car model */
-    this.playerCar = makeCar(coupeDef.color, false);
+    this.playerCar = makeVehicleMesh('vehicle.coupe', coupeDef.color, false);
     this.playerCar.position.set(5, 0, 53);
     this.playerCar.userData.defId = 'vehicle.coupe';
     this.renderer.scene.add(this.playerCar);
     /** @type {Object} Car state (velocity, yaw, steer, boost, health, etc.) */
-    this.carState = { velocity: 0, yaw: 0, steer: 0, maxSpeed: coupeDef.maxSpeed, boost: 100, boosting: false, health: coupeDef.health, damaged: false, engineOn: false, gear: 1, rpm: 0, drift: 0, defName: coupeDef.name };
+    this.carState = {
+      velocity: 0,
+      yaw: 0,
+      velocityYaw: 0,
+      slipAngleDeg: 0,
+      steer: 0,
+      maxSpeed: coupeDef.maxSpeed,
+      boost: 100,
+      boosting: false,
+      health: coupeDef.health,
+      maxHealth: coupeDef.health,
+      damaged: false,
+      damageLevel: 'intact',
+      destroyed: false,
+      emittingSmoke: false,
+      emittingFire: false,
+      engineOn: true,
+      engineState: 'idle',
+      gear: 1,
+      rpm: 0,
+      drift: 0,
+      defName: coupeDef.name,
+    };
     /** @type {VehicleController} Vehicle controller */
     this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, coupeDef, this.physics);
     this.vehicle.state = this.carState;
     this.vehicle.setEngine(true);
+
+    /** @type {TrafficLawSystem} */
+    this.trafficLaw = new TrafficLawSystem();
+    this._lastCollisionImpact = 0;
+    this.radioStation = 'none';
 
     // Speedboat moored at Marina Pier + Coastal Regatta time trial
     /** @type {THREE.Group} Player's boat model */
@@ -204,6 +234,22 @@ export class GameApp {
     this.boat.state.yaw = -Math.PI / 2;
     /** @type {Object} Regatta mission state */
     this.regatta = { active: false, index: 0, timer: 0, buoys: [], coords: [[-155, -28], [-185, -70], [-215, -10], [-180, 65], [-145, 25]] };
+
+    // Sunfield seaplane + Aerial Sky Ring tour
+    /** @type {THREE.Group} */
+    this.planeMesh = makePlane();
+    this.planeMesh.position.set(70, 0, 94);
+    this.planeMesh.rotation.y = Math.PI / 2;
+    this.renderer.scene.add(this.planeMesh);
+    /** @type {AircraftController} */
+    this.aircraft = new AircraftController(this.planeMesh, this.worldBuilder);
+    this.skyRings = {
+      active: false,
+      index: 0,
+      timer: 0,
+      rings: [],
+      coords: [[110, 14, 94], [105, 22, 35], [50, 28, -40], [-40, 26, -70], [-125, 20, 0]],
+    };
 
     // Economy system (cash, vehicle ownership, upgrades, safehouses, reputation)
     /** @type {EconomySystem} Economy system */
@@ -393,6 +439,7 @@ export class GameApp {
       this.addGarage();
       this.addParkedVehicles();
       this.addRegattaBuoys();
+      this.addSkyRings();
       this.addTraffic();
       this.addPedestrians();
       this.safehouseSystem = new SafehouseSystem(this.worldBuilder, this.economy);
@@ -443,6 +490,7 @@ export class GameApp {
       this.hud.updateMission(this.mission);
       this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
       this.hud.setWanted(this.playerState.wanted);
+      this.hud.setLawStatus(this.trafficLaw ? this.trafficLaw.getHudLabel() : 'CLEAR');
 
       try { await this.renderer.compileAsync(); } catch (err) { console.warn('Shader warm-up skipped; game will continue:', err); }
 
@@ -469,6 +517,23 @@ export class GameApp {
   }
 
   _initAttractIntro() {
+    let autostart = false;
+    try {
+      autostart = new URLSearchParams(window.location.search).get('autostart') === '1';
+    } catch {
+      autostart = false;
+    }
+
+    if (autostart) {
+      this._introFlyoverActive = false;
+      if (this.ui.attractBanner) this.ui.attractBanner.classList.add('hidden');
+      if (this.ui.start) this.ui.start.classList.add('hidden');
+      this.running = true;
+      document.body.dataset.state = 'playing';
+      return;
+    }
+
+    document.body.dataset.state = 'title';
     let seen = false;
     try {
       seen = localStorage.getItem(this._introSeenKey) === '1';
@@ -522,6 +587,7 @@ export class GameApp {
    * @returns {THREE.Vector3} The focus position
    */
   getFocusPosition() {
+    if (this.playerState.inPlane && this.planeMesh) return this.planeMesh.position;
     if (this.playerState.inBoat) return this.boatMesh.position;
     return this.playerState.inVehicle ? this.playerCar.position : this.player.position;
   }
@@ -620,10 +686,12 @@ export class GameApp {
       { defId: 'vehicle.sedan', position: new THREE.Vector3(-52, 0, 2), yaw: 0 },
       { defId: 'vehicle.compact', position: new THREE.Vector3(-58, 0, 2), yaw: 0 },
       { defId: 'vehicle.van', position: new THREE.Vector3(-64, 0, 2), yaw: 0 },
+      { defId: 'vehicle.sport', position: new THREE.Vector3(-38, 0, 2), yaw: 0 },
+      { defId: 'vehicle.motorcycle', position: new THREE.Vector3(-32, 0, 2), yaw: 0 },
     ];
     for (const spot of spots) {
       const def = getVehicleDef(spot.defId);
-      const mesh = makeCar(def.color, false);
+      const mesh = makeVehicleMesh(spot.defId, def.color, false);
       mesh.position.copy(spot.position);
       mesh.rotation.y = spot.yaw;
       mesh.userData.playerInCar = false;
@@ -650,6 +718,76 @@ export class GameApp {
       this.renderer.scene.add(mesh);
       return mesh;
     });
+  }
+
+  /**
+   * Add aerial sky rings for the Sunfield seaplane air tour.
+   */
+  addSkyRings() {
+    const ringGeo = new THREE.TorusGeometry(4.2, 0.38, 10, 24);
+    this.skyRings.rings = this.skyRings.coords.map(([rx, ry, rz], idx) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color: idx === 0 ? 0x00f0ff : 0xffa852,
+        emissive: idx === 0 ? 0x00b4d8 : 0xff6a28,
+        emissiveIntensity: idx === 0 ? 1.8 : 0.6,
+        roughness: 0.3,
+      });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.position.set(rx, ry, rz);
+      this.renderer.scene.add(mesh);
+      return mesh;
+    });
+  }
+
+  updateSkyRings(dt) {
+    for (let i = 0; i < this.skyRings.rings.length; i++) {
+      const r = this.skyRings.rings[i];
+      r.rotation.z += dt * 0.75;
+      const isTarget = this.skyRings.active ? i === this.skyRings.index : i === 0;
+      r.material.emissiveIntensity = isTarget ? 2.1 : 0.35;
+      r.material.color.setHex(isTarget ? 0x00f0ff : 0xffa852);
+      r.material.emissive.setHex(isTarget ? 0x00b8d4 : 0x883a10);
+    }
+    if (!this.playerState.inPlane || !this.planeMesh) return;
+    const pos = this.planeMesh.position;
+
+    if (!this.skyRings.active) {
+      const first = this.skyRings.rings[0];
+      if (first && pos.distanceTo(first.position) < 9.5) {
+        this.skyRings.active = true;
+        this.skyRings.index = 1;
+        this.skyRings.timer = 60;
+        audio.playBeep(680, 'triangle', 0.14);
+        this.hud.toast('SUNFIELD SKY TOUR · FLY THROUGH ALL 5 RINGS IN 60S');
+      }
+      return;
+    }
+
+    this.skyRings.timer -= dt;
+    if (this.skyRings.timer <= 0) {
+      this.skyRings.active = false;
+      this.skyRings.index = 0;
+      audio.playBeep(190, 'sawtooth', 0.22);
+      this.hud.toast('SKY TOUR TIME EXPIRED');
+      return;
+    }
+
+    const target = this.skyRings.rings[this.skyRings.index];
+    if (target && pos.distanceTo(target.position) < 9.5) {
+      this.skyRings.index++;
+      audio.playBeep(740 + this.skyRings.index * 55, 'triangle', 0.12);
+      if (this.skyRings.index >= this.skyRings.rings.length) {
+        this.skyRings.active = false;
+        this.skyRings.index = 0;
+        const reward = 850;
+        this.economy.addCash(reward);
+        this.playerState.cash = this.economy.getCash();
+        this.hud.toast(`SKY TOUR COMPLETE · +$${reward}`);
+        this.saveGame();
+      } else {
+        this.hud.toast(`SKY RING ${this.skyRings.index}/${this.skyRings.rings.length} · ${Math.ceil(this.skyRings.timer)}S LEFT`);
+      }
+    }
   }
 
   /**
@@ -710,6 +848,129 @@ export class GameApp {
     }
   }
 
+  _collectLawWitnesses(pos, radius = 28) {
+    const list = [];
+    if (this.pedestrianAI && typeof this.pedestrianAI.queryNearby === 'function') {
+      const peds = this.pedestrianAI.queryNearby(pos.x, pos.z, radius, this._npcQueryOut);
+      for (let i = 0; i < peds.length; i++) list.push(peds[i]);
+    }
+    if (this.police && typeof this.police.getUnits === 'function') {
+      for (const u of this.police.getUnits()) {
+        if (u && u.state !== 'idle' && u.mesh) {
+          list.push({ position: u.mesh.position, dead: false });
+        }
+      }
+    }
+    return list;
+  }
+
+  _findNearbyTrafficIndex(pos, range = MOVEMENT_CONFIG.vehicle.enterRange) {
+    if (!Array.isArray(this.traffic) || !pos) return -1;
+    let bestIdx = -1;
+    let bestDist = range;
+    for (let i = 0; i < this.traffic.length; i++) {
+      const tr = this.traffic[i];
+      if (!tr || tr.hijacked) continue;
+      const d = pos.distanceTo(tr.position);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  _mountVehicleInstance(mesh, defId, pos, yaw, parkedRecord = null, healthOverride = null) {
+    const def = getVehicleDef(defId);
+    if (this.playerCar && this.playerCar !== mesh) {
+      this.playerCar.userData.playerInCar = false;
+      this.playerCar.visible = true;
+      if (this.playerCar.userData.defId && this.economy.ownsVehicle(this.playerCar.userData.defId)) {
+        this.economy.setVehicleHealth(this.playerCar.userData.defId, this.carState.health);
+      }
+      this.parkedVehicles.push({
+        mesh: this.playerCar,
+        defId: this.playerCar.userData.defId || 'vehicle.coupe',
+        position: this.playerCar.position.clone(),
+        yaw: this.carState.yaw || this.playerCar.rotation.y,
+      });
+    }
+
+    if (parkedRecord) {
+      this.parkedVehicles = this.parkedVehicles.filter((p) => p !== parkedRecord);
+    }
+
+    mesh.visible = true;
+    mesh.position.copy(pos);
+    mesh.rotation.set(0, yaw, 0);
+    mesh.userData.playerInCar = true;
+    mesh.userData.defId = defId;
+    if (!mesh.parent) this.renderer.scene.add(mesh);
+
+    const owned = this.economy.ownsVehicle(defId);
+    const savedPaintId = owned ? this.economy.getVehiclePaint(defId) : null;
+    const savedPaintDef = savedPaintId ? getPaintColor(defId, savedPaintId) : null;
+    const paintHex = savedPaintDef ? savedPaintDef.color : def.color;
+    const upgrades = owned ? this.economy.getUpgradeBonuses(defId) : null;
+    const health = healthOverride !== null
+      ? healthOverride
+      : (owned ? this.economy.getVehicleHealth(defId) : (def.health || 100));
+
+    this.playerCar = mesh;
+    this.carState = {
+      velocity: 0,
+      yaw,
+      velocityYaw: yaw,
+      slipAngleDeg: 0,
+      steer: 0,
+      maxSpeed: def.maxSpeed,
+      boost: 100,
+      boosting: false,
+      health,
+      maxHealth: def.health || 100,
+      damaged: health < (def.health || 100) * 0.65,
+      damageLevel: 'intact',
+      destroyed: health <= 0,
+      emittingSmoke: health > 0 && health <= (def.health || 100) * 0.4,
+      emittingFire: health <= 0,
+      engineOn: true,
+      engineState: 'idle',
+      gear: 1,
+      rpm: 0,
+      drift: 0,
+      defName: def.name,
+    };
+
+    this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, def, this.physics, upgrades);
+    this.vehicle.state = this.carState;
+    this.vehicle.takeDamage(0);
+    this.vehicle.setEngine(true);
+
+    if (Array.isArray(this.playerCar.userData.paintMeshes)) {
+      this.playerCar.userData.baseColor = paintHex;
+      if (!this.carState.destroyed) {
+        for (const pm of this.playerCar.userData.paintMeshes) {
+          if (pm && pm.material) pm.material.color.setHex(paintHex);
+        }
+      }
+    }
+
+    if (owned) this.economy.setActiveVehicle(defId);
+
+    this.playerState.inVehicle = true;
+    this.player.visible = false;
+    if (typeof this.vehicle.triggerDoor === 'function') {
+      this.vehicle.triggerDoor(0.55, 'driver');
+    }
+    this.cameraController.setAiming(false);
+    this.cameraController.setInVehicle(true);
+    if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
+    this._syncCameraVehicleColliders();
+    this.player.position.copy(pos);
+    this.playerState.yaw = yaw;
+    this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
+  }
+
   /**
    * Toggle vehicle entry/exit state.
    */
@@ -717,6 +978,22 @@ export class GameApp {
     if (!this.running || this.paused || !this.ui.complete.classList.contains('hidden')) return;
     if (this.interiorManager && this.interiorManager.isInside()) {
       this.hud.toast('EXIT BUILDING FIRST');
+      return;
+    }
+    if (this.playerState.inPlane && this.planeMesh) {
+      if (this.planeMesh.position.y > 4.0) {
+        this.hud.toast('LAND NEAR GROUND TO EXIT PLANE');
+        return;
+      }
+      this.playerState.inPlane = false;
+      this.aircraft.setActive(false);
+      const pPos = this.planeMesh.position;
+      this.player.position.set(clamp(pPos.x, -230, 230), Math.max(0, pPos.y), clamp(pPos.z + 4.2, -210, 210));
+      this.playerState.yaw = this.aircraft.state.yaw;
+      this.player.visible = true;
+      this.cameraController.setAiming(false);
+      this.cameraController.setInVehicle(false);
+      this.hud.toast('EXITED SUNBIRD SEAPLANE');
       return;
     }
     if (this.playerState.inBoat) {
@@ -746,6 +1023,9 @@ export class GameApp {
       this.playerState.yaw = this.carState.yaw;
       this.player.visible = true;
       this.playerCar.userData.playerInCar = false;
+      if (this.playerCar.userData.defId && this.economy.ownsVehicle(this.playerCar.userData.defId)) {
+        this.economy.setVehicleHealth(this.playerCar.userData.defId, this.carState.health);
+      }
       if (this.vehicle && typeof this.vehicle.triggerDoor === 'function') {
         this.vehicle.triggerDoor(0.55, exitRes.doorSide);
       }
@@ -754,11 +1034,18 @@ export class GameApp {
       if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.35);
       this.hud.toast('YOU LEFT THE VEHICLE');
     } else if (this.player.position.distanceTo(this.playerCar.position) < MOVEMENT_CONFIG.vehicle.enterRange) {
+      const defId = this.playerCar.userData.defId || 'vehicle.coupe';
+      if (this.economy.ownsVehicle(defId) && this.economy.isVehicleImpounded(defId)) {
+        this.hud.toast(`VEHICLE IMPOUNDED · RELEASE FOR $${IMPOUND_RELEASE_FEE} AT GARAGE`);
+        return;
+      }
       if (this.carState.health <= 0) {
-        this.carState.health = 35;
-        this.carState.damaged = true;
-        this.playerCar.position.set(-45, 0, 8);
-        this.hud.toast('WRECKED VEHICLE TOWED TO GARAGE');
+        if (this.economy.ownsVehicle(defId)) {
+          this.economy.impoundVehicle(defId);
+          this.hud.toast(`WRECKED VEHICLE IMPOUNDED · RELEASE AT GARAGE ($${IMPOUND_RELEASE_FEE})`);
+        } else {
+          this.hud.toast('VEHICLE DESTROYED');
+        }
         return;
       }
       this.cameraController.setAiming(false);
@@ -773,6 +1060,13 @@ export class GameApp {
       if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
       this.vehicle.setEngine(true);
       this.hud.toast('VEHICLE ACQUIRED');
+    } else if (this.planeMesh && this.player.position.distanceTo(this.planeMesh.position) < 6.0) {
+      this.cameraController.setAiming(false);
+      this.playerState.inPlane = true;
+      this.player.visible = false;
+      this.aircraft.setActive(true);
+      this.cameraController.setInVehicle(true);
+      this.hud.toast('SUNBIRD SEAPLANE · HOLD W TO ACCELERATE, SHIFT TO CLIMB');
     } else if (this.player.position.distanceTo(this.boatMesh.position) < MOVEMENT_CONFIG.vehicle.boatEnterRange) {
       this.cameraController.setAiming(false);
       this.playerState.inBoat = true;
@@ -784,7 +1078,64 @@ export class GameApp {
       this.hud.toast('SPEEDBOAT BOARDED · HIT CYAN BUOY TO RACE');
     } else {
       const parked = this.parkedVehicles.find(p => this.player.position.distanceTo(p.position) < MOVEMENT_CONFIG.vehicle.enterRange);
-      if (parked) { this.switchVehicle(parked); return; }
+      if (parked) {
+        const owned = this.economy.ownsVehicle(parked.defId);
+        if (owned && this.economy.isVehicleImpounded(parked.defId)) {
+          this.hud.toast(`VEHICLE IMPOUNDED · RELEASE AT GARAGE ($${IMPOUND_RELEASE_FEE})`);
+          return;
+        }
+        if (!owned && this.trafficLaw) {
+          const district = this.districtFor(parked.position);
+          const witnesses = this._collectLawWitnesses(parked.position);
+          const lawRes = this.trafficLaw.evaluateVehicleEntry({
+            occupied: false,
+            owned: false,
+            district,
+            pos: parked.position,
+            witnesses,
+            wantedSystem,
+          });
+          this.hud.setLawStatus(this.trafficLaw.getHudLabel());
+          this._mountVehicleInstance(parked.mesh, parked.defId, parked.position.clone(), parked.yaw, parked);
+          this.hud.toast(lawRes.heatReported ? `RESTRICTED LOT ALERT · ${getVehicleDef(parked.defId).name}` : `BORROWED · ${getVehicleDef(parked.defId).name}`);
+          return;
+        }
+        this.switchVehicle(parked);
+        return;
+      }
+
+      const trIdx = this._findNearbyTrafficIndex(this.player.position, MOVEMENT_CONFIG.vehicle.enterRange);
+      if (trIdx >= 0) {
+        const tr = this.traffic[trIdx];
+        const district = this.districtFor(tr.position);
+        const witnesses = this._collectLawWitnesses(tr.position);
+        const lawRes = this.trafficLaw.evaluateVehicleEntry({
+          occupied: true,
+          owned: false,
+          district,
+          pos: tr.position,
+          witnesses,
+          wantedSystem,
+        });
+        this.hud.setLawStatus(this.trafficLaw.getHudLabel());
+        tr.hijacked = true;
+        tr.speed = 0;
+        // Eject driver into nearby pedestrian list as fleeing witness
+        if (this.pedestrianAI && typeof this.pedestrianAI.getNPCs === 'function') {
+          const driverNpc = this.pedestrianAI.getNPCs().find((n) => !n.dead);
+          if (driverNpc) {
+            driverNpc.position.set(tr.position.x + Math.cos(tr.yaw) * 2.2, 0, tr.position.z - Math.sin(tr.yaw) * 2.2);
+            driverNpc.state = 'flee';
+            driverNpc.stateTimer = 7.0;
+            driverNpc.fleeFrom = tr.position.clone();
+          }
+        }
+        const stolenMesh = makeVehicleMesh('vehicle.sedan', tr.color || 0x7396a6, false);
+        this._mountVehicleInstance(stolenMesh, 'vehicle.sedan', tr.position.clone(), tr.yaw, null, 100);
+        this.hud.toast(lawRes.heatReported ? 'VEHICLE HIJACKED · WITNESS ALERTED POLICE' : 'VEHICLE HIJACKED');
+        return;
+      }
+
       this.hud.toast('MOVE CLOSER TO A VEHICLE');
     }
   }
@@ -801,35 +1152,8 @@ export class GameApp {
       this.hud.toast(`NOT OWNED · BUY ${def.name} FOR $${price} AT SHOP`);
       return;
     }
-    // Park current car if player was in one
-    if (this.playerCar && this.playerCar.userData.defId) {
-      this.playerCar.userData.playerInCar = false;
-      this.playerCar.visible = true;
-      this.economy.setVehicleHealth(this.playerCar.userData.defId, this.carState.health);
-      this.parkedVehicles.push({ mesh: this.playerCar, defId: this.playerCar.userData.defId, position: this.playerCar.position.clone(), yaw: this.playerCar.rotation.y });
-    }
-    // Remove target from parked list and make it the player car
-    this.parkedVehicles = this.parkedVehicles.filter(p => p !== parked);
-    parked.mesh.userData.playerInCar = true;
-    parked.mesh.visible = false;
-    this.playerCar = parked.mesh;
-    this.playerCar.userData.defId = parked.defId;
-    this.renderer.scene.add(this.playerCar);
-    this.carState = { velocity: 0, yaw: parked.yaw, steer: 0, maxSpeed: def.maxSpeed, boost: 0, health: def.health, damaged: false, engineOn: false, gear: 1, defName: def.name };
-    this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, def, this.physics);
-    this.vehicle.state = this.carState;
-    this.vehicle.setEngine(true);
-
-    this.playerState.inVehicle = true;
-    this.player.visible = false;
-    this.playerCar.userData.playerInCar = true;
-    this.cameraController.setAiming(false);
-    this.cameraController.setInVehicle(true);
-    this._syncCameraVehicleColliders();
-    this.player.position.copy(parked.position);
-    this.playerState.yaw = parked.yaw;
+    this._mountVehicleInstance(parked.mesh, parked.defId, parked.position.clone(), parked.yaw, parked);
     this.hud.toast(`VEHICLE SWITCHED · ${def.name}`);
-    this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
   }
 
   _syncCameraVehicleColliders() {
@@ -838,6 +1162,7 @@ export class GameApp {
       this.playerCar,
       ...(Array.isArray(this.parkedVehicles) ? this.parkedVehicles.map((p) => p && p.mesh) : []),
       this.boatMesh,
+      this.planeMesh,
     ].filter(Boolean);
     this.cameraController.setVehicleColliders(list);
   }
@@ -992,6 +1317,96 @@ export class GameApp {
       ui.shopItems.appendChild(row);
     }
 
+    addSection('Garage & Impound');
+    for (const [defId, def] of Object.entries(this.getAllVehicleDefs())) {
+      if (!this.economy.ownsVehicle(defId)) continue;
+      const isCurrent = this.playerCar && this.playerCar.userData.defId === defId;
+      const curHealth = isCurrent ? this.carState.health : this.economy.getVehicleHealth(defId);
+      const maxHealth = def.health || 100;
+      const stored = this.economy.isVehicleStored(defId);
+      const impounded = this.economy.isVehicleImpounded(defId);
+      const statusText = impounded ? 'IMPOUNDED' : (stored ? 'STORED IN GARAGE' : (isCurrent ? 'ACTIVE' : 'PARKED NEARBY'));
+      const row = document.createElement('div');
+      row.className = 'shop-item';
+      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${def.name}</span><span class="shop-item-desc">${statusText} · Integrity ${Math.round(curHealth)}/${maxHealth}</span></div>`;
+      const actions = document.createElement('div');
+      actions.className = 'customization-sub';
+
+      if (impounded) {
+        const relBtn = document.createElement('button');
+        relBtn.className = 'shop-btn';
+        relBtn.textContent = `RELEASE $${IMPOUND_RELEASE_FEE}`;
+        relBtn.disabled = cash < IMPOUND_RELEASE_FEE;
+        relBtn.addEventListener('click', () => {
+          const res = this.economy.releaseImpound(defId);
+          if (res.success) {
+            this._spawnOrRetrieveOwnedVehicle(defId);
+            this.hud.toast(`IMPOUND RELEASED · ${def.name}`);
+            this.updateHUD();
+            this.saveGame();
+            this._renderShop(mode);
+          }
+        });
+        actions.appendChild(relBtn);
+      } else {
+        if (curHealth < maxHealth) {
+          const repairCost = this.economy.getRepairCost(defId, curHealth);
+          const repBtn = document.createElement('button');
+          repBtn.className = 'shop-btn';
+          repBtn.textContent = `REPAIR $${repairCost}`;
+          repBtn.disabled = cash < repairCost;
+          repBtn.addEventListener('click', () => {
+            const res = this.economy.repairVehicle(defId, curHealth);
+            if (res.success) {
+              if (isCurrent && this.vehicle) {
+                const paintId = this.economy.getVehiclePaint(defId);
+                const paintDef = paintId ? getPaintColor(defId, paintId) : null;
+                this.vehicle.repair(paintDef ? paintDef.color : def.color);
+              }
+              this.hud.toast(`REPAIRED ${def.name} · $${res.cost}`);
+              this.updateHUD();
+              this.saveGame();
+              this._renderShop(mode);
+            }
+          });
+          actions.appendChild(repBtn);
+        }
+
+        const stBtn = document.createElement('button');
+        stBtn.className = 'shop-btn';
+        stBtn.textContent = stored ? 'RETRIEVE' : 'STORE';
+        stBtn.addEventListener('click', () => {
+          if (stored) {
+            const res = this.economy.retrieveVehicle(defId);
+            if (res.success) {
+              this._spawnOrRetrieveOwnedVehicle(defId);
+              this.hud.toast(`RETRIEVED · ${def.name}`);
+              this.saveGame();
+              this._renderShop(mode);
+            }
+          } else {
+            this.economy.storeVehicle(defId, curHealth);
+            if (isCurrent) {
+              this.playerState.inVehicle = false;
+              this.player.visible = true;
+              this.playerCar.visible = false;
+              this.cameraController.setInVehicle(false);
+            } else {
+              const p = this.parkedVehicles.find((v) => v.defId === defId);
+              if (p && p.mesh) p.mesh.visible = false;
+            }
+            this.hud.toast(`STORED · ${def.name}`);
+            this.saveGame();
+            this._renderShop(mode);
+          }
+        });
+        actions.appendChild(stBtn);
+      }
+
+      row.appendChild(actions);
+      ui.shopItems.appendChild(row);
+    }
+
     addSection('Vehicle Customization');
     for (const [defId, def] of Object.entries(this.getAllVehicleDefs())) {
       if (!this.economy.ownsVehicle(defId)) continue;
@@ -1002,6 +1417,34 @@ export class GameApp {
       row.appendChild(this._makeUpgradeTiers(defId, cash));
       ui.shopItems.appendChild(row);
     }
+  }
+
+  _spawnOrRetrieveOwnedVehicle(defId) {
+    const def = getVehicleDef(defId);
+    const spawnPos = this.garagePos ? new THREE.Vector3(this.garagePos.x + 6, 0, this.garagePos.z + 6) : new THREE.Vector3(-39, 0, 8);
+    if (this.playerCar && this.playerCar.userData.defId === defId) {
+      this.playerCar.position.copy(spawnPos);
+      this.playerCar.rotation.set(0, 0, 0);
+      this.playerCar.visible = true;
+      if (this.vehicle) {
+        this.vehicle.applyUpgrades(this.economy.getUpgradeBonuses(defId));
+        this.vehicle.repair(def.color);
+      }
+      return;
+    }
+    const existing = this.parkedVehicles.find((p) => p.defId === defId);
+    if (existing) {
+      existing.position.copy(spawnPos);
+      existing.mesh.position.copy(spawnPos);
+      existing.mesh.visible = true;
+      return;
+    }
+    const mesh = makeVehicleMesh(defId, def.color, false);
+    mesh.position.copy(spawnPos);
+    mesh.userData.defId = defId;
+    this.renderer.scene.add(mesh);
+    this.parkedVehicles.push({ mesh, defId, position: spawnPos.clone(), yaw: 0 });
+    this._syncCameraVehicleColliders();
   }
 
   /**
@@ -1065,6 +1508,9 @@ export class GameApp {
         btn.addEventListener('click', () => {
           const res = this.economy.buyUpgrade(vehicleId, type, tier.level);
           if (res.success) {
+            if (this.vehicle && this.playerCar?.userData?.defId === vehicleId) {
+              this.vehicle.applyUpgrades(this.economy.getUpgradeBonuses(vehicleId));
+            }
             this.hud.toast(`UPGRADE · ${type.toUpperCase()} LEVEL ${tier.level}`);
             this.saveGame();
             this._renderShop();
@@ -1084,9 +1530,22 @@ export class GameApp {
    * @private
    */
   _applyVehiclePaint(vehicleId, color) {
-    if (this.playerState.inVehicle && this.playerCar.userData.defId === vehicleId) {
-      const paintMesh = this.playerCar.children.find(c => c.geometry && c.geometry.parameters && c.geometry.parameters.width === 2.1);
-      if (paintMesh && paintMesh.material) paintMesh.material.color.setHex(color);
+    const applyTo = (mesh) => {
+      if (!mesh || !mesh.userData) return;
+      mesh.userData.baseColor = color;
+      if (Array.isArray(mesh.userData.paintMeshes)) {
+        for (const pm of mesh.userData.paintMeshes) {
+          if (pm && pm.material) pm.material.color.setHex(color);
+        }
+      }
+    };
+    if (this.playerCar && this.playerCar.userData.defId === vehicleId) {
+      applyTo(this.playerCar);
+    }
+    if (Array.isArray(this.parkedVehicles)) {
+      for (const pv of this.parkedVehicles) {
+        if (pv && pv.defId === vehicleId) applyTo(pv.mesh);
+      }
     }
   }
 
@@ -1129,14 +1588,21 @@ export class GameApp {
    */
   repairVehicle() {
     if (!this.playerState.inVehicle) { this.hud.toast('GET IN A VEHICLE FIRST'); return; }
-    if (this.carState.health >= 100) { this.hud.toast('VEHICLE ALREADY IN GOOD ORDER'); return; }
-    const cost = Math.ceil((100 - this.carState.health) * 2);
+    const defId = this.playerCar.userData.defId || 'vehicle.coupe';
+    const def = getVehicleDef(defId);
+    const maxHealth = def.health || 100;
+    if (this.carState.health >= maxHealth) { this.hud.toast('VEHICLE ALREADY IN GOOD ORDER'); return; }
+    const cost = this.economy.ownsVehicle(defId)
+      ? this.economy.getRepairCost(defId, this.carState.health)
+      : Math.max(20, Math.ceil((maxHealth - this.carState.health) * 2));
     if (!this.economy.spendCash(cost)) { this.hud.toast(`NOT ENOUGH CASH · REPAIR COSTS $${cost}`); return; }
-    this.carState.health = 100;
-    this.carState.damaged = false;
-    this.economy.setVehicleHealth(this.playerCar.userData.defId, 100);
-    const paint = this.playerCar.children.find(c => c.geometry && c.geometry.parameters && c.geometry.parameters.width === 2.1);
-    if (paint && paint.material) paint.material.color.setHex(0xd94d45);
+    if (this.economy.ownsVehicle(defId)) {
+      this.economy.setVehicleHealth(defId, maxHealth);
+    }
+    const paintId = this.economy.ownsVehicle(defId) ? this.economy.getVehiclePaint(defId) : null;
+    const paintDef = paintId ? getPaintColor(defId, paintId) : null;
+    this.vehicle.repair(paintDef ? paintDef.color : def.color);
+    this.playerState.cash = this.economy.getCash();
     this.hud.toast(`VEHICLE REPAIRED · $${cost}`);
     this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
     this.saveGame();
@@ -1448,6 +1914,34 @@ export class GameApp {
       : (typeof data.outfitId === 'string' ? data.outfitId : this.economy.getActiveOutfit());
     this.playerOutfit = savedOutfit || 'outfit.default';
     this._applyOutfit(this.playerOutfit);
+    // Persist active vehicle upgrades, paint, and damage state
+    const activeVehId = this.economy.getActiveVehicleId();
+    if (activeVehId && this.playerCar && this.playerCar.userData.defId !== activeVehId) {
+      const spot = this.parkedVehicles.find((p) => p.defId === activeVehId);
+      if (spot && !this.economy.isVehicleStored(activeVehId)) {
+        spot.mesh.visible = false;
+      }
+    }
+    const carDefId = this.playerCar?.userData?.defId || 'vehicle.coupe';
+    if (this.vehicle && this.economy.ownsVehicle(carDefId)) {
+      this.vehicle.applyUpgrades(this.economy.getUpgradeBonuses(carDefId));
+      const savedHealth = this.economy.getVehicleHealth(carDefId);
+      const maxH = this.vehicle.def.health || 100;
+      this.carState.health = savedHealth;
+      this.vehicle.takeDamage(0);
+      if (savedHealth < maxH) {
+        this.vehicle.takeDamage(0);
+      }
+      const savedPaintId = this.economy.getVehiclePaint(carDefId);
+      const paintDef = savedPaintId ? getPaintColor(carDefId, savedPaintId) : null;
+      if (paintDef) this._applyVehiclePaint(carDefId, paintDef.color);
+    }
+    if (typeof data.radioStation === 'string') {
+      this.radioStation = data.radioStation;
+      const names = { none: 'OFF', 'radio.solara-fm': 'SOLARA FM', 'radio.marina-waves': 'MARINA WAVES', 'radio.coastal-rock': 'COASTAL ROCK' };
+      if (this.ui.selectRadioStation) this.ui.selectRadioStation.value = this.radioStation;
+      this.hud.setRadioStation(names[this.radioStation] || 'OFF', this.radioStation !== 'none');
+    }
     // Sync safehouse ownership markers
     if (this.safehouseSystem) this.safehouseSystem.updateMarkers();
   }
@@ -1468,6 +1962,7 @@ export class GameApp {
       ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
       equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
       playerOutfit: this.playerOutfit || 'outfit.default',
+      radioStation: this.radioStation || 'none',
       ...this.cameraSettings.toSaveData(),
       ...this.collectibles.toSaveData(),
       ...this.economy.toSaveData(),
@@ -1482,6 +1977,7 @@ export class GameApp {
   enterPause() {
     if (!this.running || this.paused) return;
     this.paused = true;
+    document.body.dataset.state = 'paused';
     this.ui.pause.classList.remove('hidden');
     if (document.pointerLockElement) document.exitPointerLock();
   }
@@ -1492,6 +1988,7 @@ export class GameApp {
   resumeGame() {
     if (!this.running || !this.paused) return;
     this.paused = false;
+    document.body.dataset.state = 'playing';
     this.ui.pause.classList.add('hidden');
   }
 
@@ -1537,7 +2034,13 @@ export class GameApp {
         console.error('Audio failed to start:', err);
         this.hud.toast('Audio failed to start (silent mode)');
       }
-      ui.start.classList.add('hidden'); this.running = true; this.hud.toast('WELCOME TO SOLARA BAY');
+      ui.start.classList.add('hidden');
+      this.running = true;
+      document.body.dataset.state = 'playing';
+      if (this.radioStation && this.radioStation !== 'none') {
+        this.audioManager.setRadioStation(this.radioStation);
+      }
+      this.hud.toast('WELCOME TO SOLARA BAY');
     });
     ui.pauseButton.addEventListener('click', () => this.enterPause());
     ui.resumeButton.addEventListener('click', () => this.resumeGame());
@@ -1559,8 +2062,11 @@ export class GameApp {
     if (ui.selectRadioStation) {
       ui.selectRadioStation.addEventListener('change', (e) => {
         const val = e.target.value;
+        const names = { none: 'OFF', 'radio.solara-fm': 'SOLARA FM', 'radio.marina-waves': 'MARINA WAVES', 'radio.coastal-rock': 'COASTAL ROCK' };
+        this.radioStation = val;
         if (val === 'none') this.audioManager.stopRadio();
         else this.audioManager.setRadioStation(val);
+        this.hud.setRadioStation(names[val] || 'OFF', val !== 'none');
       });
     }
 
@@ -1586,6 +2092,7 @@ export class GameApp {
         }
         if (e.code === 'KeyL' && this.running && this.playerState.inVehicle) {
           this.headlightsManual = this.headlightsManual === null ? !(this.day < 0.45) : !this.headlightsManual;
+          if (this.carState) this.carState.headlightsOn = Boolean(this.headlightsManual);
           this.hud.toast(`HEADLIGHTS · ${this.headlightsManual ? 'ON' : 'OFF'}`);
         }
         if (e.code === 'KeyH' && this.running && this.playerState.inVehicle) {
@@ -1594,11 +2101,14 @@ export class GameApp {
         if (e.code === 'KeyB' && this.running) {
           const stations = ['none', 'radio.solara-fm', 'radio.marina-waves', 'radio.coastal-rock'];
           const names = { none: 'OFF', 'radio.solara-fm': 'SOLARA FM', 'radio.marina-waves': 'MARINA WAVES', 'radio.coastal-rock': 'COASTAL ROCK' };
-          const cur = this.audioManager.getCurrentRadio() || 'none';
-          const next = stations[(stations.indexOf(cur) + 1) % stations.length];
+          const cur = this.audioManager.getCurrentRadio()?.id || 'none';
+          const idx = stations.indexOf(cur);
+          const next = stations[((idx >= 0 ? idx : 0) + 1) % stations.length];
+          this.radioStation = next;
           if (next === 'none') this.audioManager.stopRadio();
           else this.audioManager.setRadioStation(next);
           if (ui.selectRadioStation) ui.selectRadioStation.value = next;
+          this.hud.setRadioStation(names[next], next !== 'none');
           this.hud.toast(`RADIO · ${names[next]}`);
         }
         if (e.code === 'KeyV' && this.running && !this.playerState.inVehicle && !this.playerState.inBoat) {
@@ -1732,15 +2242,21 @@ export class GameApp {
       key = 'E';
     }
     // Garage / shop
-    else if (this.playerState.inBoat) {
+    else if (this.playerState.inPlane) {
+      label = 'EXIT SUNBIRD PLANE';
+      key = 'F';
+    } else if (this.playerState.inBoat) {
       label = 'EXIT SPEEDBOAT';
       key = 'F';
     } else if (this.playerState.inVehicle) {
-      if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) { label = 'REPAIR VEHICLE'; key = 'E'; }
+      if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) { label = 'REPAIR / GARAGE'; key = 'E'; }
       else { label = 'EXIT VEHICLE'; key = 'F'; }
-    } else if (pos.distanceTo(this.boatMesh.position) < MOVEMENT_CONFIG.vehicle.boatEnterRange) { label = 'BOARD SPEEDBOAT'; key = 'F'; }
+    } else if (this.planeMesh && pos.distanceTo(this.planeMesh.position) < 6.0) { label = 'BOARD SUNBIRD PLANE'; key = 'F'; }
+    else if (pos.distanceTo(this.boatMesh.position) < MOVEMENT_CONFIG.vehicle.boatEnterRange) { label = 'BOARD SPEEDBOAT'; key = 'F'; }
     else if (pos.distanceTo(this.playerCar.position) < MOVEMENT_CONFIG.vehicle.enterRange) { label = 'ENTER VEHICLE'; key = 'F'; }
-    else if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) { label = 'VEHICLE SHOP'; key = 'E'; }
+    else if (Array.isArray(this.parkedVehicles) && this.parkedVehicles.some(p => pos.distanceTo(p.position) < MOVEMENT_CONFIG.vehicle.enterRange)) { label = 'ENTER PARKED VEHICLE'; key = 'F'; }
+    else if (this._findNearbyTrafficIndex(pos) >= 0) { label = 'HIJACK VEHICLE'; key = 'F'; }
+    else if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) { label = 'GARAGE & SHOP'; key = 'E'; }
     else if (aff) { label = aff.label; key = aff.type === 'door' ? 'E' : 'SPACE / E'; }
     else if (!this.mission.isActive() && pos.distanceTo(this.mission.getContact().position) < 7.5) { label = 'START MARINA RELAY'; key = 'E'; }
 
@@ -1751,12 +2267,18 @@ export class GameApp {
 
   updateCamera(dt) {
     const target = this.getFocusPosition().clone();
-    const yaw = this.playerState.inBoat ? this.boat.state.yaw : this.playerState.yaw;
-    const speed = this.playerState.inBoat
-      ? Math.abs(this.boat.state.velocity)
-      : (this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z));
+    const yaw = this.playerState.inPlane
+      ? this.aircraft.state.yaw
+      : (this.playerState.inBoat ? this.boat.state.yaw : (this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw));
+    const speed = this.playerState.inPlane
+      ? Math.abs(this.aircraft.state.velocity)
+      : (this.playerState.inBoat
+          ? Math.abs(this.boat.state.velocity)
+          : (this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z)));
     this.cameraController.update(dt, target, yaw, speed, {
-      cameraHeight: this.playerState.cameraHeight,
+      cameraHeight: this.playerState.inPlane ? 1.6 : this.playerState.cameraHeight,
+      velocityYaw: this.playerState.inVehicle ? this.carState.velocityYaw : yaw,
+      slipAngleDeg: this.playerState.inVehicle ? (this.carState.slipAngleDeg || 0) : 0,
     });
     if (!this.input.pointerLocked) {
       this.input.cameraYaw = this.cameraController.yaw;
@@ -1805,6 +2327,16 @@ export class GameApp {
 
     for (let i = 0; i < this.traffic.length; i++) {
       const t = this.traffic[i];
+      if (t.hijacked) {
+        tempObject.position.set(0, -120, 0);
+        tempObject.scale.set(0, 0, 0);
+        tempObject.updateMatrix();
+        this.trafficBodyMesh.setMatrixAt(i, tempObject.matrix);
+        this.trafficCabinMesh.setMatrixAt(i, tempObject.matrix);
+        this.trafficHeadlightMesh.setMatrixAt(i, tempObject.matrix);
+        this.trafficTaillightMesh.setMatrixAt(i, tempObject.matrix);
+        continue;
+      }
       let speed = t.speed;
 
       // --- Crash recovery: if crashed recently, back up and turn ---
@@ -1954,16 +2486,23 @@ export class GameApp {
               npc.dead = true;
               const imp = new THREE.Vector3(this.vehicle.velVec.x * 0.8 + awayX * 5, 3.8, this.vehicle.velVec.z * 0.8 + awayZ * 5);
               this.ragdollPool.spawn(npc.position, imp, 0x476b8b, npc.direction || 0);
-              wantedSystem.reportEvent('pedestrian_hit', npc.position, 0.55, 2.5);
+              const hitWitnesses = this._collectLawWitnesses(npc.position, 28).filter((w) => w !== npc);
+              if (hitWitnesses.length > 0) {
+                wantedSystem.reportEvent('pedestrian_hit', npc.position, 0.55, 2.5);
+              }
             } else {
               npc.position.x += awayX * 1.4;
               npc.position.z += awayZ * 1.4;
               npc.state = 'flee';
               npc.stateTimer = 6.0;
               npc.fleeFrom = this.playerCar.position.clone();
-              wantedSystem.reportEvent('pedestrian_hit', npc.position, 0.35, 1.5);
+              const hitWitnesses = this._collectLawWitnesses(npc.position, 28).filter((w) => w !== npc);
+              if (hitWitnesses.length > 0) {
+                wantedSystem.reportEvent('pedestrian_hit', npc.position, 0.35, 1.5);
+              }
             }
             audio.playImpact();
+            this._lastCollisionImpact = Math.max(this._lastCollisionImpact || 0, speed);
           }
         }
       }
@@ -2081,7 +2620,9 @@ export class GameApp {
    */
   updateHUD() {
     const weaponName = this.combat ? this.combat.getWeapon().name : null;
-    const activeState = this.playerState.inBoat ? { velocity: this.boat.state.velocity, health: 100, defName: 'MARINA SPEEDBOAT' } : this.carState;
+    const activeState = this.playerState.inPlane
+      ? { velocity: this.aircraft.state.velocity, health: 100, altitude: this.aircraft.state.altitude, defName: this.aircraft.state.defName }
+      : (this.playerState.inBoat ? { velocity: this.boat.state.velocity, health: 100, defName: 'MARINA SPEEDBOAT' } : this.carState);
     if (this.playerState.inVehicle) {
       this.carState.boost = this.vehicle.getBoost();
       this.carState.boosting = this.vehicle.isBoosting();
@@ -2285,11 +2826,12 @@ export class GameApp {
       const { dt: fixedDt, steps } = this.timer.tick(timeMs);
       const wetness = this.weather ? this.weather.getWetness() : 0;
       for (let s = 0; s < steps; s++) {
+        this.input.update(fixedDt);
         // Merge direct keyboard input into InputManager for reliable movement
         for (const key of Object.keys(this._keys)) {
           this.input.keys[key] = this._keys[key];
         }
-        if (!this.playerState.inBoat) {
+        if (!this.playerState.inBoat && !this.playerState.inPlane) {
           this.character.setWetness(wetness);
           this.character.update(fixedDt, this.input, this.input.cameraYaw);
           if (this.playerState.lastLanding) {
@@ -2347,6 +2889,7 @@ export class GameApp {
           this.vehicle.update(fixedDt, this.input, wetness);
         }
         this.boat.update(fixedDt, this.input, this.totalTime);
+        if (this.aircraft) this.aircraft.update(fixedDt, this.input);
         if (this.physics) this.physics.step(fixedDt);
         if (this.worldBuilder && this.worldBuilder.updateDoors) this.worldBuilder.updateDoors(fixedDt);
       }
@@ -2370,24 +2913,40 @@ export class GameApp {
       if (this.playerState.inVehicle && this.carState.health <= 0) {
         this.vehicle.setEngine(false);
         if (this.particles) this.particles.emitSparks(this.playerCar.position);
+        const defId = this.playerCar.userData.defId || 'vehicle.coupe';
+        if (this.economy.ownsVehicle(defId)) {
+          this.economy.impoundVehicle(defId);
+        }
         this.toggleVehicle();
-        this.hud.toast('VEHICLE DISABLED · TOWED OR REPAIR AT GARAGE');
+        this.hud.toast(`VEHICLE WRECKED · RELEASE IMPOUND ($${IMPOUND_RELEASE_FEE}) OR REPAIR AT GARAGE`);
       }
       if (this.carState.lastImpact) {
         const imp = this.carState.lastImpact;
         this.carState.lastImpact = 0;
+        this._lastCollisionImpact = Math.max(this._lastCollisionImpact || 0, imp);
         if (this.particles) this.particles.emitSparks(this.playerCar.position);
         if (this.cameraController) this.cameraController.addShake(Math.min(0.42, imp * 0.025), 0.22);
       }
       this.updateRegatta(dt);
-      // Engine audio: pitch scales with speed
-      if (this.playerState.inVehicle) {
-        audio.setEngine(this.carState.velocity, true);
+      this.updateSkyRings(dt);
+      // Engine & vehicle audio routed via vehicleBus + pooled damage/tire particles
+      if (this.playerState.inPlane) {
+        audio.setEngine(this.aircraft.state.velocity, true, Math.min(1, 0.25 + this.aircraft.state.velocity / 55), 1.35);
+        audio.setSiren(false);
+        audio.setTireScreech(false);
+      } else if (this.playerState.inVehicle) {
+        audio.setEngine(this.carState.velocity, true, this.carState.rpm, this.vehicle.def.pitchScale || 1.0);
         audio.updateSiren(dt);
-        const drifting = Math.abs(this.carState.velocity) > 9 && (this.input.brakeHeld() || Math.abs(this.carState.steer) > 0.45);
-        audio.setTireScreech(drifting);
-        if (this.particles && Math.abs(this.carState.velocity) > 8 && (this.input.brakeHeld() || Math.abs(this.carState.steer) > 0.35)) {
-          if (Math.random() < 0.65) this.particles.emitTireSmoke(this.playerCar.position, this.carState.yaw);
+        const slipping = Math.abs(this.carState.velocity) > 7 && ((this.carState.slipAngleDeg || 0) > 14 || this.input.handbrakeHeld() || Math.abs(this.carState.steer) > 0.55);
+        audio.setTireScreech(slipping, Math.min(1.4, (this.carState.slipAngleDeg || 16) / 28));
+        if (this.particles && slipping && Math.random() < 0.7) {
+          this.particles.emitTireSmoke(this.playerCar.position, this.carState.yaw);
+        }
+        if (this.particles && this.carState.emittingSmoke && Math.random() < 0.55) {
+          this.particles.emitEngineSmoke(this.playerCar.position, this.carState.yaw, this.carState.health <= 20);
+        }
+        if (this.particles && this.carState.emittingFire && Math.random() < 0.7) {
+          this.particles.emitVehicleFire(this.playerCar.position, this.carState.yaw);
         }
         if (this.particles && this.carState.boosting && Math.random() < 0.8) {
           const ex = this.playerCar.position.x - Math.sin(this.carState.yaw) * 2.2;
@@ -2410,16 +2969,24 @@ export class GameApp {
           if (this.cameraController) this.cameraController.addShake(0.28, 0.22);
         }
       } else if (this.playerState.inBoat) {
-        audio.setEngine(this.boat.state.velocity * 0.85, true);
+        audio.setEngine(this.boat.state.velocity * 0.85, true, Math.min(1, Math.abs(this.boat.state.velocity) / 28), 0.9);
         audio.setSiren(false);
         audio.setTireScreech(false);
         if (this.particles && Math.abs(this.boat.state.velocity) > 4 && Math.random() < 0.8) {
           this.particles.emitWaterWake(this.boatMesh.position, this.boat.state.yaw);
         }
       } else {
-        audio.setEngine(0, false);
+        audio.setEngine(0, false, 0, 1.0);
         audio.setSiren(false);
         audio.setTireScreech(false);
+      }
+      if (!this.playerState.inVehicle && this.particles) {
+        if (this.carState.emittingSmoke && Math.random() < 0.35) {
+          this.particles.emitEngineSmoke(this.playerCar.position, this.carState.yaw, this.carState.health <= 20);
+        }
+        if (this.carState.emittingFire && Math.random() < 0.5) {
+          this.particles.emitVehicleFire(this.playerCar.position, this.carState.yaw);
+        }
       }
       if (!(this.interiorManager && this.interiorManager.isInside())) {
         this.updateTraffic(dt);
@@ -2431,20 +2998,24 @@ export class GameApp {
       this.updateDensity(dt);
       this.dialogue.update(dt);
 
-      // Witness reports via SpatialGrid2D (never scans entire city crowd)
+      // Witness-gated Traffic Law evaluation via SpatialGrid2D
       const focus = this.getFocusPosition();
-      if (this.playerState.inVehicle && Math.abs(this.carState.velocity) > 7) {
-        const witnesses = this.pedestrianAI.queryNearby(focus.x, focus.z, 10, this._npcQueryOut);
-        if (witnesses.length > 0) {
-          wantedSystem.reportEvent('reckless_driving', witnesses[0].position, 0.3, 3.0);
-        }
-      }
-
-      if (this.carState.damaged) {
-        const witnesses = this.pedestrianAI.queryNearby(focus.x, focus.z, 8, this._npcQueryOut);
-        if (witnesses.length > 0) {
-          wantedSystem.reportEvent('collision_witnessed', witnesses[0].position, 0.2, 2.5);
-        }
+      if (this.trafficLaw) {
+        const witnesses = this.playerState.inVehicle ? this._collectLawWitnesses(focus, 28) : [];
+        const lawOut = this.trafficLaw.evaluateDriving({
+          dt,
+          nowSec: this.totalTime,
+          pos: this.playerState.inVehicle ? focus : null,
+          velVec: this.vehicle ? this.vehicle.velVec : null,
+          speed: this.playerState.inVehicle ? this.carState.velocity : 0,
+          district: this.districtFor(focus),
+          junctions: this.junctions,
+          witnesses,
+          collisionImpact: this._lastCollisionImpact || 0,
+          wantedSystem,
+        });
+        this._lastCollisionImpact = 0;
+        this.hud.setLawStatus(lawOut.label);
       }
 
       this.updatePolice(dt);

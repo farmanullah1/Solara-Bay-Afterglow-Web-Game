@@ -42,6 +42,7 @@
       </div>
 
       <div class="hud-bottom-right">
+        <div class="hud-status-row"><span id="radio-badge" class="radio-badge hidden">RADIO · OFF</span><span id="law-badge" class="law-badge hidden">CLEAR</span></div>
         <div class="wanted-row" id="wanted-row" aria-label="Wanted level"><span class="wanted-label">HEAT</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span></div>
         <div class="vehicle-readout"><span id="vehicle-state">ON FOOT</span><strong id="speed-value">0</strong><span class="speed-unit">KM/H</span><span id="gear-value" class="gear-value">G1</span><div class="boost-bar"><div id="boost-fill" class="boost-fill"></div></div></div>
       </div>
@@ -248,6 +249,20 @@
               <input type="range" id="slider-volume-sfx" min="0" max="100" step="5" />
             </div>
             <div class="setting-row">
+              <span class="setting-label">Vehicle SFX volume</span>
+              <div class="setting-value" id="setting-volume-vehicle">100%</div>
+              <input type="range" id="slider-volume-vehicle" min="0" max="100" step="5" value="100" />
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">Mute vehicle SFX</span>
+              <label class="toggle-switch"><input type="checkbox" id="toggle-mute-vehicle" /><span class="toggle-slider"></span></label>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">Radio volume</span>
+              <div class="setting-value" id="setting-volume-radio">75%</div>
+              <input type="range" id="slider-volume-radio" min="0" max="100" step="5" value="75" />
+            </div>
+            <div class="setting-row">
               <span class="setting-label">Music</span>
               <select id="select-music-track" class="setting-select">
                 <option value="none">Off</option>
@@ -300,6 +315,11 @@
                 <span class="setting-label">Camera shake</span>
                 <div class="setting-value" id="setting-cam-shake">100%</div>
                 <input type="range" id="slider-cam-shake" min="0" max="100" step="5" value="100" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Chase camera distance</span>
+                <div class="setting-value" id="setting-cam-vehicle-dist">100%</div>
+                <input type="range" id="slider-cam-vehicle-dist" min="75" max="140" step="5" value="100" />
               </div>
             </div>
             <div class="settings-group">

@@ -3,6 +3,8 @@ export const shopCatalog = {
   vehiclePrices: {
     'vehicle.coupe': 0,        // Starter vehicle, already owned
     'vehicle.sedan': 4500,
+    'vehicle.sport': 9500,
+    'vehicle.motorcycle': 3600,
     'vehicle.compact': 3200,
     'vehicle.van': 6800,
   },
@@ -18,6 +20,16 @@ export const shopCatalog = {
       engine:   [{ level: 1, cost: 700,  maxSpeedBonus: 3,  accelerationBonus: 2 }, { level: 2, cost: 1300, maxSpeedBonus: 5,  accelerationBonus: 4 }],
       brakes:   [{ level: 1, cost: 450,  brakeForceBonus: 0.9 }, { level: 2, cost: 800,  brakeForceBonus: 1.6 }],
       suspension: [{ level: 1, cost: 550, steerMultBonus: 0.12 }, { level: 2, cost: 950,  steerMultBonus: 0.22 }],
+    },
+    'vehicle.sport': {
+      engine:   [{ level: 1, cost: 1200, maxSpeedBonus: 5,  accelerationBonus: 4 }, { level: 2, cost: 2200, maxSpeedBonus: 9,  accelerationBonus: 7 }],
+      brakes:   [{ level: 1, cost: 750,  brakeForceBonus: 1.2 }, { level: 2, cost: 1350, brakeForceBonus: 2.1 }],
+      suspension: [{ level: 1, cost: 900, steerMultBonus: 0.16 }, { level: 2, cost: 1600, steerMultBonus: 0.30 }],
+    },
+    'vehicle.motorcycle': {
+      engine:   [{ level: 1, cost: 650,  maxSpeedBonus: 4,  accelerationBonus: 3 }, { level: 2, cost: 1250, maxSpeedBonus: 7,  accelerationBonus: 6 }],
+      brakes:   [{ level: 1, cost: 420,  brakeForceBonus: 1.0 }, { level: 2, cost: 780,  brakeForceBonus: 1.8 }],
+      suspension: [{ level: 1, cost: 520, steerMultBonus: 0.14 }, { level: 2, cost: 980,  steerMultBonus: 0.26 }],
     },
     'vehicle.compact': {
       engine:   [{ level: 1, cost: 600,  maxSpeedBonus: 2,  accelerationBonus: 2 }, { level: 2, cost: 1100, maxSpeedBonus: 4,  accelerationBonus: 3 }],
@@ -44,6 +56,18 @@ export const shopCatalog = {
       { id: 'white',  name: 'Alpine',   color: 0xf5f5f0, cost: 800, owned: false },
       { id: 'black',  name: 'Coal',     color: 0x1a1a1a, cost: 1100, owned: false },
       { id: 'red',    name: 'Ruby',     color: 0xd94d45, cost: 1000, owned: false },
+    ],
+    'vehicle.sport': [
+      { id: 'coral',  name: 'Flamingo', color: 0xff5f8f, cost: 0,    owned: true },
+      { id: 'violet', name: 'Afterglow',color: 0x8f6bff, cost: 1200, owned: false },
+      { id: 'amber',  name: 'Sunset',   color: 0xffb347, cost: 1400, owned: false },
+      { id: 'pearl',  name: 'Ivory',    color: 0xf5f5f0, cost: 1600, owned: false },
+    ],
+    'vehicle.motorcycle': [
+      { id: 'teal',   name: 'Lagoon',   color: 0x3ecfb2, cost: 0,    owned: true },
+      { id: 'coral',  name: 'Coral',    color: 0xff6b6b, cost: 650,  owned: false },
+      { id: 'violet', name: 'Dusk',     color: 0x8f6bff, cost: 800,  owned: false },
+      { id: 'black',  name: 'Carbon',   color: 0x1d232b, cost: 950,  owned: false },
     ],
     'vehicle.compact': [
       { id: 'yellow', name: 'Sunset',   color: 0xc6a16b, cost: 0,   owned: true },

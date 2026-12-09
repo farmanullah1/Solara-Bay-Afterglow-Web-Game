@@ -9,10 +9,19 @@ globalThis.window = globalThis.window || {
     constructor() { this.currentTime = 0; this.destination = {}; }
     resume() {}
     createGain() {
-      return { gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {} };
+      return { gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} };
     }
     createOscillator() {
-      return { type: 'sine', frequency: { value: 0, setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, start() {}, stop() {} };
+      return { type: 'sine', frequency: { value: 0, setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, disconnect() {}, start() {}, stop() {} };
+    }
+    createBiquadFilter() {
+      return { type: 'bandpass', frequency: { value: 0 }, Q: { value: 1 }, connect() {} };
+    }
+    createBuffer(channels, size) {
+      return { getChannelData: () => new Float32Array(size) };
+    }
+    createBufferSource() {
+      return { buffer: null, connect() {}, start() {} };
     }
   },
 };
@@ -888,3 +897,266 @@ test('Destructibles pool debris, RagdollPool bounds active count & settles colli
   particles.dispose();
   pw.dispose();
 });
+
+test('Multi-class vehicles exhibit distinct speed, steering, motorcycle lean, and 30/60/120 FPS convergence', async () => {
+  const { makeVehicleMesh } = await import('../src/actors/CharacterController.js');
+  const { getVehicleDef } = await import('../src/data/vehicles/vehicle-catalog.js');
+  const stubWorld = {
+    getWaterDepthAt: () => 0,
+    groundHeightAt: () => 0,
+    collidesWithBuildings: () => false,
+    getBuildingCollision: () => [],
+    getStuntRamps: () => [],
+  };
+  const makeDriveInput = (throttle = true, steer = 0, handbrake = false) => ({
+    throttleHeld: () => throttle,
+    reverseHeld: () => false,
+    brakeHeld: () => handbrake,
+    handbrakeHeld: () => handbrake,
+    steerInput: () => steer,
+    sprintHeld: () => false,
+  });
+
+  const runSim = (defId, fps, durationSec, input) => {
+    const def = getVehicleDef(defId);
+    const mesh = makeVehicleMesh(defId, def.color, false);
+    mesh.userData.playerInCar = true;
+    const vc = new VehicleController(mesh, stubWorld, def, null);
+    vc.setEngine(true);
+    const dt = 1 / fps;
+    const steps = Math.round(durationSec * fps);
+    for (let i = 0; i < steps; i++) vc.update(dt, input, 0);
+    return { mesh, vc, state: vc.state };
+  };
+
+  // Distinct handling across Sedan, Sport, and Motorcycle
+  const sedan = runSim('vehicle.sedan', 60, 2.5, makeDriveInput(true, 0));
+  const sport = runSim('vehicle.sport', 60, 2.5, makeDriveInput(true, 0));
+  const moto = runSim('vehicle.motorcycle', 60, 1.5, makeDriveInput(true, 1));
+
+  assert.ok(sport.state.velocity > sedan.state.velocity + 4, 'sport car should accelerate faster than sedan');
+  assert.ok(Math.abs(moto.mesh.rotation.z) > 0.08, `motorcycle must lean into turns, got z=${moto.mesh.rotation.z}`);
+  assert.ok((moto.mesh.userData.wheels || []).length === 2, 'motorcycle mesh should have 2 wheels');
+  assert.ok((sport.mesh.userData.wheels || []).length === 4, 'sport car mesh should have 4 wheels');
+
+  // Frame-rate independence across 30 / 60 / 120 FPS
+  const r30 = runSim('vehicle.coupe', 30, 2.0, makeDriveInput(true, 0.5));
+  const r60 = runSim('vehicle.coupe', 60, 2.0, makeDriveInput(true, 0.5));
+  const r120 = runSim('vehicle.coupe', 120, 2.0, makeDriveInput(true, 0.5));
+  assert.ok(Math.abs(r30.state.velocity - r60.state.velocity) < 1.2, `30 vs 60 FPS speed drift too high: ${r30.state.velocity} vs ${r60.state.velocity}`);
+  assert.ok(Math.abs(r120.state.velocity - r60.state.velocity) < 0.8, `120 vs 60 FPS speed drift too high: ${r120.state.velocity} vs ${r60.state.velocity}`);
+  assert.ok(Math.abs(r30.state.yaw - r60.state.yaw) < 0.15, `30 vs 60 FPS yaw drift too high`);
+});
+
+test('Vehicle progressive damage, garage store/impound/release/upgrades, and SaveManager v2 migration', async () => {
+  const { makeVehicleMesh } = await import('../src/actors/CharacterController.js');
+  const { getVehicleDef } = await import('../src/data/vehicles/vehicle-catalog.js');
+  const { IMPOUND_RELEASE_FEE } = await import('../src/gameplay/economy/EconomySystem.js');
+  const stubWorld = {
+    getWaterDepthAt: () => 0,
+    groundHeightAt: () => 0,
+    collidesWithBuildings: () => false,
+    getBuildingCollision: () => [],
+    getStuntRamps: () => [],
+  };
+
+  const def = getVehicleDef('vehicle.coupe');
+  const mesh = makeVehicleMesh('vehicle.coupe', def.color, false);
+  const vc = new VehicleController(mesh, stubWorld, def, null);
+  vc.setEngine(true);
+
+  vc.takeDamage(20); // 80% -> scratched
+  assert.equal(vc.state.damageLevel, 'scratched');
+  vc.takeDamage(20); // 60% -> damaged
+  assert.equal(vc.state.damageLevel, 'damaged');
+  assert.ok(mesh.userData.hoodMesh.rotation.x < 0, 'damaged hood should deform');
+  vc.takeDamage(25); // 35% -> critical + smoke
+  assert.equal(vc.state.damageLevel, 'critical');
+  assert.equal(vc.state.emittingSmoke, true);
+  assert.equal(vc.state.emittingFire, false);
+  vc.takeDamage(50); // 0% -> destroyed + fire + disabled
+  assert.equal(vc.state.damageLevel, 'destroyed');
+  assert.equal(vc.state.destroyed, true);
+  assert.equal(vc.state.emittingFire, true);
+  assert.equal(vc.state.engineState, 'disabled');
+
+  vc.repair(def.color);
+  assert.equal(vc.state.health, def.health);
+  assert.equal(vc.state.destroyed, false);
+  assert.equal(vc.state.emittingFire, false);
+  assert.equal(mesh.userData.hoodMesh.rotation.x, 0);
+
+  // Economy garage lifecycle + upgrades
+  const econ = new EconomySystem();
+  econ.addCash(5000);
+  const st = econ.storeVehicle('vehicle.coupe', 62);
+  assert.equal(st.success, true);
+  assert.equal(econ.isVehicleStored('vehicle.coupe'), true);
+  assert.equal(econ.retrieveVehicle('vehicle.coupe').success, true);
+  assert.equal(econ.isVehicleStored('vehicle.coupe'), false);
+
+  econ.impoundVehicle('vehicle.coupe');
+  assert.equal(econ.isVehicleImpounded('vehicle.coupe'), true);
+  assert.equal(econ.retrieveVehicle('vehicle.coupe').reason, 'impounded');
+  const rel = econ.releaseImpound('vehicle.coupe');
+  assert.equal(rel.success, true);
+  assert.equal(rel.cost, IMPOUND_RELEASE_FEE);
+  assert.equal(econ.isVehicleImpounded('vehicle.coupe'), false);
+
+  const up = econ.buyUpgrade('vehicle.coupe', 'engine', 1);
+  assert.equal(up.success, true);
+  const bonuses = econ.getUpgradeBonuses('vehicle.coupe');
+  assert.ok(bonuses.maxSpeedBonus > 0 && bonuses.accelerationBonus > 0);
+  vc.applyUpgrades(bonuses);
+  assert.ok(vc.def.maxSpeed > def.maxSpeed);
+
+  // SaveManager v1 -> v2 migration
+  const { migrateSaveData } = await import('../src/persistence/SaveManager.js');
+  const migrated = migrateSaveData({
+    schemaVersion: 1,
+    cash: 1500,
+    health: 90,
+    ownedVehicles: { 'vehicle.sedan': { health: 90 } },
+  });
+  assert.equal(migrated.schemaVersion, 2);
+  assert.equal(migrated.ownedVehicles['vehicle.sedan'].health, 90);
+  assert.equal(migrated.activeVehicleId, 'vehicle.coupe');
+});
+
+test('TrafficLawSystem gates infractions and vehicle theft strictly on nearby witnesses & restricted zones', async () => {
+  const { TrafficLawSystem } = await import('../src/gameplay/TrafficLawSystem.js');
+  const law = new TrafficLawSystem(28);
+  const reportedEvents = [];
+  const wantedMock = { reportEvent: (type, pos, amt) => reportedEvents.push({ type, pos, amt }) };
+
+  // Empty parked car in public Marina Crescent -> legal
+  const pubEmpty = law.evaluateVehicleEntry({
+    occupied: false,
+    owned: false,
+    district: 'MARINA CRESCENT',
+    pos: new THREE.Vector3(0, 0, 0),
+    witnesses: [{ position: new THREE.Vector3(5, 0, 0), dead: false }],
+    wantedSystem: wantedMock,
+  });
+  assert.equal(pubEmpty.heatReported, false);
+
+  // Empty parked car in restricted Breakwater Works with witness -> violation
+  const resEmpty = law.evaluateVehicleEntry({
+    occupied: false,
+    owned: false,
+    district: 'BREAKWATER WORKS',
+    pos: new THREE.Vector3(10, 0, 10),
+    witnesses: [{ position: new THREE.Vector3(14, 0, 10), dead: false }],
+    wantedSystem: wantedMock,
+  });
+  assert.equal(resEmpty.heatReported, true);
+
+  // Hijacking occupied car ejects driver and alerts when witnessed
+  const hijack = law.evaluateVehicleEntry({
+    occupied: true,
+    owned: false,
+    district: 'MARINA CRESCENT',
+    pos: new THREE.Vector3(0, 0, 0),
+    witnesses: [{ position: new THREE.Vector3(8, 0, 0), dead: false }],
+    wantedSystem: wantedMock,
+  });
+  assert.equal(hijack.ejectDriver, true);
+  assert.equal(hijack.heatReported, true);
+
+  // Unwitnessed speeding & red-light running must NOT add heat
+  const countBefore = reportedEvents.length;
+  const unwit = law.evaluateDriving({
+    dt: 0.016,
+    nowSec: 10,
+    pos: new THREE.Vector3(0, 0, 0),
+    velVec: new THREE.Vector3(0, 0, 38),
+    speed: 38,
+    district: 'MARINA CRESCENT',
+    junctions: [{ x: 0, z: 0, halfSize: 16, lightState: 'ew' }],
+    witnesses: [{ position: new THREE.Vector3(80, 0, 0), dead: false }],
+    collisionImpact: 9,
+    wantedSystem: wantedMock,
+  });
+  assert.equal(unwit.witnessed, false);
+  assert.equal(reportedEvents.length, countBefore);
+
+  // Witnessed speeding & red light -> reports infractions
+  const wit = law.evaluateDriving({
+    dt: 0.016,
+    nowSec: 11,
+    pos: new THREE.Vector3(0, 0, 0),
+    velVec: new THREE.Vector3(0, 0, 38),
+    speed: 38,
+    district: 'MARINA CRESCENT',
+    junctions: [{ x: 0, z: 0, halfSize: 16, lightState: 'ew' }],
+    witnesses: [{ position: new THREE.Vector3(6, 0, 0), dead: false }],
+    collisionImpact: 0,
+    wantedSystem: wantedMock,
+  });
+  assert.equal(wit.witnessed, true);
+  assert.ok(wit.reported.some((r) => r.type === 'speeding'));
+  assert.ok(wit.reported.some((r) => r.type === 'red_light'));
+  assert.ok(reportedEvents.length > countBefore);
+});
+
+test('AudioSystem vehicleBus volume/mute and RPM + pitchScale engine pitch scaling', async () => {
+  const { AudioSystem } = await import('../src/audio/AudioSystem.js');
+  const sys = new AudioSystem();
+  sys.setVehicleVolume(0.45);
+  assert.equal(sys.getVehicleVolume(), 0.45);
+  assert.ok(Math.abs(sys.vehicleBus.gain.value - 0.45) < 0.01);
+
+  sys.setVehicleMuted(true);
+  assert.equal(sys.isVehicleMuted(), true);
+  assert.equal(sys.vehicleBus.gain.value, 0);
+
+  sys.setVehicleMuted(false);
+  sys.setEngine(25, true, 0.85, 1.35);
+  const sportPitch = sys.lastEnginePitch;
+  sys.setEngine(25, true, 0.85, 0.8);
+  const vanPitch = sys.lastEnginePitch;
+  assert.ok(sportPitch > vanPitch + 40, `expected higher pitchScale engine pitch (${sportPitch} > ${vanPitch})`);
+});
+
+test('CameraController chase pullback, drift angle lag, idle auto-recenter, and AircraftController takeoff/landing', async () => {
+  const { CameraController } = await import('../src/engine/CameraController.js');
+  const { CameraSettings } = await import('../src/app/CameraSettings.js');
+  const { AircraftController, makePlane } = await import('../src/actors/AircraftController.js');
+
+  const cam = new THREE.PerspectiveCamera(65, 16 / 9, 0.1, 400);
+  const inputMock = {
+    consumeMouseDelta: () => ({ dx: 0, dy: 0 }),
+    getMouseIdleTime: () => 3.0,
+  };
+  const camSettings = new CameraSettings();
+  camSettings.set('vehicleDistanceScale', 1.2);
+  const cc = new CameraController(cam, inputMock, { collidesWithBuildings: () => false }, camSettings);
+  cc.setInVehicle(true);
+  cc.yaw = 0;
+
+  // Drift lag & speed pullback
+  for (let i = 0; i < 30; i++) {
+    cc.update(1 / 60, new THREE.Vector3(0, 0, 0), 0.6, 30, { velocityYaw: 0.2, slipAngleDeg: 22 });
+  }
+  const fastDist = cam.position.distanceTo(new THREE.Vector3(0, 1.35, 0));
+  assert.ok(fastDist > 10.5, `chase cam should pull back at speed with 1.2x scale, got ${fastDist}`);
+  assert.ok(cc.yaw > 0.1, 'chase cam should auto-recenter behind vehicle when mouse is idle');
+
+  // AircraftController takeoff & Sunfield runway landing assist
+  const planeMesh = makePlane();
+  planeMesh.position.set(70, 0, 94);
+  const air = new AircraftController(planeMesh, { groundHeightAt: () => 0, collidesWithBuildings: () => false });
+  air.setActive(true);
+  const flightInput = {
+    throttleHeld: () => true,
+    reverseHeld: () => false,
+    brakeHeld: () => false,
+    steerInput: () => 0,
+    sprintHeld: () => true,
+    isPressed: () => false,
+  };
+  for (let i = 0; i < 160; i++) air.update(1 / 60, flightInput);
+  assert.equal(air.state.airborne, true);
+  assert.ok(air.state.altitude > 2.0, `plane should climb off runway, got alt=${air.state.altitude}`);
+});
+

@@ -14,19 +14,24 @@ function ensureStarted() {
   }
 }
 
-// Simple procedural melody generator: returns an array of {freq, duration, startTime}
+// Original procedural melody generator: returns an array of {freq, duration, startTime}
 function generateMelody(baseNote, style, length = 16) {
   const notes = [];
-  const scale = style === 'chill-wave'
-    ? [0, 2, 3, 5, 7, 8, 10] // minor pentatonic
-    : [0, 2, 4, 5, 7, 9, 11]; // major
+  const patterns = {
+    'chill-wave': { scale: [0, 3, 5, 7, 10, 12, 10, 7], dur: 0.72, motif: [0, 2, 4, 3, 5, 2, 6, 1] },
+    'synth-pop': { scale: [0, 2, 4, 7, 9, 12, 9, 7], dur: 0.34, motif: [0, 3, 2, 4, 5, 3, 6, 2] },
+    'ambient': { scale: [0, 2, 5, 7, 9, 12], dur: 0.95, motif: [0, 2, 1, 4, 3, 5, 2, 0] },
+    'rock': { scale: [0, 3, 5, 6, 7, 10, 12], dur: 0.28, motif: [0, 0, 2, 4, 3, 2, 5, 4] },
+  };
+  const cfg = patterns[style] || patterns['synth-pop'];
   let time = 0;
   for (let i = 0; i < length; i++) {
-    const degree = scale[i % scale.length] + (Math.floor(i / scale.length) * 12);
+    const idx = cfg.motif[i % cfg.motif.length];
+    const octaveShift = (Math.floor(i / cfg.motif.length) % 2) * 12;
+    const degree = cfg.scale[idx % cfg.scale.length] + octaveShift;
     const freq = baseNote * Math.pow(2, degree / 12);
-    const dur = style === 'chill-wave' ? 1.2 : 0.6;
-    notes.push({ freq, duration: dur, startTime: time });
-    time += dur * (0.85 + Math.random() * 0.3);
+    notes.push({ freq, duration: cfg.dur, startTime: time });
+    time += cfg.dur;
   }
   return notes;
 }
@@ -50,7 +55,7 @@ export class AudioManager {
     this.radioNoteTime = 0;
     this.ambienceSources = {}; // zoneId -> {osc, gain, panner, def}
     this.listenerPos = { x: 0, z: 0 };
-    this.mix = { music: 1.0, radio: 0.0, ambience: 1.0, sfx: 1.0, vehicle: 1.0, ui: 1.0 };
+    this.mix = { music: 1.0, radio: 0.75, ambience: 1.0, sfx: 1.0, vehicle: 1.0, ui: 1.0 };
     this.duckTargets = {}; // busId -> {target, start, duration, elapsed}
     this.currentMusic = null;
     this.currentRadio = null;
@@ -97,6 +102,7 @@ export class AudioManager {
     bus.volume = Math.max(0, Math.min(1, volume));
     bus.gain.gain.setTargetAtTime(bus.volume * (bus.muted ? 0 : 1), ctx.currentTime, 0.05);
     this.mix[busId] = bus.volume;
+    if (busId === 'vehicle') audio.setVehicleVolume(bus.volume);
     this._saveMix();
   }
 
@@ -105,6 +111,7 @@ export class AudioManager {
     if (!bus) return;
     bus.muted = muted;
     bus.gain.gain.setTargetAtTime(bus.volume * (muted ? 0 : 1), ctx.currentTime, 0.05);
+    if (busId === 'vehicle') audio.setVehicleMuted(muted);
     this._saveMix();
   }
 
@@ -181,7 +188,7 @@ export class AudioManager {
     if (!this.enabled || !this.currentMusic) return;
     ensureStarted();
     this.musicOsc = ctx.createOscillator();
-    this.musicOsc.type = this.currentMusic.style === 'chill-wave' ? 'sine' : 'square';
+    this.musicOsc.type = this.currentMusic.style === 'chill-wave' ? 'sine' : 'triangle';
     this.musicGain = ctx.createGain();
     const busVol = this.buses.music.volume * (this.buses.music.muted ? 0 : 1);
     this.musicGain.gain.value = this.currentMusic.volume * busVol;
@@ -202,12 +209,12 @@ export class AudioManager {
     const start = Math.max(now, note.startTime);
     this.musicOsc.frequency.setValueAtTime(note.freq, start);
     this.musicOsc.frequency.setValueAtTime(note.freq, start + note.duration * 0.9);
-    this.musicGain.gain.setValueAtTime(this.currentMusic.volume * this.buses.music.volume, start);
+    this.musicGain.gain.setValueAtTime(Math.max(0.002, this.currentMusic.volume * this.buses.music.volume), start);
     this.musicGain.gain.exponentialRampToValueAtTime(0.001, start + note.duration);
     this.musicNoteIndex++;
     this.musicNoteTime = start + note.duration;
     // Schedule next
-    setTimeout(() => this._scheduleMusicNote(), (note.duration - 0.1) * 1000);
+    setTimeout(() => this._scheduleMusicNote(), Math.max(60, (note.duration - 0.08) * 1000));
   }
 
   setMusicVolume(volume) {
@@ -221,7 +228,7 @@ export class AudioManager {
     if (!def) return;
     this.stopRadio();
     this.currentRadio = def;
-    this.radioMelody = generateMelody(def.baseNote, def.genre, 24);
+    this.radioMelody = generateMelody(def.baseNote, def.genre, 16);
     this.radioNoteIndex = 0;
     this.radioNoteTime = 0;
     this._startRadioOsc();
@@ -247,7 +254,7 @@ export class AudioManager {
     if (!this.enabled || !this.currentRadio) return;
     ensureStarted();
     this.radioOsc = ctx.createOscillator();
-    this.radioOsc.type = 'sawtooth';
+    this.radioOsc.type = this.currentRadio.genre === 'ambient' ? 'sine' : (this.currentRadio.genre === 'rock' ? 'sawtooth' : 'triangle');
     this.radioGain = ctx.createGain();
     const busVol = this.buses.radio.volume * (this.buses.radio.muted ? 0 : 1);
     this.radioGain.gain.value = this.currentRadio.volume * busVol;
@@ -268,10 +275,10 @@ export class AudioManager {
     const start = Math.max(now, note.startTime);
     this.radioOsc.frequency.setValueAtTime(note.freq, start);
     this.radioOsc.frequency.setValueAtTime(note.freq, start + note.duration * 0.85);
-    this.radioGain.gain.setValueAtTime(this.currentRadio.volume * this.buses.radio.volume, start);
+    this.radioGain.gain.setValueAtTime(Math.max(0.002, this.currentRadio.volume * this.buses.radio.volume), start);
     this.radioGain.gain.exponentialRampToValueAtTime(0.001, start + note.duration);
     this.radioNoteIndex++;
-    setTimeout(() => this._scheduleRadioNote(), (note.duration - 0.1) * 1000);
+    setTimeout(() => this._scheduleRadioNote(), Math.max(60, (note.duration - 0.06) * 1000));
   }
 
   setRadioVolume(volume) {

@@ -7,6 +7,7 @@ const DEFAULT = {
   sensitivity: 0.0022,
   invertY: false,
   shakeIntensity: 1,
+  vehicleDistanceScale: 1.0,
 };
 
 export class CameraSettings {
@@ -31,6 +32,8 @@ export class CameraSettings {
       this._values.invertY = !!value;
     } else if (k === 'shakeIntensity') {
       this._values.shakeIntensity = clampNum(value, 0, 1, DEFAULT.shakeIntensity);
+    } else if (k === 'vehicleDistanceScale') {
+      this._values.vehicleDistanceScale = clampNum(value, 0.75, 1.4, DEFAULT.vehicleDistanceScale);
     } else {
       this._values[k] = value;
     }
@@ -42,6 +45,7 @@ export class CameraSettings {
       cameraSensitivity: this._values.sensitivity,
       cameraInvertY: this._values.invertY,
       cameraShakeIntensity: this._values.shakeIntensity,
+      cameraVehicleDistance: this._values.vehicleDistanceScale,
     };
   }
 
@@ -51,6 +55,7 @@ export class CameraSettings {
     if (typeof data.cameraSensitivity === 'number') this.set('sensitivity', data.cameraSensitivity);
     if (typeof data.cameraInvertY === 'boolean') this.set('invertY', data.cameraInvertY);
     if (typeof data.cameraShakeIntensity === 'number') this.set('shakeIntensity', data.cameraShakeIntensity);
+    if (typeof data.cameraVehicleDistance === 'number') this.set('vehicleDistanceScale', data.cameraVehicleDistance);
   }
 
   /** Camera yaw delta contribution for a given mouse movement X. */
@@ -67,3 +72,4 @@ export class CameraSettings {
 
 export const DEFAULT_CAMERA_SENSITIVITY = DEFAULT.sensitivity;
 export const DEFAULT_CAMERA_SHAKE_INTENSITY = DEFAULT.shakeIntensity;
+export const DEFAULT_VEHICLE_DISTANCE_SCALE = DEFAULT.vehicleDistanceScale;

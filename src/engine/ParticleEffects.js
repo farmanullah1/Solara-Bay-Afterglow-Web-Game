@@ -24,7 +24,7 @@ export class ParticleEffects {
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.54,
       depthWrite: false,
     });
     /** @type {THREE.InstancedMesh} Instanced mesh for particle rendering */
@@ -89,16 +89,17 @@ export class ParticleEffects {
    * @param {number} yaw - Vehicle yaw angle
    */
   emitTireSmoke(pos, yaw) {
-    const bx = pos.x - Math.sin(yaw) * 1.4;
-    const bz = pos.z - Math.cos(yaw) * 1.4;
+    const side = Math.random() < 0.5 ? -0.72 : 0.72;
+    const bx = pos.x - Math.sin(yaw) * 1.48 + Math.cos(yaw) * side;
+    const bz = pos.z - Math.cos(yaw) * 1.48 - Math.sin(yaw) * side;
     this.emit(
-      bx + (Math.random() - 0.5) * 0.9,
-      0.22,
-      bz + (Math.random() - 0.5) * 0.9,
-      (Math.random() - 0.5) * 1.2,
-      0.7 + Math.random() * 0.6,
-      (Math.random() - 0.5) * 1.2,
-      { color: 0xcad2d9, scale: 0.55, grow: 2.2, life: 0.65 }
+      bx + (Math.random() - 0.5) * 0.28,
+      0.10,
+      bz + (Math.random() - 0.5) * 0.28,
+      (Math.random() - 0.5) * 0.85,
+      0.42 + Math.random() * 0.42,
+      (Math.random() - 0.5) * 0.85,
+      { color: 0xd0d7de, scale: 0.32, grow: 1.5, life: 0.52 }
     );
   }
 
@@ -137,6 +138,35 @@ export class ParticleEffects {
         { color: 0xffc86b, scale: 0.25, grow: 0.2, life: 0.35 }
       );
     }
+  }
+
+  emitEngineSmoke(pos, yaw = 0, critical = false) {
+    const fx = pos.x + Math.sin(yaw) * 1.45;
+    const fz = pos.z + Math.cos(yaw) * 1.45;
+    this.emit(
+      fx + (Math.random() - 0.5) * 0.45,
+      (pos.y || 0) + 0.95,
+      fz + (Math.random() - 0.5) * 0.45,
+      (Math.random() - 0.5) * 0.8,
+      1.4 + Math.random() * 0.8,
+      (Math.random() - 0.5) * 0.8,
+      { color: critical ? 0x262930 : 0x707780, scale: critical ? 0.65 : 0.46, grow: 2.3, life: 0.78 }
+    );
+  }
+
+  emitVehicleFire(pos, yaw = 0) {
+    const fx = pos.x + Math.sin(yaw) * 1.35;
+    const fz = pos.z + Math.cos(yaw) * 1.35;
+    const col = Math.random() < 0.65 ? 0xff5a22 : 0xffbe42;
+    this.emit(
+      fx + (Math.random() - 0.5) * 0.5,
+      (pos.y || 0) + 0.92,
+      fz + (Math.random() - 0.5) * 0.5,
+      (Math.random() - 0.5) * 1.1,
+      2.1 + Math.random() * 1.1,
+      (Math.random() - 0.5) * 1.1,
+      { color: col, scale: 0.58, grow: 1.35, life: 0.45 }
+    );
   }
 
   /**
