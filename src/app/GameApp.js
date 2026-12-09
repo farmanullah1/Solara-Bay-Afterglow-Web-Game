@@ -38,8 +38,8 @@ import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunc
 import { audio } from '../audio/AudioSystem.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { WorldStreamer } from '../world/WorldStreamer.js';
+import { createInteriorManager } from '../world/InteriorSystem.js';
 import { DayNightSystem } from '../engine/DayNightSystem.js';
-import { InteriorManager } from '../world/InteriorManager.js';
 
 let app = null;
 
@@ -103,6 +103,12 @@ export class GameApp {
     // World streaming (chunk culling + LOD)
     /** @type {WorldStreamer|null} Chunk streaming system */
     this.streamer = null;
+    /** @type {InteriorManager|null} Interior management system */
+    this.interiorManager = null;
+    /** @type {DayNightSystem|null} Day/night lighting system */
+    this.dayNight = null;
+    /** @type {number} Day factor (0-1) for lighting/headlight logic */
+    this.day = 0.5;
     /** @type {Array} Road junction definitions */
     this.junctions = [];
 
@@ -388,6 +394,8 @@ export class GameApp {
       await this.physics.init().catch((err) => { console.warn('Rapier WASM init fallback:', err); });
       this.streamer = new WorldStreamer(this.renderer.scene);
       this.streamer.bindChunkMeshGroups(this.worldBuilder.getChunkGroups(), this.worldBuilder.getChunkDetailGroups());
+      this.interiorManager = createInteriorManager(this.renderer.scene, this.worldBuilder, this.renderer);
+      this.interiorManager.setPlayerReference(this.player, this.renderer.camera);
       this.junctions = buildJunctions(252, 30, 16);
       this.pedestrianAI = new PedestrianAI(this.worldBuilder, this.junctions, SIM_SEEDS.pedestrians);
       this.addGarage();
@@ -2349,6 +2357,7 @@ export class GameApp {
         this.boat.update(fixedDt, this.input, this.totalTime);
         if (this.physics) this.physics.step(fixedDt);
         if (this.worldBuilder && this.worldBuilder.updateDoors) this.worldBuilder.updateDoors(fixedDt);
+        if (this.interiorManager) this.interiorManager.update(fixedDt);
       }
       if (this.playerState.inVehicle && this.carState.waterDamaged) {
         this.vehicle.takeDamage(35);
