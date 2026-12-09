@@ -1,39 +1,92 @@
+export const CURRENT_SAVE_SCHEMA_VERSION = 2;
+
 const clampNum = (val, min, max, fallback) => {
   const n = Number(val);
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 };
 
-export function validateSaveData(raw) {
+function sanitizeOwnedVehicles(rawMap) {
+  const out = {};
+  if (rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)) {
+    for (const [id, rec] of Object.entries(rawMap)) {
+      if (typeof id !== 'string' || id.length > 64 || !rec || typeof rec !== 'object') continue;
+      const upgrades = {};
+      if (rec.upgrades && typeof rec.upgrades === 'object') {
+        for (const [uType, lvl] of Object.entries(rec.upgrades)) {
+          if (typeof uType === 'string' && uType.length <= 32) {
+            upgrades[uType] = clampNum(lvl, 0, 5, 0);
+          }
+        }
+      }
+      out[id] = {
+        health: clampNum(rec.health, 0, 200, 100),
+        paintId: typeof rec.paintId === 'string' && rec.paintId.length <= 32 ? rec.paintId : null,
+        upgrades,
+        stored: Boolean(rec.stored),
+        impounded: Boolean(rec.impounded),
+      };
+    }
+  }
+  if (!out['vehicle.coupe']) {
+    out['vehicle.coupe'] = { health: 100, paintId: 'red', upgrades: {}, stored: false, impounded: false };
+  }
+  return out;
+}
+
+export function migrateSaveData(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const schemaVersion = clampNum(raw.schemaVersion, 1, 10, 1);
-  const completedMissions = Array.isArray(raw.completedMissions)
-    ? raw.completedMissions.filter(id => typeof id === 'string' && id.length <= 64).slice(0, 64)
+  const sourceVersion = clampNum(raw.schemaVersion, 1, 10, 1);
+  const migrated = { ...raw };
+  if (sourceVersion < 2) {
+    migrated.ownedVehicles = sanitizeOwnedVehicles(raw.ownedVehicles);
+    migrated.activeVehicleId = typeof raw.activeVehicleId === 'string' ? raw.activeVehicleId : 'vehicle.coupe';
+    migrated.radioStation = typeof raw.radioStation === 'string' ? raw.radioStation : 'none';
+    migrated.schemaVersion = CURRENT_SAVE_SCHEMA_VERSION;
+  }
+  return migrated;
+}
+
+export function validateSaveData(raw) {
+  const migrated = migrateSaveData(raw);
+  if (!migrated) return null;
+
+  const completedMissions = Array.isArray(migrated.completedMissions)
+    ? migrated.completedMissions.filter(id => typeof id === 'string' && id.length <= 64).slice(0, 64)
     : [];
-  const ownedWeapons = Array.isArray(raw.ownedWeapons)
-    ? raw.ownedWeapons.filter(id => typeof id === 'string' && id.length <= 64).slice(0, 16)
+  const ownedWeapons = Array.isArray(migrated.ownedWeapons)
+    ? migrated.ownedWeapons.filter(id => typeof id === 'string' && id.length <= 64).slice(0, 16)
     : ['weapon.bare-hands'];
 
-  const ownedOutfits = Array.isArray(raw.ownedOutfits)
-    ? raw.ownedOutfits.filter(id => typeof id === 'string' && id.length <= 64).slice(0, 16)
+  const ownedOutfits = Array.isArray(migrated.ownedOutfits)
+    ? migrated.ownedOutfits.filter(id => typeof id === 'string' && id.length <= 64).slice(0, 16)
     : ['outfit.default', 'outfit.jacket'];
-  const playerOutfit = typeof raw.playerOutfit === 'string' && raw.playerOutfit.length <= 64
-    ? raw.playerOutfit
-    : (typeof raw.outfitId === 'string' && raw.outfitId.length <= 64 ? raw.outfitId : 'outfit.default');
+  const playerOutfit = typeof migrated.playerOutfit === 'string' && migrated.playerOutfit.length <= 64
+    ? migrated.playerOutfit
+    : (typeof migrated.outfitId === 'string' && migrated.outfitId.length <= 64 ? migrated.outfitId : 'outfit.default');
+
+  const ownedVehicles = sanitizeOwnedVehicles(migrated.ownedVehicles);
+  const activeVehicleId = typeof migrated.activeVehicleId === 'string' && ownedVehicles[migrated.activeVehicleId]
+    ? migrated.activeVehicleId
+    : 'vehicle.coupe';
 
   return {
-    ...raw,
-    schemaVersion,
-    cash: clampNum(raw.cash, 0, 999999999, 2450),
-    health: clampNum(raw.health, 1, 100, 100),
-    x: clampNum(raw.x, -120, 120, 0),
-    z: clampNum(raw.z, -120, 120, 53),
-    yaw: Number.isFinite(raw.yaw) ? raw.yaw : 0,
-    completed: clampNum(raw.completed, 0, 999, 0),
+    ...migrated,
+    schemaVersion: CURRENT_SAVE_SCHEMA_VERSION,
+    cash: clampNum(migrated.cash, 0, 999999999, 2450),
+    health: clampNum(migrated.health, 1, 100, 100),
+    x: clampNum(migrated.x, -120, 120, 0),
+    z: clampNum(migrated.z, -120, 120, 53),
+    yaw: Number.isFinite(migrated.yaw) ? migrated.yaw : 0,
+    completed: clampNum(migrated.completed, 0, 999, 0),
     completedMissions,
     ownedWeapons,
     ownedOutfits,
     playerOutfit,
-    equippedWeapon: typeof raw.equippedWeapon === 'string' && raw.equippedWeapon.length <= 64 ? raw.equippedWeapon : 'weapon.bare-hands',
+    ownedVehicles,
+    activeVehicleId,
+    radioStation: typeof migrated.radioStation === 'string' && migrated.radioStation.length <= 48 ? migrated.radioStation : 'none',
+    cameraVehicleDistance: clampNum(migrated.cameraVehicleDistance, 0.75, 1.4, 1.0),
+    equippedWeapon: typeof migrated.equippedWeapon === 'string' && migrated.equippedWeapon.length <= 64 ? migrated.equippedWeapon : 'weapon.bare-hands',
   };
 }
 

@@ -168,6 +168,22 @@ export class CombatSystem {
         );
         casing.rot.set((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 4);
       }
+      if (this.app.pedestrianAI && typeof this.app.pedestrianAI.triggerPanic === 'function') {
+        this.app.pedestrianAI.triggerPanic(this.app.player.position, {
+          radius: 26,
+          duration: 6.0,
+          cause: 'gunfire',
+        });
+      }
+      if (this.app.police && typeof this.app.police.investigateLocation === 'function') {
+        this.app.police.investigateLocation(this.app.player.position);
+      }
+      const witnesses = typeof this.app._collectLawWitnesses === 'function'
+        ? this.app._collectLawWitnesses(this.app.player.position, 30)
+        : [];
+      if (witnesses.length > 0) {
+        wantedSystem.reportEvent('gunfire', this.app.player.position, 0.22, 1.5, true);
+      }
     } else {
       audio.playBeep(400, 'sine', 0.08);
     }
@@ -260,6 +276,10 @@ export class CombatSystem {
 
   applyDamageToNPC(npc, weapon, hitDir = null) {
     if (npc.dead) return;
+    if (npc.missionCritical) {
+      this.app.hud.toast('PROTECTED MISSION CONTACT');
+      return;
+    }
     const health = npc.health ?? getTargetHealth('pedestrian');
     const newHealth = Math.max(0, health - weapon.damage);
     npc.health = newHealth;
@@ -270,7 +290,7 @@ export class CombatSystem {
     npc.position.x += away.x * weapon.knockback;
     npc.position.z += away.z * weapon.knockback;
 
-    wantedSystem.addHeat(equipmentCatalog.combat.wantedOnAssault, npc.position);
+    wantedSystem.addHeat(equipmentCatalog.combat.wantedOnAssault, npc.position, 'assault');
 
     if (newHealth <= 0) {
       npc.dead = true;
@@ -302,8 +322,8 @@ export class CombatSystem {
     unit.mesh.userData.health = newHealth;
 
     // Wanted level for attacking police
-    wantedSystem.addHeat(equipmentCatalog.combat.wantedOnAssault * 2, unit.mesh.position);
-    wantedSystem.setWanted(Math.min(5, wantedSystem.getLevel() + 1));
+    wantedSystem.addHeat(equipmentCatalog.combat.wantedOnAssault * 2, unit.mesh.position, 'officer_attacked');
+    wantedSystem.setWanted(Math.min(5, wantedSystem.getLevel() + 1), 'officer_attacked');
 
     // Police retaliate
     unit.state = 'pursue';

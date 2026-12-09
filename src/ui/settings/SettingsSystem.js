@@ -84,6 +84,9 @@ export class SettingsSystem {
       telemetryHud: false,
       volumeMaster: 100,
       volumeSfx: 100,
+      volumeVehicle: 100,
+      muteVehicle: false,
+      volumeRadio: 75,
       subtitles: true,
       highContrast: false,
       reducedMotion: false,
@@ -93,6 +96,7 @@ export class SettingsSystem {
       cameraSensitivity: 100,
       cameraInvertY: false,
       cameraShake: 100,
+      cameraVehicleDistance: 100,
     };
 
     this._bindUI();
@@ -338,6 +342,23 @@ export class SettingsSystem {
       this._applyAudio();
       this.save();
     });
+    on(this.ui.sliderVolumeVehicle, 'input', (e) => {
+      this.settings.volumeVehicle = parseInt(e.target.value, 10);
+      if (this.ui.settingVolumeVehicle) this.ui.settingVolumeVehicle.textContent = `${this.settings.volumeVehicle}%`;
+      this._applyAudio();
+      this.save();
+    });
+    on(this.ui.toggleMuteVehicle, 'change', (e) => {
+      this.settings.muteVehicle = e.target.checked;
+      this._applyAudio();
+      this.save();
+    });
+    on(this.ui.sliderVolumeRadio, 'input', (e) => {
+      this.settings.volumeRadio = parseInt(e.target.value, 10);
+      if (this.ui.settingVolumeRadio) this.ui.settingVolumeRadio.textContent = `${this.settings.volumeRadio}%`;
+      this._applyAudio();
+      this.save();
+    });
 
     // Accessibility
     on(this.ui.toggleSubtitles, 'change', (e) => {
@@ -389,6 +410,13 @@ export class SettingsSystem {
       this.save();
     });
 
+    on(this.ui.sliderCamVehicleDist, 'input', (e) => {
+      this.settings.cameraVehicleDistance = parseInt(e.target.value, 10);
+      if (this.ui.settingCamVehicleDist) this.ui.settingCamVehicleDist.textContent = `${this.settings.cameraVehicleDistance}%`;
+      this._applyCameraSettings();
+      this.save();
+    });
+
     on(this.closeBtn, 'click', () => this.hide());
     on(this.ui.exportSaveButton, 'click', () => this.exportSave());
     on(this.ui.exportDiagButton, 'click', () => this.exportDiagnostics());
@@ -430,6 +458,11 @@ export class SettingsSystem {
     if (this.ui.settingVolumeMaster) this.ui.settingVolumeMaster.textContent = `${s.volumeMaster}%`;
     if (this.ui.sliderVolumeSfx) this.ui.sliderVolumeSfx.value = String(s.volumeSfx);
     if (this.ui.settingVolumeSfx) this.ui.settingVolumeSfx.textContent = `${s.volumeSfx}%`;
+    if (this.ui.sliderVolumeVehicle) this.ui.sliderVolumeVehicle.value = String(s.volumeVehicle ?? 100);
+    if (this.ui.settingVolumeVehicle) this.ui.settingVolumeVehicle.textContent = `${s.volumeVehicle ?? 100}%`;
+    if (this.ui.toggleMuteVehicle) this.ui.toggleMuteVehicle.checked = Boolean(s.muteVehicle);
+    if (this.ui.sliderVolumeRadio) this.ui.sliderVolumeRadio.value = String(s.volumeRadio ?? 75);
+    if (this.ui.settingVolumeRadio) this.ui.settingVolumeRadio.textContent = `${s.volumeRadio ?? 75}%`;
     if (this.ui.toggleSubtitles) this.ui.toggleSubtitles.checked = Boolean(s.subtitles);
     if (this.ui.toggleHighContrast) this.ui.toggleHighContrast.checked = Boolean(s.highContrast);
     if (this.ui.toggleReducedMotion) this.ui.toggleReducedMotion.checked = Boolean(s.reducedMotion);
@@ -441,6 +474,8 @@ export class SettingsSystem {
     if (this.ui.toggleCamInvertY) this.ui.toggleCamInvertY.checked = Boolean(s.cameraInvertY);
     if (this.ui.sliderCamShake) this.ui.sliderCamShake.value = String(s.cameraShake ?? 100);
     if (this.ui.settingCamShake) this.ui.settingCamShake.textContent = `${s.cameraShake ?? 100}%`;
+    if (this.ui.sliderCamVehicleDist) this.ui.sliderCamVehicleDist.value = String(s.cameraVehicleDistance ?? 100);
+    if (this.ui.settingCamVehicleDist) this.ui.settingCamVehicleDist.textContent = `${s.cameraVehicleDistance ?? 100}%`;
   }
 
   _downloadJson(filename, obj) {
@@ -482,7 +517,7 @@ export class SettingsSystem {
       timestamp: new Date().toISOString(),
       telemetry: snapshot,
       settings: this.settings,
-      saveSchemaVersion: 1,
+      saveSchemaVersion: 2,
       fps: this.app ? this.app.lastFps : null,
     };
     this._downloadJson('solara-bay-diagnostics.json', diag);
@@ -519,6 +554,7 @@ export class SettingsSystem {
     this.app.cameraSettings.set('sensitivity', 0.0022 * sensScale);
     this.app.cameraSettings.set('invertY', Boolean(this.settings.cameraInvertY));
     this.app.cameraSettings.set('shakeIntensity', (this.settings.cameraShake ?? 100) / 100);
+    this.app.cameraSettings.set('vehicleDistanceScale', (this.settings.cameraVehicleDistance ?? 100) / 100);
   }
 
   _applyGraphics() {
@@ -639,11 +675,21 @@ export class SettingsSystem {
   _applyAudio() {
     const master = this.settings.volumeMaster / 100;
     const sfx = this.settings.volumeSfx / 100;
+    const vehicleVol = (this.settings.volumeVehicle ?? 100) / 100;
+    const vehicleMuted = Boolean(this.settings.muteVehicle);
+    const radioVol = (this.settings.volumeRadio ?? 75) / 100;
     if (this.audio && this.audio.master && this.audio.master.gain) {
       this.audio.master.gain.value = master * 0.45;
     }
+    if (this.audio && typeof this.audio.setVehicleVolume === 'function') {
+      this.audio.setVehicleVolume(vehicleVol);
+      this.audio.setVehicleMuted(vehicleMuted);
+    }
     if (this.app && this.app.audioManager) {
       this.app.audioManager.setBusVolume('sfx', sfx);
+      this.app.audioManager.setBusVolume('vehicle', vehicleVol);
+      this.app.audioManager.setBusMute('vehicle', vehicleMuted);
+      this.app.audioManager.setBusVolume('radio', radioVol);
     }
   }
 
@@ -664,6 +710,12 @@ export class SettingsSystem {
   }
 
   show() {
+    if (this.app && this.app.mapSystem && this.app.mapSystem.isVisible()) {
+      this.app.mapSystem.hide();
+    }
+    if (this.app && this.app.ui && this.app.ui.shopScreen && !this.app.ui.shopScreen.classList.contains('hidden')) {
+      this.app.closeShop();
+    }
     this.updateTelemetrySummary();
     this.panel.classList.remove('hidden');
     if (this.app) this.app.paused = true;

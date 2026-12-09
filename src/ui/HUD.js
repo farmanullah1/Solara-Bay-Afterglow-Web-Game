@@ -11,48 +11,36 @@ export class HUD {
     if (ui.weaponValue && weaponName) {
       ui.weaponValue.textContent = weaponName.toUpperCase();
     }
-    if (playerState.inVehicle || playerState.inBoat) {
+    const mounted = Boolean(playerState.inVehicle || playerState.inBoat || playerState.inPlane);
+    if (mounted) {
       ui.health.style.width = `${carState.health}%`;
       ui.healthValue.textContent = `${Math.round(carState.health)}%`;
       ui.health.style.background = carState.health < 40 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#ffb48a,#be9cff)';
-      // Boost bar
-      const boostFill = ui.boostFill;
-      if (boostFill) {
-        const pct = Math.round((carState.boost || 0) / 100 * 100);
-        boostFill.style.width = `${pct}%`;
-        boostFill.classList.toggle('boosting', !!carState.boosting);
-      }
-      // Gear readout
-      const gearVal = ui.gearValue;
-      if (gearVal) {
-        gearVal.textContent = `G${carState.gear || 1}`;
-      }
     } else {
       ui.health.style.width = `${playerState.health}%`;
       ui.healthValue.textContent = `${Math.round(playerState.health)}%`;
       ui.health.style.background = playerState.health < 30 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#9dd9c8,#d4e5ae)';
-      const boostFill = ui.boostFill;
-      if (boostFill) { boostFill.style.width = '0%'; boostFill.classList.remove('boosting'); }
-      const gearVal = ui.gearValue;
-      if (gearVal) { gearVal.textContent = 'G1'; }
     }
-    const speed = (playerState.inVehicle || playerState.inBoat) ? Math.abs(carState.velocity) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
+    const speed = mounted ? Math.abs(carState.velocity) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
     ui.speed.textContent = String(Math.round(speed)).padStart(2, '0');
-    ui.vehicleState.textContent = (playerState.inVehicle || playerState.inBoat)
+    ui.vehicleState.textContent = mounted
       ? (carState.defName || 'COUPE / SPORT')
       : (playerState.swimming ? 'SWIMMING' : 'ON FOOT');
     if (ui.boostFill) {
-      const boostPct = playerState.inVehicle && typeof carState.boost === 'number' ? clamp(carState.boost, 0, 100) : 100;
-      ui.boostFill.style.width = `${boostPct}%`;
+      const boostPct = playerState.inVehicle && typeof carState.boost === 'number' ? clamp(carState.boost, 0, 100) : 0;
+      ui.boostFill.style.width = `${Math.round(boostPct)}%`;
+      ui.boostFill.classList.toggle('boosting', Boolean(playerState.inVehicle && carState.boosting));
     }
     if (ui.gearValue) {
-      if (!playerState.inVehicle && !playerState.inBoat) {
+      if (!mounted) {
         ui.gearValue.textContent = '-';
+      } else if (playerState.inPlane) {
+        ui.gearValue.textContent = `ALT ${Math.round(carState.altitude || 0)}M`;
       } else if (carState.velocity < -0.5) {
-        ui.gearValue.textContent = 'R';
+        ui.gearValue.textContent = 'GR';
       } else {
         const kmh = Math.abs(carState.velocity) * 3.6;
-        ui.gearValue.textContent = kmh < 2 ? 'N' : String(Math.min(5, Math.max(1, Math.ceil(kmh / 32))));
+        ui.gearValue.textContent = kmh < 2 ? 'GN' : `G${carState.gear || Math.min(5, Math.max(1, Math.ceil(kmh / 32)))}`;
       }
     }
     ui.district.textContent = district;
@@ -60,6 +48,33 @@ export class HUD {
     if (missionState.active) {
       ui.missionCount.textContent = `ACTIVE JOB · ${Math.ceil(missionState.getTimeLeft())} SEC LEFT`;
     }
+  }
+
+  setLawStatus(input = 'CLEAR') {
+    const el = this.ui.lawBadge;
+    if (!el) return;
+    let label = 'CLEAR';
+    let isAlert = false;
+    let isActive = false;
+    if (input && typeof input === 'object') {
+      label = input.text || 'CLEAR';
+      isAlert = Boolean(input.alert);
+      isActive = Boolean(input.active ?? (label !== 'CLEAR'));
+    } else {
+      label = input || 'CLEAR';
+      isAlert = Boolean(label && label !== 'CLEAR');
+      isActive = isAlert;
+    }
+    el.textContent = label;
+    el.classList.toggle('alert', isAlert);
+    el.classList.toggle('hidden', !isActive);
+  }
+
+  setRadioStation(label = 'OFF', show = false) {
+    const el = this.ui.radioBadge;
+    if (!el) return;
+    el.textContent = `RADIO · ${label || 'OFF'}`;
+    el.classList.toggle('hidden', !show);
   }
 
   setWanted(level) {

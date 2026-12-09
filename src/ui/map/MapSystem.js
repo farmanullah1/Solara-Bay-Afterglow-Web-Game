@@ -100,6 +100,12 @@ export class MapSystem {
   }
 
   show() {
+    if (this.app && this.app.settings && this.app.settings.isVisible()) {
+      this.app.settings.hide();
+    }
+    if (this.app && this.app.ui && this.app.ui.shopScreen && !this.app.ui.shopScreen.classList.contains('hidden')) {
+      this.app.closeShop();
+    }
     if (this.screen) this.screen.classList.remove('hidden');
     this._fitToBounds();
     this.draw();
@@ -249,6 +255,20 @@ export class MapSystem {
     ctx.font = `10px 'DM Mono',monospace`;
     ctx.textAlign = 'center';
     ctx.fillText('Garage', gx, gy - 10 * scale);
+
+    // Draw Sunfield runway tarmac & seaplane marker
+    ctx.fillStyle = 'rgba(40,48,59,0.85)';
+    ctx.fillRect(toScreenX(63), toScreenY(84), 58 * scale, 20 * scale);
+    ctx.strokeStyle = 'rgba(255,228,184,0.6)';
+    ctx.lineWidth = 1.5 * scale;
+    ctx.strokeRect(toScreenX(63), toScreenY(84), 58 * scale, 20 * scale);
+    if (this.app && this.app.planeMesh) {
+      const [ax, ay] = [toScreenX(this.app.planeMesh.position.x), toScreenY(this.app.planeMesh.position.z)];
+      ctx.fillStyle = '#7dd3fc';
+      ctx.beginPath(); ctx.arc(ax, ay, 5 * scale, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText('Airstrip', ax, ay - 9 * scale);
+    }
 
     // Draw mission contact
     const contact = this.app.mission.getContactPosition();

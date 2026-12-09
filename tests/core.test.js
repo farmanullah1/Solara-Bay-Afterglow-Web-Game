@@ -9,10 +9,19 @@ globalThis.window = globalThis.window || {
     constructor() { this.currentTime = 0; this.destination = {}; }
     resume() {}
     createGain() {
-      return { gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {} };
+      return { gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} };
     }
     createOscillator() {
-      return { type: 'sine', frequency: { value: 0, setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, start() {}, stop() {} };
+      return { type: 'sine', frequency: { value: 0, setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, disconnect() {}, start() {}, stop() {} };
+    }
+    createBiquadFilter() {
+      return { type: 'bandpass', frequency: { value: 0 }, Q: { value: 1 }, connect() {} };
+    }
+    createBuffer(channels, size) {
+      return { getChannelData: () => new Float32Array(size) };
+    }
+    createBufferSource() {
+      return { buffer: null, connect() {}, start() {} };
     }
   },
 };
@@ -888,3 +897,467 @@ test('Destructibles pool debris, RagdollPool bounds active count & settles colli
   particles.dispose();
   pw.dispose();
 });
+
+test('Multi-class vehicles exhibit distinct speed, steering, motorcycle lean, and 30/60/120 FPS convergence', async () => {
+  const { makeVehicleMesh } = await import('../src/actors/CharacterController.js');
+  const { getVehicleDef } = await import('../src/data/vehicles/vehicle-catalog.js');
+  const stubWorld = {
+    getWaterDepthAt: () => 0,
+    groundHeightAt: () => 0,
+    collidesWithBuildings: () => false,
+    getBuildingCollision: () => [],
+    getStuntRamps: () => [],
+  };
+  const makeDriveInput = (throttle = true, steer = 0, handbrake = false) => ({
+    throttleHeld: () => throttle,
+    reverseHeld: () => false,
+    brakeHeld: () => handbrake,
+    handbrakeHeld: () => handbrake,
+    steerInput: () => steer,
+    sprintHeld: () => false,
+  });
+
+  const runSim = (defId, fps, durationSec, input) => {
+    const def = getVehicleDef(defId);
+    const mesh = makeVehicleMesh(defId, def.color, false);
+    mesh.userData.playerInCar = true;
+    const vc = new VehicleController(mesh, stubWorld, def, null);
+    vc.setEngine(true);
+    const dt = 1 / fps;
+    const steps = Math.round(durationSec * fps);
+    for (let i = 0; i < steps; i++) vc.update(dt, input, 0);
+    return { mesh, vc, state: vc.state };
+  };
+
+  // Distinct handling across Sedan, Sport, and Motorcycle
+  const sedan = runSim('vehicle.sedan', 60, 2.5, makeDriveInput(true, 0));
+  const sport = runSim('vehicle.sport', 60, 2.5, makeDriveInput(true, 0));
+  const moto = runSim('vehicle.motorcycle', 60, 1.5, makeDriveInput(true, 1));
+
+  assert.ok(sport.state.velocity > sedan.state.velocity + 4, 'sport car should accelerate faster than sedan');
+  assert.ok(Math.abs(moto.mesh.rotation.z) > 0.08, `motorcycle must lean into turns, got z=${moto.mesh.rotation.z}`);
+  assert.ok((moto.mesh.userData.wheels || []).length === 2, 'motorcycle mesh should have 2 wheels');
+  assert.ok((sport.mesh.userData.wheels || []).length === 4, 'sport car mesh should have 4 wheels');
+
+  // Frame-rate independence across 30 / 60 / 120 FPS
+  const r30 = runSim('vehicle.coupe', 30, 2.0, makeDriveInput(true, 0.5));
+  const r60 = runSim('vehicle.coupe', 60, 2.0, makeDriveInput(true, 0.5));
+  const r120 = runSim('vehicle.coupe', 120, 2.0, makeDriveInput(true, 0.5));
+  assert.ok(Math.abs(r30.state.velocity - r60.state.velocity) < 1.2, `30 vs 60 FPS speed drift too high: ${r30.state.velocity} vs ${r60.state.velocity}`);
+  assert.ok(Math.abs(r120.state.velocity - r60.state.velocity) < 0.8, `120 vs 60 FPS speed drift too high: ${r120.state.velocity} vs ${r60.state.velocity}`);
+  assert.ok(Math.abs(r30.state.yaw - r60.state.yaw) < 0.15, `30 vs 60 FPS yaw drift too high`);
+});
+
+test('Vehicle progressive damage, garage store/impound/release/upgrades, and SaveManager v2 migration', async () => {
+  const { makeVehicleMesh } = await import('../src/actors/CharacterController.js');
+  const { getVehicleDef } = await import('../src/data/vehicles/vehicle-catalog.js');
+  const { IMPOUND_RELEASE_FEE } = await import('../src/gameplay/economy/EconomySystem.js');
+  const stubWorld = {
+    getWaterDepthAt: () => 0,
+    groundHeightAt: () => 0,
+    collidesWithBuildings: () => false,
+    getBuildingCollision: () => [],
+    getStuntRamps: () => [],
+  };
+
+  const def = getVehicleDef('vehicle.coupe');
+  const mesh = makeVehicleMesh('vehicle.coupe', def.color, false);
+  const vc = new VehicleController(mesh, stubWorld, def, null);
+  vc.setEngine(true);
+
+  vc.takeDamage(20); // 80% -> scratched
+  assert.equal(vc.state.damageLevel, 'scratched');
+  vc.takeDamage(20); // 60% -> damaged
+  assert.equal(vc.state.damageLevel, 'damaged');
+  assert.ok(mesh.userData.hoodMesh.rotation.x < 0, 'damaged hood should deform');
+  vc.takeDamage(25); // 35% -> critical + smoke
+  assert.equal(vc.state.damageLevel, 'critical');
+  assert.equal(vc.state.emittingSmoke, true);
+  assert.equal(vc.state.emittingFire, false);
+  vc.takeDamage(50); // 0% -> destroyed + fire + disabled
+  assert.equal(vc.state.damageLevel, 'destroyed');
+  assert.equal(vc.state.destroyed, true);
+  assert.equal(vc.state.emittingFire, true);
+  assert.equal(vc.state.engineState, 'disabled');
+
+  vc.repair(def.color);
+  assert.equal(vc.state.health, def.health);
+  assert.equal(vc.state.destroyed, false);
+  assert.equal(vc.state.emittingFire, false);
+  assert.equal(mesh.userData.hoodMesh.rotation.x, 0);
+
+  // Economy garage lifecycle + upgrades
+  const econ = new EconomySystem();
+  econ.addCash(5000);
+  const st = econ.storeVehicle('vehicle.coupe', 62);
+  assert.equal(st.success, true);
+  assert.equal(econ.isVehicleStored('vehicle.coupe'), true);
+  assert.equal(econ.retrieveVehicle('vehicle.coupe').success, true);
+  assert.equal(econ.isVehicleStored('vehicle.coupe'), false);
+
+  econ.impoundVehicle('vehicle.coupe');
+  assert.equal(econ.isVehicleImpounded('vehicle.coupe'), true);
+  assert.equal(econ.retrieveVehicle('vehicle.coupe').reason, 'impounded');
+  const rel = econ.releaseImpound('vehicle.coupe');
+  assert.equal(rel.success, true);
+  assert.equal(rel.cost, IMPOUND_RELEASE_FEE);
+  assert.equal(econ.isVehicleImpounded('vehicle.coupe'), false);
+
+  const up = econ.buyUpgrade('vehicle.coupe', 'engine', 1);
+  assert.equal(up.success, true);
+  const bonuses = econ.getUpgradeBonuses('vehicle.coupe');
+  assert.ok(bonuses.maxSpeedBonus > 0 && bonuses.accelerationBonus > 0);
+  vc.applyUpgrades(bonuses);
+  assert.ok(vc.def.maxSpeed > def.maxSpeed);
+
+  // SaveManager v1 -> v2 migration
+  const { migrateSaveData } = await import('../src/persistence/SaveManager.js');
+  const migrated = migrateSaveData({
+    schemaVersion: 1,
+    cash: 1500,
+    health: 90,
+    ownedVehicles: { 'vehicle.sedan': { health: 90 } },
+  });
+  assert.equal(migrated.schemaVersion, 2);
+  assert.equal(migrated.ownedVehicles['vehicle.sedan'].health, 90);
+  assert.equal(migrated.activeVehicleId, 'vehicle.coupe');
+});
+
+test('TrafficLawSystem gates infractions and vehicle theft strictly on nearby witnesses & restricted zones', async () => {
+  const { TrafficLawSystem } = await import('../src/gameplay/TrafficLawSystem.js');
+  const law = new TrafficLawSystem(28);
+  const reportedEvents = [];
+  const wantedMock = { reportEvent: (type, pos, amt) => reportedEvents.push({ type, pos, amt }) };
+
+  // Empty parked car in public Marina Crescent -> legal
+  const pubEmpty = law.evaluateVehicleEntry({
+    occupied: false,
+    owned: false,
+    district: 'MARINA CRESCENT',
+    pos: new THREE.Vector3(0, 0, 0),
+    witnesses: [{ position: new THREE.Vector3(5, 0, 0), dead: false }],
+    wantedSystem: wantedMock,
+  });
+  assert.equal(pubEmpty.heatReported, false);
+
+  // Empty parked car in restricted Breakwater Works with witness -> violation
+  const resEmpty = law.evaluateVehicleEntry({
+    occupied: false,
+    owned: false,
+    district: 'BREAKWATER WORKS',
+    pos: new THREE.Vector3(10, 0, 10),
+    witnesses: [{ position: new THREE.Vector3(14, 0, 10), dead: false }],
+    wantedSystem: wantedMock,
+  });
+  assert.equal(resEmpty.heatReported, true);
+
+  // Hijacking occupied car ejects driver and alerts when witnessed
+  const hijack = law.evaluateVehicleEntry({
+    occupied: true,
+    owned: false,
+    district: 'MARINA CRESCENT',
+    pos: new THREE.Vector3(0, 0, 0),
+    witnesses: [{ position: new THREE.Vector3(8, 0, 0), dead: false }],
+    wantedSystem: wantedMock,
+  });
+  assert.equal(hijack.ejectDriver, true);
+  assert.equal(hijack.heatReported, true);
+
+  // Unwitnessed speeding & red-light running must NOT add heat
+  const countBefore = reportedEvents.length;
+  const unwit = law.evaluateDriving({
+    dt: 0.016,
+    nowSec: 10,
+    pos: new THREE.Vector3(0, 0, 0),
+    velVec: new THREE.Vector3(0, 0, 38),
+    speed: 38,
+    district: 'MARINA CRESCENT',
+    junctions: [{ x: 0, z: 0, halfSize: 16, lightState: 'ew' }],
+    witnesses: [{ position: new THREE.Vector3(80, 0, 0), dead: false }],
+    collisionImpact: 9,
+    wantedSystem: wantedMock,
+  });
+  assert.equal(unwit.witnessed, false);
+  assert.equal(reportedEvents.length, countBefore);
+
+  // Witnessed speeding & red light -> reports infractions
+  const wit = law.evaluateDriving({
+    dt: 0.016,
+    nowSec: 11,
+    pos: new THREE.Vector3(0, 0, 0),
+    velVec: new THREE.Vector3(0, 0, 38),
+    speed: 38,
+    district: 'MARINA CRESCENT',
+    junctions: [{ x: 0, z: 0, halfSize: 16, lightState: 'ew' }],
+    witnesses: [{ position: new THREE.Vector3(6, 0, 0), dead: false }],
+    collisionImpact: 0,
+    wantedSystem: wantedMock,
+  });
+  assert.equal(wit.witnessed, true);
+  assert.ok(wit.reported.some((r) => r.type === 'speeding'));
+  assert.ok(wit.reported.some((r) => r.type === 'red_light'));
+  assert.ok(reportedEvents.length > countBefore);
+});
+
+test('AudioSystem vehicleBus volume/mute and RPM + pitchScale engine pitch scaling', async () => {
+  const { AudioSystem } = await import('../src/audio/AudioSystem.js');
+  const sys = new AudioSystem();
+  sys.setVehicleVolume(0.45);
+  assert.equal(sys.getVehicleVolume(), 0.45);
+  assert.ok(Math.abs(sys.vehicleBus.gain.value - 0.45) < 0.01);
+
+  sys.setVehicleMuted(true);
+  assert.equal(sys.isVehicleMuted(), true);
+  assert.equal(sys.vehicleBus.gain.value, 0);
+
+  sys.setVehicleMuted(false);
+  sys.setEngine(25, true, 0.85, 1.35);
+  const sportPitch = sys.lastEnginePitch;
+  sys.setEngine(25, true, 0.85, 0.8);
+  const vanPitch = sys.lastEnginePitch;
+  assert.ok(sportPitch > vanPitch + 40, `expected higher pitchScale engine pitch (${sportPitch} > ${vanPitch})`);
+});
+
+test('CameraController chase pullback, drift angle lag, idle auto-recenter, and AircraftController takeoff/landing', async () => {
+  const { CameraController } = await import('../src/engine/CameraController.js');
+  const { CameraSettings } = await import('../src/app/CameraSettings.js');
+  const { AircraftController, makePlane } = await import('../src/actors/AircraftController.js');
+
+  const cam = new THREE.PerspectiveCamera(65, 16 / 9, 0.1, 400);
+  const inputMock = {
+    consumeMouseDelta: () => ({ dx: 0, dy: 0 }),
+    getMouseIdleTime: () => 3.0,
+  };
+  const camSettings = new CameraSettings();
+  camSettings.set('vehicleDistanceScale', 1.2);
+  const cc = new CameraController(cam, inputMock, { collidesWithBuildings: () => false }, camSettings);
+  cc.setInVehicle(true);
+  cc.yaw = 0;
+
+  // Drift lag & speed pullback
+  for (let i = 0; i < 30; i++) {
+    cc.update(1 / 60, new THREE.Vector3(0, 0, 0), 0.6, 30, { velocityYaw: 0.2, slipAngleDeg: 22 });
+  }
+  const fastDist = cam.position.distanceTo(new THREE.Vector3(0, 1.35, 0));
+  assert.ok(fastDist > 10.5, `chase cam should pull back at speed with 1.2x scale, got ${fastDist}`);
+  assert.ok(cc.yaw > 0.1, 'chase cam should auto-recenter behind vehicle when mouse is idle');
+
+  // AircraftController takeoff & Sunfield runway landing assist
+  const planeMesh = makePlane();
+  planeMesh.position.set(70, 0, 94);
+  const air = new AircraftController(planeMesh, { groundHeightAt: () => 0, collidesWithBuildings: () => false });
+  air.setActive(true);
+  const flightInput = {
+    throttleHeld: () => true,
+    reverseHeld: () => false,
+    brakeHeld: () => false,
+    steerInput: () => 0,
+    sprintHeld: () => true,
+    isPressed: () => false,
+  };
+  for (let i = 0; i < 160; i++) air.update(1 / 60, flightInput);
+  assert.equal(air.state.airborne, true);
+  assert.ok(air.state.altitude > 2.0, `plane should climb off runway, got alt=${air.state.altitude}`);
+});
+
+test('AgentPerception enforces LOS wall occlusion, FOV cone gating, and canonical state transitions', async () => {
+  const { AI_STATES, hasLineOfSight, canPerceiveTarget, resolveAgentTransition } = await import('../src/actors/AgentPerception.js');
+
+  const wallWorld = {
+    collidesWithBuildings: (pos) => Math.abs(pos.z - 10) < 1.5 && Math.abs(pos.x) < 12,
+  };
+  const from = new THREE.Vector3(0, 0, 0);
+  const behindWall = new THREE.Vector3(0, 0, 20);
+  const openSide = new THREE.Vector3(16, 0, 6);
+
+  assert.equal(hasLineOfSight(from, behindWall, wallWorld), false, 'building wall must block LOS');
+  assert.equal(hasLineOfSight(from, openSide, wallWorld), true, 'open path must preserve LOS');
+
+  // Facing +Z (yaw = 0) cannot see target behind observer (-Z) beyond proximity radius
+  const behindObs = canPerceiveTarget({
+    observerPos: from,
+    observerYaw: 0,
+    targetPos: new THREE.Vector3(0, 0, -14),
+    viewRange: 30,
+    fovDeg: 90,
+    proximityRadius: 3,
+    worldBuilder: null,
+  });
+  assert.equal(behindObs.visible, false, 'target outside FOV cone behind observer must not be seen');
+
+  const occludedFront = canPerceiveTarget({
+    observerPos: from,
+    observerYaw: 0,
+    targetPos: behindWall,
+    viewRange: 30,
+    fovDeg: 90,
+    worldBuilder: wallWorld,
+  });
+  assert.equal(occludedFront.inCone, true);
+  assert.equal(occludedFront.visible, false, 'wall occlusion must block cone perception');
+
+  // Canonical state machine transitions: idle -> patrol -> investigate -> flee -> chase
+  assert.equal(resolveAgentTransition({ currentState: AI_STATES.IDLE, role: 'civilian', stateTimer: 0, patrolBias: 0.8, randVal: 0.2 }), AI_STATES.PATROL);
+  assert.equal(resolveAgentTransition({ currentState: AI_STATES.PATROL, role: 'police', heardEvent: true }), AI_STATES.INVESTIGATE);
+  assert.equal(resolveAgentTransition({ currentState: AI_STATES.INVESTIGATE, role: 'civilian', heardEvent: true }), AI_STATES.FLEE);
+  assert.equal(resolveAgentTransition({ currentState: AI_STATES.INVESTIGATE, role: 'police', canSeeThreat: true }), AI_STATES.CHASE);
+  assert.equal(resolveAgentTransition({ currentState: AI_STATES.FLEE, role: 'civilian', missionCritical: true }), AI_STATES.IDLE, 'mission-critical NPCs never panic-flee');
+});
+
+test('PedestrianAI handles connected sidewalk schedules, simulation LOD, bounded panic, and off-chunk mission protection', async () => {
+  const { PedestrianAI, SIDEWALK_GRAPH, getDistrictPedestrianSchedule, STATE_FLEE } = await import('../src/actors/PedestrianAI.js');
+  const { OffChunkEntityStore } = await import('../src/world/WorldStreamer.js');
+
+  // Graph connectivity sanity
+  assert.ok(SIDEWALK_GRAPH.length >= 20);
+  const idSet = new Set(SIDEWALK_GRAPH.map((n) => n.id));
+  for (const node of SIDEWALK_GRAPH) {
+    assert.ok(node.neighbors.length > 0);
+    for (const nb of node.neighbors) {
+      assert.ok(idSet.has(nb), `neighbor ${nb} must exist in SIDEWALK_GRAPH`);
+    }
+  }
+
+  // Schedule changes with district & time of day
+  const glasslineDay = getDistrictPedestrianSchedule('GLASSLINE', 12);
+  const glasslineNight = getDistrictPedestrianSchedule('GLASSLINE', 2);
+  assert.ok(glasslineDay.walkBias > glasslineNight.walkBias);
+
+  const pedAI = new PedestrianAI(null, [], 42);
+  const npcs = pedAI.spawn(16);
+  npcs[0].position.set(4, 0, 4);
+  npcs[1].position.set(40, 0, 40); // outside panic radius
+  npcs[2].position.set(5, 0, 4);
+  pedAI.markMissionCritical(npcs[2], true); // mission-critical VIP
+  npcs[3].position.set(110, 0, 110); // far LOD (>95m from origin)
+  pedAI.rebuildGrid();
+
+  const affected = pedAI.triggerPanic(new THREE.Vector3(0, 0, 0), { radius: 20, duration: 5.0, cause: 'gunfire' });
+  assert.ok(affected >= 1);
+  assert.equal(npcs[0].state, STATE_FLEE);
+  assert.notEqual(npcs[1].state, STATE_FLEE, 'pedestrians beyond bounded panic radius must stay calm');
+  assert.notEqual(npcs[2].state, STATE_FLEE, 'mission-critical NPCs must ignore ambient panic');
+
+  // Simulation LOD tiers: near (<45m), far (>=95m)
+  const focus = new THREE.Vector3(0, 0, 0);
+  pedAI.update(1 / 60, 12 * 3600, focus, 0);
+  assert.equal(npcs[0].lodTier, 'near');
+  assert.equal(npcs[3].lodTier, 'far');
+
+  // Off-chunk persistence round-trip for mission-critical entity
+  const store = new OffChunkEntityStore();
+  npcs[2].position.set(82, 0, -64);
+  pedAI.syncProtectedEntitiesToStore(store, () => false);
+  assert.equal(store.hasRecord(npcs[2].id), true);
+  npcs[2].position.set(0, 0, 0);
+  pedAI.syncProtectedEntitiesToStore(store, () => true);
+  assert.equal(Math.round(npcs[2].position.x), 82);
+  assert.equal(store.hasRecord(npcs[2].id), false);
+});
+
+test('TrafficAISystem obeys red lights, yields & honks at obstacles, recovers from deadlocks, and stays seeded', async () => {
+  const { TrafficAISystem } = await import('../src/actors/TrafficAISystem.js');
+
+  const t1 = new TrafficAISystem(null, [], 1337);
+  const t2 = new TrafficAISystem(null, [], 1337);
+  const c1 = t1.spawn(8);
+  const c2 = t2.spawn(8);
+  assert.equal(c1[0].position.x, c2[0].position.x, 'seeded spawn must be deterministic');
+  assert.equal(c1[0].axis, c2[0].axis);
+
+  // Place car approaching a red E-W light
+  const redJunctions = [{ x: 30, z: 0, halfSize: 16, lightState: 'ns' }];
+  const sys = new TrafficAISystem(null, redJunctions, 1337);
+  const cars = sys.spawn(2);
+  cars[0].axis = 'x';
+  cars[0].lane = 0;
+  cars[0].dir = 1;
+  cars[0].yaw = Math.PI / 2;
+  cars[0].position.set(20, 0, 3.2); // 10m before junction center at x=30
+
+  sys.update(1 / 60, {});
+  assert.equal(cars[0].speed, 0, 'traffic must stop at red light');
+  assert.equal(cars[0].braking, true);
+
+  // Deadlock recovery & honk when blocked by player vehicle for > 2.6s
+  const openSys = new TrafficAISystem(null, [{ x: 30, z: 0, halfSize: 16, lightState: 'ew' }], 1337);
+  const oc = openSys.spawn(1);
+  oc[0].axis = 'x';
+  oc[0].lane = 0;
+  oc[0].dir = 1;
+  oc[0].yaw = Math.PI / 2;
+  oc[0].position.set(0, 0, 3.2);
+  const prevAxis = oc[0].axis;
+
+  const blocker = new THREE.Vector3(5, 0, 3.2);
+  let honkCount = 0;
+  for (let s = 0; s < 90; s++) {
+    openSys.update(0.04, { focusPos: blocker, onHonk: () => { honkCount++; } });
+  }
+  assert.ok(honkCount >= 1, 'blocked traffic should trigger ambient honk');
+  assert.ok(openSys.metrics.recoveries >= 1, 'sustained block must trigger deadlock recovery');
+  assert.notEqual(oc[0].axis, prevAxis, 'deadlock recovery should switch onto perpendicular lane');
+});
+
+test('WantedSystem & PoliceController enforce witness delay, LOS search sweeps, hide spots, vehicle swap, and performance tiers', async () => {
+  const { PoliceController, computePerformanceResponseTier } = await import('../src/actors/PoliceController.js');
+
+  // Performance-aware response tiers disable roadblocks & cap units on throttled/software GL
+  const lowTier = computePerformanceResponseTier({ qualityPreset: 'low', avgFps: 28, isSoftwareGl: true }, 5);
+  assert.equal(lowTier.tier, 'throttled');
+  assert.equal(lowTier.maxRoadblocks, 0);
+  assert.ok(lowTier.maxUnits <= 2);
+
+  const highTier = computePerformanceResponseTier({ qualityPreset: 'high', avgFps: 60, isSoftwareGl: false }, 5);
+  assert.equal(highTier.tier, 'full');
+  assert.equal(highTier.maxRoadblocks, 2);
+
+  const wanted = new WantedSystem();
+  // Unwitnessed event must NOT escalate heat
+  assert.equal(wanted.reportEvent('speeding', new THREE.Vector3(0, 0, 0), 0.3, 1.5, false), false);
+  assert.equal(wanted.getLevel(), 0);
+
+  // Witnessed event uses report delay before activating heat
+  assert.equal(wanted.reportEvent('speeding', new THREE.Vector3(0, 0, 0), 0.35, 1.2, true), true);
+  assert.equal(wanted.getLevel(), 0, 'heat must wait for witness dispatch delay');
+  assert.ok(wanted.getHudSummary().text.includes('WITNESS CALLING'));
+
+  for (let s = 0; s < 15; s++) {
+    wanted.update(0.1, new THREE.Vector3(0, 0, 0), true, 30, null);
+  }
+  assert.ok(wanted.getLevel() >= 1, 'delayed witness report should trigger heat');
+  assert.ok(wanted.getHudSummary().text.includes('SPEEDING'));
+
+  // Police perception & search behavior: lose LOS behind building -> search lastKnownPos instead of omniscient tracking
+  const buildingAtOrigin = {
+    collidesWithBuildings: (pos) => Math.abs(pos.x) < 10 && Math.abs(pos.z - 20) < 2,
+  };
+  const police = new PoliceController({ difficulty: { policeAggressionMultiplier: 1, policeSpeedMultiplier: 1 } });
+  const uMesh = new THREE.Group();
+  uMesh.userData = { siren: [new THREE.Mesh(), new THREE.Mesh()] };
+  police.addUnit(uMesh);
+  police.units[0].spawnNear(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 1), 'pursue');
+  police.units[0].mesh.position.set(0, 0, 10);
+  police.units[0].mesh.rotation.y = 0; // looking +Z through building wall at z=20
+  police.units[0].lastKnownPos = new THREE.Vector3(0, 0, 12);
+
+  // Player hides behind wall at (0, 0, 35)
+  const playerBehindWall = new THREE.Vector3(0, 0, 35);
+  const res = police.update(0.05, new THREE.Vector3(0, 0, 12), 2, false, 0, playerBehindWall, buildingAtOrigin, { isSoftwareGl: false });
+  assert.equal(res.anyLOS, false, 'wall must block police LOS');
+  assert.equal(police.units[0].state, 'search', 'blind unit near lastKnownPos must enter search sweep');
+
+  // Vehicle swap out of sight reduces heat & search radius
+  wanted.setWanted(2, 'speeding');
+  wanted.hasPoliceLOS = false;
+  const swapped = wanted.notifyVehicleChanged('vehicle.sedan', true);
+  assert.equal(swapped, true);
+
+  // Authored hide spot accelerates evasion when out of sight
+  const hidePos = new THREE.Vector3(-45, 0, 2); // Marina Auto Bay hide spot
+  wanted.update(0.1, hidePos, true, 0, police, { hasPoliceLOS: false });
+  assert.equal(wanted.isHiding, true);
+  assert.ok(wanted.getHudSummary().text.includes('HIDING'));
+});
+
+

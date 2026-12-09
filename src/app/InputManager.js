@@ -27,12 +27,19 @@ export class InputManager {
     this.cameraYaw = 0;
     /** @type {number} Camera pitch angle */
     this.cameraPitch = 0.18;
+    /** @type {number} Seconds since last manual mouse look movement */
+    this.mouseIdleTime = 99;
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onBlur = this._onBlur.bind(this);
     this._onClick = this._onClick.bind(this);
     this._onPointerLockChange = this._onPointerLockChange.bind(this);
     this._onMouseMove = this._onMouseMove.bind(this);
+  }
+
+  /** Advance per-frame input timers (e.g., mouse idle for chase auto-recenter). */
+  update(dt) {
+    this.mouseIdleTime = Math.min(99, this.mouseIdleTime + Math.max(0, dt || 0));
   }
 
   /**
@@ -118,6 +125,9 @@ export class InputManager {
    */
   _onMouseMove(e) {
     if (!this.pointerLocked) return;
+    if (Math.abs(e.movementX) > 0 || Math.abs(e.movementY) > 0) {
+      this.mouseIdleTime = 0;
+    }
     if (this.cameraSettings && typeof this.cameraSettings.yawDelta === 'function') {
       this.cameraYaw += this.cameraSettings.yawDelta(e.movementX);
     } else {
@@ -193,6 +203,14 @@ export class InputManager {
    * @returns {boolean} Whether brake key is pressed
    */
   brakeHeld() {
+    return this.isPressed('Space');
+  }
+
+  /**
+   * Check if handbrake key is held for vehicle drifting/braking.
+   * @returns {boolean} Whether handbrake key is pressed
+   */
+  handbrakeHeld() {
     return this.isPressed('Space');
   }
 
