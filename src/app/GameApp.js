@@ -18,6 +18,7 @@ import { makeBoat, BoatController } from '../actors/BoatController.js';
 import { makePlane, AircraftController } from '../actors/AircraftController.js';
 import { PoliceController } from '../actors/PoliceController.js';
 import { PedestrianAI } from '../actors/PedestrianAI.js';
+import { TrafficAISystem } from '../actors/TrafficAISystem.js';
 import { MissionSystem, markerAnimate } from '../gameplay/MissionSystem.js';
 import { wantedSystem } from '../gameplay/WantedSystem.js';
 import { TrafficLawSystem } from '../gameplay/TrafficLawSystem.js';
@@ -36,7 +37,7 @@ import { EconomySystem, IMPOUND_RELEASE_FEE } from '../gameplay/economy/EconomyS
 import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
 import { CollectiblesSystem } from '../gameplay/CollectiblesSystem.js';
-import { buildRoadNetwork, wrapPosition, DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights, junctionAhead, lightAllowsLane, stopLinePos } from '../world/RoadNetwork.js';
+import { DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights } from '../world/RoadNetwork.js';
 import { audio } from '../audio/AudioSystem.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { WorldStreamer } from '../world/WorldStreamer.js';
@@ -148,9 +149,13 @@ export class GameApp {
     this.interiorManager = new InteriorManager(this.renderer.scene, this.renderer.worldGroup);
     this.characterAnimator = new CharacterAnimator(this.player);
     this.movementDebug = null;
+    this.aiDebug = null;
     if (import.meta.env.DEV) {
       import('../ui/MovementDebugOverlay.js').then(({ MovementDebugOverlay }) => {
         if (!this._disposed) this.movementDebug = new MovementDebugOverlay();
+      }).catch(() => {});
+      import('../ui/AIDebugOverlay.js').then(({ AIDebugOverlay }) => {
+        if (!this._disposed) this.aiDebug = new AIDebugOverlay(this.renderer.scene);
       }).catch(() => {});
     }
     this.playerOutfit = 'outfit.default';
@@ -436,6 +441,7 @@ export class GameApp {
       this.streamer.bindChunkMeshGroups(this.worldBuilder.getChunkGroups(), this.worldBuilder.getChunkDetailGroups());
       this.junctions = buildJunctions(252, 30, 16);
       this.pedestrianAI = new PedestrianAI(this.worldBuilder, this.junctions, SIM_SEEDS.pedestrians);
+      this.trafficAI = new TrafficAISystem(this.worldBuilder, this.junctions, SIM_SEEDS.traffic);
       this.addGarage();
       this.addParkedVehicles();
       this.addRegattaBuoys();
@@ -618,24 +624,22 @@ export class GameApp {
     this.trafficHeadlightMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.45, .14, .12), headGlowMat, count);
     this.trafficTaillightMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.45, .14, .12), tailGlowMat, count);
     const bodyColors = [0x7396a6, 0xc6a16b, 0x5f6f87, 0xb9bab1, 0x3e796f];
-    const rng = new SeededRandom(SIM_SEEDS.traffic);
-    const rand = (min, max) => rng.range(min, max);
-    const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+    this.traffic = this.trafficAI ? this.trafficAI.spawn(count, bodyColors) : [];
     const tempObject = new THREE.Object3D();
-    const lanes = buildRoadNetwork(252, 30, 6);
-    for (let i = 0; i < count; i++) {
-      const lane = lanes[Math.floor(rng.next() * lanes.length)];
-      const t = rand(lane.min + 10, lane.max - 10);
-      const lateral = lane.dir > 0 ? 3.2 : -3.2;
-      let x, z, yaw;
-      if (lane.axis === 'x') { x = t; z = lane.lane + lateral; yaw = lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2; }
-      else { x = lane.lane + lateral; z = t; yaw = lane.dir > 0 ? 0 : Math.PI; }
-      this.traffic.push({ position: v3(x, 0, z), axis: lane.axis, lane: lane.lane, dir: lane.dir, speed: rand(5, 9), yaw, color: bodyColors[i % bodyColors.length], targetAxis: lane.axis, targetLane: lane.lane, targetDir: lane.dir, crashTimer: 0, baseSpeed: rand(5, 9) });
-      tempObject.position.set(x, .36, z); tempObject.rotation.set(0, yaw, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); this.trafficBodyMesh.setMatrixAt(i, tempObject.matrix);
-      tempObject.position.set(x, .91, z - .12); tempObject.updateMatrix(); this.trafficCabinMesh.setMatrixAt(i, tempObject.matrix);
-      this.trafficBodyMesh.setColorAt(i, new THREE.Color(bodyColors[i % bodyColors.length]));
+    for (let i = 0; i < this.traffic.length; i++) {
+      const car = this.traffic[i];
+      tempObject.position.set(car.position.x, .36, car.position.z);
+      tempObject.rotation.set(0, car.yaw, 0);
+      tempObject.scale.set(1, 1, 1);
+      tempObject.updateMatrix();
+      this.trafficBodyMesh.setMatrixAt(i, tempObject.matrix);
+      tempObject.position.set(car.position.x, .91, car.position.z - .12);
+      tempObject.updateMatrix();
+      this.trafficCabinMesh.setMatrixAt(i, tempObject.matrix);
+      this.trafficBodyMesh.setColorAt(i, new THREE.Color(car.color));
     }
-    this.trafficBodyMesh.instanceMatrix.needsUpdate = true; this.trafficCabinMesh.instanceMatrix.needsUpdate = true;
+    this.trafficBodyMesh.instanceMatrix.needsUpdate = true;
+    this.trafficCabinMesh.instanceMatrix.needsUpdate = true;
     if (this.trafficBodyMesh.instanceColor) this.trafficBodyMesh.instanceColor.needsUpdate = true;
     this.renderer.scene.add(this.trafficBodyMesh, this.trafficCabinMesh, this.trafficHeadlightMesh, this.trafficTaillightMesh);
   }
@@ -968,6 +972,12 @@ export class GameApp {
     this._syncCameraVehicleColliders();
     this.player.position.copy(pos);
     this.playerState.yaw = yaw;
+    const swapped = wantedSystem.notifyVehicleChanged(defId, !wantedSystem.hasPoliceLOS);
+    if (swapped) {
+      this.playerState.wanted = wantedSystem.getLevel();
+      this.hud.setWanted(this.playerState.wanted);
+      this.hud.toast('VEHICLE SWAPPED OUT OF SIGHT · HEAT REDUCED');
+    }
     this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
   }
 
@@ -1059,7 +1069,13 @@ export class GameApp {
       this.cameraController.setInVehicle(true);
       if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
       this.vehicle.setEngine(true);
-      this.hud.toast('VEHICLE ACQUIRED');
+      if (wantedSystem.notifyVehicleChanged(defId, !wantedSystem.hasPoliceLOS)) {
+        this.playerState.wanted = wantedSystem.getLevel();
+        this.hud.setWanted(this.playerState.wanted);
+        this.hud.toast('VEHICLE SWAPPED OUT OF SIGHT · HEAT REDUCED');
+      } else {
+        this.hud.toast('VEHICLE ACQUIRED');
+      }
     } else if (this.planeMesh && this.player.position.distanceTo(this.planeMesh.position) < 6.0) {
       this.cameraController.setAiming(false);
       this.playerState.inPlane = true;
@@ -1804,8 +1820,21 @@ export class GameApp {
     if (!def) { this.hud.toast('MISSION DATA UNAVAILABLE'); return; }
     this.mission.loadDefinition(def);
     this.mission.start();
-    wantedSystem.setWanted(def.heatOnStart || 1);
-    this.hud.setWanted(wantedSystem.getLevel());
+    // Designate mission-critical NPCs so ambient panic / off-chunk culling never break mission objectives
+    const protectObj = (def.objectives || []).find((o) => o.type === 'protect' || o.type === 'follow');
+    if (protectObj && this.pedestrianAI) {
+      const vipNpc = this.pedestrianAI.getNPCs().find((n) => !n.dead);
+      if (vipNpc) {
+        vipNpc.id = protectObj.targetId || vipNpc.id;
+        vipNpc.position.set(protectObj.position[0], 0, protectObj.position[2]);
+        this.pedestrianAI.markMissionCritical(vipNpc, true);
+        if (protectObj.type === 'protect') this.mission.setProtectedTarget(vipNpc);
+        if (protectObj.type === 'follow') this.mission.setFollowTarget(vipNpc);
+      }
+    }
+    wantedSystem.setWanted(def.heatOnStart || 1, 'mission_heat');
+    this.playerState.wanted = wantedSystem.getLevel();
+    this.hud.setWanted(this.playerState.wanted);
     this.police.spawnUnits(1, this.getFocusPosition(), new THREE.Vector3(-1, 0, 1).normalize());
     this.hud.toast(`JOB ACCEPTED · ${def.title}`);
     this.hud.updateMission(this.mission);
@@ -1819,9 +1848,16 @@ export class GameApp {
    */
   finishMission() {
     const result = this.mission.finish();
+    if (this.pedestrianAI) {
+      for (const npc of this.pedestrianAI.getNPCs()) {
+        if (npc.missionCritical) this.pedestrianAI.markMissionCritical(npc, false);
+      }
+      this.pedestrianAI.protectedEntities.clear();
+    }
     const reward = Math.round(result.reward * this.difficulty.rewardMultiplier);
     this.playerState.cash += reward;
     wantedSystem.setWanted(0);
+    this.playerState.wanted = 0;
     this.police.deactivateAll();
     this.hud.setWanted(wantedSystem.getLevel());
     this.hud.updateMission(this.mission);
@@ -1866,12 +1902,16 @@ export class GameApp {
   /**
    * Fail the current active mission.
    */
-  /**
-   * Fail the current active mission.
-   */
   failMission() {
     this.mission.fail();
+    if (this.pedestrianAI) {
+      for (const npc of this.pedestrianAI.getNPCs()) {
+        if (npc.missionCritical) this.pedestrianAI.markMissionCritical(npc, false);
+      }
+      this.pedestrianAI.protectedEntities.clear();
+    }
     wantedSystem.setWanted(0);
+    this.playerState.wanted = 0;
     this.police.deactivateAll();
     this.hud.setWanted(wantedSystem.getLevel());
     this.hud.updateMission(this.mission);
@@ -2097,6 +2137,9 @@ export class GameApp {
         }
         if (e.code === 'KeyH' && this.running && this.playerState.inVehicle) {
           audio.playHorn();
+          if (this.pedestrianAI && typeof this.pedestrianAI.triggerPanic === 'function') {
+            this.pedestrianAI.triggerPanic(this.playerCar.position, { radius: 11, duration: 2.5, cause: 'horn' });
+          }
         }
         if (e.code === 'KeyB' && this.running) {
           const stations = ['none', 'radio.solara-fm', 'radio.marina-waves', 'radio.coastal-rock'];
@@ -2133,6 +2176,10 @@ export class GameApp {
         if (import.meta.env.DEV && e.code === 'F4' && this.movementDebug) {
           const on = this.movementDebug.toggle();
           this.hud.toast(`MOVEMENT DEBUG · ${on ? 'ON' : 'OFF'}`);
+        }
+        if (import.meta.env.DEV && e.code === 'F5' && this.aiDebug) {
+          const on = this.aiDebug.toggle();
+          this.hud.toast(`AI DEBUG · ${on ? 'ON' : 'OFF'}`);
         }
         if (e.code === 'KeyP' && this.running) this.saveGame();
       }
@@ -2314,20 +2361,58 @@ export class GameApp {
    * @param {number} dt - Delta time in seconds
    */
   updateTraffic(dt) {
+    if (!this.trafficAI) return;
     const tempObject = this._tempObj;
     const focus = this.getFocusPosition();
     const inVehicle = this.playerState.inVehicle;
-    const playerSpeed = inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
 
-    this.trafficGrid.clear();
-    for (let i = 0; i < this.traffic.length; i++) {
-      const tr = this.traffic[i];
-      this.trafficGrid.insert(tr, tr.position.x, tr.position.z, 1.8);
-    }
+    this.trafficAI.update(dt, {
+      focusPos: focus,
+      inVehicle,
+      playerCar: this.playerCar,
+      playerVelVec: this.vehicle ? this.vehicle.velVec : null,
+      playerMass: this.vehicle?.def?.mass || 1.2,
+      physics: this.physics,
+      pedestrians: this.pedestrianAI,
+      densityScale: this.trafficDensity,
+      activeCount: this.trafficBodyMesh ? this.trafficBodyMesh.count : this.traffic.length,
+      onHonk: (car) => {
+        if (focus && car.position.distanceTo(focus) < 28) {
+          audio.playHorn();
+        }
+      },
+      onPlayerImpact: (impact, car) => {
+        if (this.vehicle && this.carState) {
+          this.carState.velocity = this.vehicle.velVec.dot(
+            new THREE.Vector3(Math.sin(this.carState.yaw), 0, Math.cos(this.carState.yaw)),
+          );
+        }
+        this._lastCollisionImpact = Math.max(this._lastCollisionImpact || 0, impact);
+        if (impact > 4) {
+          if (this.vehicle) this.vehicle.takeDamage(Math.min(18, Math.round(impact * 0.5)));
+          if (this.particles) this.particles.emitSparks(car.position);
+          if (this.cameraController) this.cameraController.addShake(Math.min(0.4, impact * 0.025), 0.22);
+          audio.playImpact();
+          if (this.pedestrianAI) {
+            if (impact > 7.5) {
+              this.pedestrianAI.triggerPanic(car.position, { radius: 22, duration: 5.5, cause: 'crash' });
+            } else {
+              this.pedestrianAI.triggerAmbientGather(car.position, 15, 3.8);
+            }
+          }
+        }
+      },
+    });
 
+    this.trafficAI.syncProtectedVehiclesToStore(
+      this.streamer?.offChunkStore,
+      (x, z) => (this.streamer ? this.streamer.isAiActiveAt(x, z) : true),
+    );
+
+    const activeCount = this.trafficBodyMesh ? this.trafficBodyMesh.count : this.traffic.length;
     for (let i = 0; i < this.traffic.length; i++) {
       const t = this.traffic[i];
-      if (t.hijacked) {
+      if (t.hijacked || (!t.missionCritical && i >= activeCount)) {
         tempObject.position.set(0, -120, 0);
         tempObject.scale.set(0, 0, 0);
         tempObject.updateMatrix();
@@ -2336,102 +2421,6 @@ export class GameApp {
         this.trafficHeadlightMesh.setMatrixAt(i, tempObject.matrix);
         this.trafficTaillightMesh.setMatrixAt(i, tempObject.matrix);
         continue;
-      }
-      let speed = t.speed;
-
-      // --- Crash recovery: if crashed recently, back up and turn ---
-      if (t.crashTimer > 0) {
-        t.crashTimer -= dt;
-        speed = -6;
-        t.yaw += 1.2 * dt;
-        if (t.crashTimer <= 0) {
-          t.yaw += Math.PI * 0.5;
-        }
-      } else {
-        // --- Junction / traffic light handling ---
-        const ahead = junctionAhead(t.position, t.dir, { axis: t.axis, lane: t.lane, dir: t.dir }, this.junctions, 45);
-        let mustStop = false;
-
-        if (ahead) {
-          const { junction, dist } = ahead;
-          const lightAllows = lightAllowsLane(junction, { axis: t.axis, lane: t.lane, dir: t.dir });
-          if (!lightAllows) {
-            mustStop = true;
-          } else if (dist < 12) {
-            speed *= Math.min(1, dist / 12);
-          }
-        }
-
-        // --- Yield: if player is close and in same lane band, slow ---
-        if (inVehicle && !mustStop) {
-          const dx = focus.x - t.position.x;
-          const dz = focus.z - t.position.z;
-          const sameLane = t.axis === 'x' ? Math.abs(t.position.z - t.targetLane) < 6 : Math.abs(t.position.x - t.targetLane) < 6;
-          if (sameLane && Math.abs(dx) < 14 && Math.abs(dz) < 14) {
-            speed *= 0.35;
-          }
-        }
-
-        // --- Spatial-grid neighbor avoidance ---
-        const nearCars = this.trafficGrid.queryRadius(t.position.x, t.position.z, 6.0, this._trafficQueryOut);
-        for (let j = 0; j < nearCars.length; j++) {
-          const other = nearCars[j];
-          if (other === t) continue;
-          const dx = t.position.x - other.position.x;
-          const dz = t.position.z - other.position.z;
-          const d = Math.sqrt(dx * dx + dz * dz);
-          if (d < 5 && d > 0.001) {
-            speed *= 0.5;
-            const awayX = dx / d;
-            const awayZ = dz / d;
-            t.yaw += Math.atan2(awayX, awayZ) * dt * 1.5;
-          }
-        }
-
-        // --- Apply stop ---
-        if (mustStop) {
-          speed = 0;
-          const stopPos = stopLinePos(t.position, ahead.junction, { axis: t.axis, lane: t.lane, dir: t.dir }, t.dir);
-          const dx2 = stopPos.x - t.position.x;
-          const dz2 = stopPos.z - t.position.z;
-          const targetYaw = Math.atan2(dx2, dz2);
-          let diff = targetYaw - t.yaw;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          t.yaw += diff * dt * 1.2;
-        }
-      }
-
-      // --- Apply movement ---
-      if (t.axis === 'x') t.position.x += speed * t.dir * dt; else t.position.z += speed * t.dir * dt;
-      wrapPosition(t.position, { axis: t.axis, lane: t.lane, dir: t.dir });
-      t.position.y = 0;
-
-      // --- Crash detection: buildings ---
-      if (this.worldBuilder.collidesWithBuildings(t.position, 1.4)) {
-        t.crashTimer = 2.5;
-        t.speed = Math.max(1, t.speed);
-      }
-
-      // --- Crash detection: player vehicle (momentum impulse) ---
-      if (inVehicle && this.physics) {
-        const tVel = this._tempTrafficVel || (this._tempTrafficVel = new THREE.Vector3());
-        tVel.set(t.axis === 'x' ? t.speed * t.dir : 0, 0, t.axis === 'z' ? t.speed * t.dir : 0);
-        const impact = this.physics.resolveCircleImpulse(
-          this.playerCar.position, this.vehicle.velVec, this.vehicle.def.mass || 1.2, 1.55,
-          t.position, tVel, 1.1, 1.55, 0.45
-        );
-        if (impact > 0) {
-          t.crashTimer = 2.5;
-          t.speed = Math.hypot(tVel.x, tVel.z) * 0.5;
-          this.carState.velocity = this.vehicle.velVec.dot(new THREE.Vector3(Math.sin(this.carState.yaw), 0, Math.cos(this.carState.yaw)));
-          if (impact > 4) {
-            this.vehicle.takeDamage(Math.min(18, Math.round(impact * 0.5)));
-            if (this.particles) this.particles.emitSparks(t.position);
-            if (this.cameraController) this.cameraController.addShake(Math.min(0.4, impact * 0.025), 0.22);
-            audio.playImpact();
-          }
-        }
       }
 
       tempObject.position.set(t.position.x, .36, t.position.z);
@@ -2465,7 +2454,12 @@ export class GameApp {
   updatePedestrians(dt) {
     const focus = this.getFocusPosition();
     const playerSpeed = this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
-    this.pedestrianAI.update(dt, this.gameSeconds, focus, playerSpeed);
+    const focusVel = this.playerState.inVehicle && this.vehicle ? this.vehicle.velVec : this.playerState.velocity;
+    this.pedestrianAI.update(dt, this.gameSeconds, focus, playerSpeed, focusVel);
+    this.pedestrianAI.syncProtectedEntitiesToStore(
+      this.streamer?.offChunkStore,
+      (x, z) => (this.streamer ? this.streamer.isAiActiveAt(x, z) : true),
+    );
     const npcs = this.pedestrianAI.getNPCs();
 
     // Spatial-grid query for vehicle-pedestrian collisions (no N-body loop)
@@ -2475,7 +2469,7 @@ export class GameApp {
         const hitCandidates = this.pedestrianAI.queryNearby(this.playerCar.position.x, this.playerCar.position.z, 2.2, this._npcQueryOut);
         for (let k = 0; k < hitCandidates.length; k++) {
           const npc = hitCandidates[k];
-          if (npc.dead) continue;
+          if (npc.dead || npc.missionCritical) continue;
           const dx = npc.position.x - this.playerCar.position.x;
           const dz = npc.position.z - this.playerCar.position.z;
           if (dx * dx + dz * dz < 2.9) {
@@ -2494,6 +2488,7 @@ export class GameApp {
               npc.position.x += awayX * 1.4;
               npc.position.z += awayZ * 1.4;
               npc.state = 'flee';
+              npc.aiState = 'flee';
               npc.stateTimer = 6.0;
               npc.fleeFrom = this.playerCar.position.clone();
               const hitWitnesses = this._collectLawWitnesses(npc.position, 28).filter((w) => w !== npc);
@@ -2509,9 +2504,10 @@ export class GameApp {
     }
 
     const tempObject = this._tempObj;
+    const pedCount = this.pedestrianBodyMesh ? this.pedestrianBodyMesh.count : npcs.length;
     for (let i = 0; i < npcs.length; i++) {
       const npc = npcs[i];
-      if (npc.dead) {
+      if (npc.dead || (!npc.missionCritical && i >= pedCount)) {
         tempObject.position.set(0, -50, 0);
         tempObject.scale.set(0, 0, 0);
         tempObject.updateMatrix();
@@ -2529,18 +2525,37 @@ export class GameApp {
   updatePolice(dt) {
     const target = this.getFocusPosition();
     const playerSpeed = this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
+    const playerVel = this.playerState.inVehicle && this.vehicle ? this.vehicle.velVec : this.playerState.velocity;
 
-    // Update wanted/heat system
-    wantedSystem.update(dt, target, this.playerState.inVehicle, playerSpeed, this.police);
+    const perfStats = this.renderer?.telemetry ? this.renderer.telemetry.getPercentiles() : {};
+    const perfContext = {
+      qualityPreset: this.settings?.settings?.qualityPreset || 'auto',
+      avgFps: this.lastFps || 60,
+      p95Ms: perfStats.p95Ms || 16,
+      isSoftwareGl: Boolean(this.renderer?.isSoftwareGl),
+    };
+    const ownedSafehouses = Object.values(getSafehouses() || {})
+      .filter((sh) => this.economy?.ownsSafehouse(sh.id) && Array.isArray(sh.position))
+      .map((sh) => ({ id: sh.id, name: sh.name, pos: [sh.position[0], sh.position[2]] }));
 
-    // Spawn police based on heat when a witness reports or mission is active
-    if (wantedSystem.isActive() && this.police.getUnits().every(u => u.state === 'idle')) {
-      const pos = target.clone();
-      this.police.spawnUnits(wantedSystem.getLevel(), pos, new THREE.Vector3(-1, 0, 1).normalize());
-    }
+    // Update wanted/heat system (with witness delays, hide spots, and LOS awareness)
+    wantedSystem.update(dt, target, this.playerState.inVehicle, playerSpeed, this.police, {
+      ownedSafehouses,
+      hasPoliceLOS: this.police.hasAnyLineOfSight(target),
+    });
 
-    // Update police units
-    const result = this.police.update(dt, target, wantedSystem.getLevel(), this.playerState.inVehicle, playerSpeed, target, this.worldBuilder);
+    // Update police units with perception cones, search sweeps, and performance-aware dispatch tiers
+    const result = this.police.update(
+      dt,
+      wantedSystem.getLastKnownPos() || target,
+      wantedSystem.getLevel(),
+      this.playerState.inVehicle,
+      playerSpeed,
+      target,
+      this.worldBuilder,
+      perfContext,
+      playerVel,
+    );
 
     if (this.playerState.inVehicle && this.physics) {
       const pVel = this._tempPoliceVel || (this._tempPoliceVel = new THREE.Vector3());
@@ -2564,7 +2579,7 @@ export class GameApp {
     }
 
     // Siren audio when police active
-    const anyActive = this.police.getUnits().some(u => u.state !== 'idle');
+    const anyActive = this.police.getUnits().some(u => u.state !== 'idle' && u.state !== 'patrol' && u.state !== 'cooldown');
     audio.setSiren(anyActive && this.playerState.inVehicle);
 
     // Arrest consequence
@@ -2591,8 +2606,15 @@ export class GameApp {
       this.carState.velocity *= 0.988;
     }
 
-    // Set wanted stars on HUD
-    this.hud.setWanted(wantedSystem.getLevel());
+    // Sync HUD wanted stars and explain heat reason / evasion status
+    this.playerState.wanted = wantedSystem.getLevel();
+    this.hud.setWanted(this.playerState.wanted);
+    const wantedHud = wantedSystem.getHudSummary();
+    if (wantedHud && wantedHud.active) {
+      this.hud.setLawStatus(wantedHud);
+    } else if (this.trafficLaw) {
+      this.hud.setLawStatus(this.trafficLaw.getHudLabel());
+    }
   }
 
   updateMission(dt) {
@@ -2661,13 +2683,22 @@ export class GameApp {
     this.pedestrianDensity += (targetPedestrian - this.pedestrianDensity) * Math.min(1, dt * 1.5);
     this.trafficDensity += (targetTraffic - this.trafficDensity) * Math.min(1, dt * 1.5);
 
-    const pedCount = Math.max(1, Math.round(18 * this.pedestrianDensity));
+    let pedCount = Math.max(1, Math.round(18 * this.pedestrianDensity));
+    if (this.pedestrianAI) {
+      const npcs = this.pedestrianAI.getNPCs();
+      for (let i = 0; i < npcs.length; i++) {
+        if (npcs[i].missionCritical) pedCount = Math.max(pedCount, i + 1);
+      }
+    }
     if (this.pedestrianBodyMesh) {
       this.pedestrianBodyMesh.count = pedCount;
       this.pedestrianHeadMesh.count = pedCount;
     }
 
-    const carCount = Math.max(2, Math.round(this.traffic.length * this.trafficDensity));
+    let carCount = Math.max(2, Math.round(this.traffic.length * this.trafficDensity));
+    for (let i = 0; i < this.traffic.length; i++) {
+      if (this.traffic[i].missionCritical) carCount = Math.max(carCount, i + 1);
+    }
     if (this.trafficBodyMesh) {
       this.trafficBodyMesh.count = carCount;
       this.trafficCabinMesh.count = carCount;
@@ -3090,6 +3121,14 @@ export class GameApp {
     if (import.meta.env.DEV && this.movementDebug) {
       this.movementDebug.update(this.playerState, this.character, this.characterAnimator);
     }
+    if (import.meta.env.DEV && this.aiDebug) {
+      this.aiDebug.update({
+        wanted: wantedSystem,
+        police: this.police,
+        pedestrianAI: this.pedestrianAI,
+        trafficAI: this.trafficAI,
+      });
+    }
     this.renderer.render(dt);
   }
 
@@ -3102,6 +3141,10 @@ export class GameApp {
     if (import.meta.env.DEV && this.movementDebug) {
       this.movementDebug.dispose();
       this.movementDebug = null;
+    }
+    if (import.meta.env.DEV && this.aiDebug) {
+      this.aiDebug.dispose();
+      this.aiDebug = null;
     }
     if (this.combat) this.combat.uninstall();
     if (this.weather) this.weather.dispose();

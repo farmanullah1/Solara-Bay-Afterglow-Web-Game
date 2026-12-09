@@ -1160,3 +1160,204 @@ test('CameraController chase pullback, drift angle lag, idle auto-recenter, and 
   assert.ok(air.state.altitude > 2.0, `plane should climb off runway, got alt=${air.state.altitude}`);
 });
 
+test('AgentPerception enforces LOS wall occlusion, FOV cone gating, and canonical state transitions', async () => {
+  const { AI_STATES, hasLineOfSight, canPerceiveTarget, resolveAgentTransition } = await import('../src/actors/AgentPerception.js');
+
+  const wallWorld = {
+    collidesWithBuildings: (pos) => Math.abs(pos.z - 10) < 1.5 && Math.abs(pos.x) < 12,
+  };
+  const from = new THREE.Vector3(0, 0, 0);
+  const behindWall = new THREE.Vector3(0, 0, 20);
+  const openSide = new THREE.Vector3(16, 0, 6);
+
+  assert.equal(hasLineOfSight(from, behindWall, wallWorld), false, 'building wall must block LOS');
+  assert.equal(hasLineOfSight(from, openSide, wallWorld), true, 'open path must preserve LOS');
+
+  // Facing +Z (yaw = 0) cannot see target behind observer (-Z) beyond proximity radius
+  const behindObs = canPerceiveTarget({
+    observerPos: from,
+    observerYaw: 0,
+    targetPos: new THREE.Vector3(0, 0, -14),
+    viewRange: 30,
+    fovDeg: 90,
+    proximityRadius: 3,
+    worldBuilder: null,
+  });
+  assert.equal(behindObs.visible, false, 'target outside FOV cone behind observer must not be seen');
+
+  const occludedFront = canPerceiveTarget({
+    observerPos: from,
+    observerYaw: 0,
+    targetPos: behindWall,
+    viewRange: 30,
+    fovDeg: 90,
+    worldBuilder: wallWorld,
+  });
+  assert.equal(occludedFront.inCone, true);
+  assert.equal(occludedFront.visible, false, 'wall occlusion must block cone perception');
+
+  // Canonical state machine transitions: idle -> patrol -> investigate -> flee -> chase
+  assert.equal(resolveAgentTransition({ currentState: AI_STATES.IDLE, role: 'civilian', stateTimer: 0, patrolBias: 0.8, randVal: 0.2 }), AI_STATES.PATROL);
+  assert.equal(resolveAgentTransition({ currentState: AI_STATES.PATROL, role: 'police', heardEvent: true }), AI_STATES.INVESTIGATE);
+  assert.equal(resolveAgentTransition({ currentState: AI_STATES.INVESTIGATE, role: 'civilian', heardEvent: true }), AI_STATES.FLEE);
+  assert.equal(resolveAgentTransition({ currentState: AI_STATES.INVESTIGATE, role: 'police', canSeeThreat: true }), AI_STATES.CHASE);
+  assert.equal(resolveAgentTransition({ currentState: AI_STATES.FLEE, role: 'civilian', missionCritical: true }), AI_STATES.IDLE, 'mission-critical NPCs never panic-flee');
+});
+
+test('PedestrianAI handles connected sidewalk schedules, simulation LOD, bounded panic, and off-chunk mission protection', async () => {
+  const { PedestrianAI, SIDEWALK_GRAPH, getDistrictPedestrianSchedule, STATE_FLEE } = await import('../src/actors/PedestrianAI.js');
+  const { OffChunkEntityStore } = await import('../src/world/WorldStreamer.js');
+
+  // Graph connectivity sanity
+  assert.ok(SIDEWALK_GRAPH.length >= 20);
+  const idSet = new Set(SIDEWALK_GRAPH.map((n) => n.id));
+  for (const node of SIDEWALK_GRAPH) {
+    assert.ok(node.neighbors.length > 0);
+    for (const nb of node.neighbors) {
+      assert.ok(idSet.has(nb), `neighbor ${nb} must exist in SIDEWALK_GRAPH`);
+    }
+  }
+
+  // Schedule changes with district & time of day
+  const glasslineDay = getDistrictPedestrianSchedule('GLASSLINE', 12);
+  const glasslineNight = getDistrictPedestrianSchedule('GLASSLINE', 2);
+  assert.ok(glasslineDay.walkBias > glasslineNight.walkBias);
+
+  const pedAI = new PedestrianAI(null, [], 42);
+  const npcs = pedAI.spawn(16);
+  npcs[0].position.set(4, 0, 4);
+  npcs[1].position.set(40, 0, 40); // outside panic radius
+  npcs[2].position.set(5, 0, 4);
+  pedAI.markMissionCritical(npcs[2], true); // mission-critical VIP
+  npcs[3].position.set(110, 0, 110); // far LOD (>95m from origin)
+  pedAI.rebuildGrid();
+
+  const affected = pedAI.triggerPanic(new THREE.Vector3(0, 0, 0), { radius: 20, duration: 5.0, cause: 'gunfire' });
+  assert.ok(affected >= 1);
+  assert.equal(npcs[0].state, STATE_FLEE);
+  assert.notEqual(npcs[1].state, STATE_FLEE, 'pedestrians beyond bounded panic radius must stay calm');
+  assert.notEqual(npcs[2].state, STATE_FLEE, 'mission-critical NPCs must ignore ambient panic');
+
+  // Simulation LOD tiers: near (<45m), far (>=95m)
+  const focus = new THREE.Vector3(0, 0, 0);
+  pedAI.update(1 / 60, 12 * 3600, focus, 0);
+  assert.equal(npcs[0].lodTier, 'near');
+  assert.equal(npcs[3].lodTier, 'far');
+
+  // Off-chunk persistence round-trip for mission-critical entity
+  const store = new OffChunkEntityStore();
+  npcs[2].position.set(82, 0, -64);
+  pedAI.syncProtectedEntitiesToStore(store, () => false);
+  assert.equal(store.hasRecord(npcs[2].id), true);
+  npcs[2].position.set(0, 0, 0);
+  pedAI.syncProtectedEntitiesToStore(store, () => true);
+  assert.equal(Math.round(npcs[2].position.x), 82);
+  assert.equal(store.hasRecord(npcs[2].id), false);
+});
+
+test('TrafficAISystem obeys red lights, yields & honks at obstacles, recovers from deadlocks, and stays seeded', async () => {
+  const { TrafficAISystem } = await import('../src/actors/TrafficAISystem.js');
+
+  const t1 = new TrafficAISystem(null, [], 1337);
+  const t2 = new TrafficAISystem(null, [], 1337);
+  const c1 = t1.spawn(8);
+  const c2 = t2.spawn(8);
+  assert.equal(c1[0].position.x, c2[0].position.x, 'seeded spawn must be deterministic');
+  assert.equal(c1[0].axis, c2[0].axis);
+
+  // Place car approaching a red E-W light
+  const redJunctions = [{ x: 30, z: 0, halfSize: 16, lightState: 'ns' }];
+  const sys = new TrafficAISystem(null, redJunctions, 1337);
+  const cars = sys.spawn(2);
+  cars[0].axis = 'x';
+  cars[0].lane = 0;
+  cars[0].dir = 1;
+  cars[0].yaw = Math.PI / 2;
+  cars[0].position.set(20, 0, 3.2); // 10m before junction center at x=30
+
+  sys.update(1 / 60, {});
+  assert.equal(cars[0].speed, 0, 'traffic must stop at red light');
+  assert.equal(cars[0].braking, true);
+
+  // Deadlock recovery & honk when blocked by player vehicle for > 2.6s
+  const openSys = new TrafficAISystem(null, [{ x: 30, z: 0, halfSize: 16, lightState: 'ew' }], 1337);
+  const oc = openSys.spawn(1);
+  oc[0].axis = 'x';
+  oc[0].lane = 0;
+  oc[0].dir = 1;
+  oc[0].yaw = Math.PI / 2;
+  oc[0].position.set(0, 0, 3.2);
+  const prevAxis = oc[0].axis;
+
+  const blocker = new THREE.Vector3(5, 0, 3.2);
+  let honkCount = 0;
+  for (let s = 0; s < 90; s++) {
+    openSys.update(0.04, { focusPos: blocker, onHonk: () => { honkCount++; } });
+  }
+  assert.ok(honkCount >= 1, 'blocked traffic should trigger ambient honk');
+  assert.ok(openSys.metrics.recoveries >= 1, 'sustained block must trigger deadlock recovery');
+  assert.notEqual(oc[0].axis, prevAxis, 'deadlock recovery should switch onto perpendicular lane');
+});
+
+test('WantedSystem & PoliceController enforce witness delay, LOS search sweeps, hide spots, vehicle swap, and performance tiers', async () => {
+  const { PoliceController, computePerformanceResponseTier } = await import('../src/actors/PoliceController.js');
+
+  // Performance-aware response tiers disable roadblocks & cap units on throttled/software GL
+  const lowTier = computePerformanceResponseTier({ qualityPreset: 'low', avgFps: 28, isSoftwareGl: true }, 5);
+  assert.equal(lowTier.tier, 'throttled');
+  assert.equal(lowTier.maxRoadblocks, 0);
+  assert.ok(lowTier.maxUnits <= 2);
+
+  const highTier = computePerformanceResponseTier({ qualityPreset: 'high', avgFps: 60, isSoftwareGl: false }, 5);
+  assert.equal(highTier.tier, 'full');
+  assert.equal(highTier.maxRoadblocks, 2);
+
+  const wanted = new WantedSystem();
+  // Unwitnessed event must NOT escalate heat
+  assert.equal(wanted.reportEvent('speeding', new THREE.Vector3(0, 0, 0), 0.3, 1.5, false), false);
+  assert.equal(wanted.getLevel(), 0);
+
+  // Witnessed event uses report delay before activating heat
+  assert.equal(wanted.reportEvent('speeding', new THREE.Vector3(0, 0, 0), 0.35, 1.2, true), true);
+  assert.equal(wanted.getLevel(), 0, 'heat must wait for witness dispatch delay');
+  assert.ok(wanted.getHudSummary().text.includes('WITNESS CALLING'));
+
+  for (let s = 0; s < 15; s++) {
+    wanted.update(0.1, new THREE.Vector3(0, 0, 0), true, 30, null);
+  }
+  assert.ok(wanted.getLevel() >= 1, 'delayed witness report should trigger heat');
+  assert.ok(wanted.getHudSummary().text.includes('SPEEDING'));
+
+  // Police perception & search behavior: lose LOS behind building -> search lastKnownPos instead of omniscient tracking
+  const buildingAtOrigin = {
+    collidesWithBuildings: (pos) => Math.abs(pos.x) < 10 && Math.abs(pos.z - 20) < 2,
+  };
+  const police = new PoliceController({ difficulty: { policeAggressionMultiplier: 1, policeSpeedMultiplier: 1 } });
+  const uMesh = new THREE.Group();
+  uMesh.userData = { siren: [new THREE.Mesh(), new THREE.Mesh()] };
+  police.addUnit(uMesh);
+  police.units[0].spawnNear(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 1), 'pursue');
+  police.units[0].mesh.position.set(0, 0, 10);
+  police.units[0].mesh.rotation.y = 0; // looking +Z through building wall at z=20
+  police.units[0].lastKnownPos = new THREE.Vector3(0, 0, 12);
+
+  // Player hides behind wall at (0, 0, 35)
+  const playerBehindWall = new THREE.Vector3(0, 0, 35);
+  const res = police.update(0.05, new THREE.Vector3(0, 0, 12), 2, false, 0, playerBehindWall, buildingAtOrigin, { isSoftwareGl: false });
+  assert.equal(res.anyLOS, false, 'wall must block police LOS');
+  assert.equal(police.units[0].state, 'search', 'blind unit near lastKnownPos must enter search sweep');
+
+  // Vehicle swap out of sight reduces heat & search radius
+  wanted.setWanted(2, 'speeding');
+  wanted.hasPoliceLOS = false;
+  const swapped = wanted.notifyVehicleChanged('vehicle.sedan', true);
+  assert.equal(swapped, true);
+
+  // Authored hide spot accelerates evasion when out of sight
+  const hidePos = new THREE.Vector3(-45, 0, 2); // Marina Auto Bay hide spot
+  wanted.update(0.1, hidePos, true, 0, police, { hasPoliceLOS: false });
+  assert.equal(wanted.isHiding, true);
+  assert.ok(wanted.getHudSummary().text.includes('HIDING'));
+});
+
+

@@ -1,24 +1,52 @@
 import * as THREE from 'three';
 import { SeededRandom, SIM_SEEDS } from '../engine/SeededRandom.js';
 import { SpatialGrid2D } from '../engine/SpatialGrid.js';
+import { getDistrictDefinition } from '../world/DistrictRegistry.js';
+import { AI_STATES, canPerceiveTarget } from './AgentPerception.js';
 
 const v3v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-const STATE_IDLE = 'idle';
-const STATE_WALK = 'walk';
-const STATE_FLEE = 'flee';
-const STATE_CROSS = 'cross';
+export const STATE_IDLE = AI_STATES.IDLE;
+export const STATE_PATROL = AI_STATES.PATROL;
+export const STATE_WALK = AI_STATES.PATROL;
+export const STATE_INVESTIGATE = AI_STATES.INVESTIGATE;
+export const STATE_FLEE = AI_STATES.FLEE;
+export const STATE_CHASE = AI_STATES.CHASE;
+export const STATE_CROSS = 'cross';
 
-const SIDEWALK_POINTS = [
-  { x: -112, z: -100 }, { x: -112, z: -70 }, { x: -112, z: -40 }, { x: -112, z: -10 },
-  { x: -112, z: 20 }, { x: -112, z: 50 }, { x: -112, z: 80 },
-  { x: -90, z: 112 }, { x: -60, z: 112 }, { x: -30, z: 112 }, { x: 0, z: 112 },
-  { x: 30, z: 112 }, { x: 60, z: 112 }, { x: 90, z: 112 },
-  { x: 112, z: 90 }, { x: 112, z: 60 }, { x: 112, z: 30 }, { x: 112, z: 0 },
-  { x: 112, z: -30 }, { x: 112, z: -60 }, { x: 112, z: -90 },
-  { x: 90, z: -112 }, { x: 60, z: -112 }, { x: 30, z: -112 }, { x: 0, z: -112 },
-  { x: -30, z: -112 }, { x: -60, z: -112 }, { x: -90, z: -112 },
+// Connected pedestrian navigation graph nodes (sidewalks, plazas, idle benches, crosswalk endpoints)
+export const SIDEWALK_GRAPH = [
+  // Marina Crescent promenade & storefronts
+  { id: 'sw.mc.0', x: -112, z: -72, kind: 'sidewalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.1', 'sw.bw.0'] },
+  { id: 'sw.mc.1', x: -112, z: -42, kind: 'idle_bench', district: 'MARINA CRESCENT', neighbors: ['sw.mc.0', 'sw.mc.2', 'sw.mc.5'] },
+  { id: 'sw.mc.2', x: -112, z: -12, kind: 'sidewalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.1', 'sw.mc.3', 'sw.mc.6'] },
+  { id: 'sw.mc.3', x: -112, z: 22, kind: 'idle_bench', district: 'MARINA CRESCENT', neighbors: ['sw.mc.2', 'sw.mc.4'] },
+  { id: 'sw.mc.4', x: -112, z: 54, kind: 'sidewalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.3', 'sw.mc.7'] },
+  { id: 'sw.mc.5', x: -84, z: -42, kind: 'sidewalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.1', 'sw.mc.6', 'sw.ol.0'] },
+  { id: 'sw.mc.6', x: -84, z: -12, kind: 'crosswalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.2', 'sw.mc.5', 'sw.ol.1'] },
+  { id: 'sw.mc.7', x: -84, z: 54, kind: 'crosswalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.4', 'sw.ph.0'] },
+  // Old Lantern pedestrian alleys & market square
+  { id: 'sw.ol.0', x: -24, z: -42, kind: 'idle_plaza', district: 'OLD LANTERN', neighbors: ['sw.mc.5', 'sw.ol.1', 'sw.ol.2'] },
+  { id: 'sw.ol.1', x: -24, z: -18, kind: 'sidewalk', district: 'OLD LANTERN', neighbors: ['sw.mc.6', 'sw.ol.0', 'sw.ol.3'] },
+  { id: 'sw.ol.2', x: 24, z: -42, kind: 'sidewalk', district: 'OLD LANTERN', neighbors: ['sw.ol.0', 'sw.ol.3', 'sw.gl.0'] },
+  { id: 'sw.ol.3', x: 24, z: -18, kind: 'crosswalk', district: 'OLD LANTERN', neighbors: ['sw.ol.1', 'sw.ol.2', 'sw.ph.1', 'sw.gl.1'] },
+  // Glassline corporate plazas
+  { id: 'sw.gl.0', x: 66, z: -42, kind: 'sidewalk', district: 'GLASSLINE', neighbors: ['sw.ol.2', 'sw.gl.1', 'sw.gl.2'] },
+  { id: 'sw.gl.1', x: 66, z: -12, kind: 'idle_plaza', district: 'GLASSLINE', neighbors: ['sw.ol.3', 'sw.gl.0', 'sw.gl.3'] },
+  { id: 'sw.gl.2', x: 108, z: -42, kind: 'sidewalk', district: 'GLASSLINE', neighbors: ['sw.gl.0', 'sw.gl.3'] },
+  { id: 'sw.gl.3', x: 108, z: -12, kind: 'crosswalk', district: 'GLASSLINE', neighbors: ['sw.gl.1', 'sw.gl.2', 'sw.sf.0'] },
+  // Palmetto Heights residential sidewalks
+  { id: 'sw.ph.0', x: -24, z: 54, kind: 'idle_bench', district: 'PALMETTO HEIGHTS', neighbors: ['sw.mc.7', 'sw.ph.1', 'sw.ph.2'] },
+  { id: 'sw.ph.1', x: 24, z: 24, kind: 'sidewalk', district: 'PALMETTO HEIGHTS', neighbors: ['sw.ol.3', 'sw.ph.0', 'sw.ph.3'] },
+  { id: 'sw.ph.2', x: -24, z: 96, kind: 'sidewalk', district: 'PALMETTO HEIGHTS', neighbors: ['sw.ph.0', 'sw.ph.3'] },
+  { id: 'sw.ph.3', x: 24, z: 96, kind: 'crosswalk', district: 'PALMETTO HEIGHTS', neighbors: ['sw.ph.1', 'sw.ph.2', 'sw.sf.0'] },
+  // Breakwater Works docks & Sunfield apron
+  { id: 'sw.bw.0', x: -84, z: -96, kind: 'sidewalk', district: 'BREAKWATER WORKS', neighbors: ['sw.mc.0', 'sw.bw.1'] },
+  { id: 'sw.bw.1', x: -42, z: -96, kind: 'idle_bench', district: 'BREAKWATER WORKS', neighbors: ['sw.bw.0', 'sw.ol.0'] },
+  { id: 'sw.sf.0', x: 66, z: 66, kind: 'sidewalk', district: 'SUNFIELD', neighbors: ['sw.gl.3', 'sw.ph.3'] },
 ];
+
+const GRAPH_MAP = new Map(SIDEWALK_GRAPH.map((n) => [n.id, n]));
 
 const CROSSWALKS = [
   { a: { x: -90, z: 112 }, b: { x: -90, z: 90 } },
@@ -26,7 +54,39 @@ const CROSSWALKS = [
   { a: { x: 112, z: 60 }, b: { x: 90, z: 60 } },
   { a: { x: 112, z: 0 }, b: { x: 90, z: 0 } },
   { a: { x: 30, z: -112 }, b: { x: 30, z: -90 } },
+  { a: { x: -84, z: -12 }, b: { x: -66, z: -12 } },
 ];
+
+/**
+ * District + time-of-day activity schedule profile.
+ */
+export function getDistrictPedestrianSchedule(districtName, hour) {
+  const h = ((hour % 24) + 24) % 24;
+  const isDay = h >= 7 && h <= 18;
+  const isEvening = h > 18 && h <= 23;
+  switch (districtName) {
+    case 'GLASSLINE':
+      return isDay
+        ? { walkBias: 0.72, idleBias: 0.28, paceMultiplier: 1.15 }
+        : { walkBias: 0.25, idleBias: 0.75, paceMultiplier: 0.85 };
+    case 'MARINA CRESCENT':
+      return isEvening || isDay
+        ? { walkBias: 0.68, idleBias: 0.32, paceMultiplier: 1.0 }
+        : { walkBias: 0.32, idleBias: 0.68, paceMultiplier: 0.85 };
+    case 'OLD LANTERN':
+      return isEvening
+        ? { walkBias: 0.7, idleBias: 0.3, paceMultiplier: 1.02 }
+        : { walkBias: 0.55, idleBias: 0.45, paceMultiplier: 0.95 };
+    case 'BREAKWATER WORKS':
+      return h >= 6 && h <= 17
+        ? { walkBias: 0.64, idleBias: 0.36, paceMultiplier: 1.05 }
+        : { walkBias: 0.22, idleBias: 0.78, paceMultiplier: 0.8 };
+    default:
+      return isDay || isEvening
+        ? { walkBias: 0.6, idleBias: 0.4, paceMultiplier: 0.98 }
+        : { walkBias: 0.3, idleBias: 0.7, paceMultiplier: 0.85 };
+  }
+}
 
 export class PedestrianAI {
   constructor(worldBuilder, junctions = [], seed = SIM_SEEDS.pedestrians) {
@@ -40,6 +100,8 @@ export class PedestrianAI {
     this._tickCount = 0;
     this._queryScratch = [];
     this.lodMetrics = { near: 0, mid: 0, far: 0, skippedUpdates: 0 };
+    this.protectedEntities = new Map();
+    this.lastPanicEvent = null;
   }
 
   _rand(min = 0, max = 1) {
@@ -53,7 +115,7 @@ export class PedestrianAI {
       this.npcs.push(this.createNPC(i));
     }
     for (let i = 0; i < this.npcs.length - 1; i += 2) {
-      if (this.rng.next() < 0.4) {
+      if (this.rng.next() < 0.45) {
         this.groupPairs.set(i, i + 1);
         this.groupPairs.set(i + 1, i);
         this.npcs[i].groupPartner = i + 1;
@@ -65,37 +127,167 @@ export class PedestrianAI {
   }
 
   createNPC(index) {
-    let x = 0, z = 0, attempts = 0;
-    if (SIDEWALK_POINTS.length > 0 && this.rng.next() < 0.7) {
-      const sp = SIDEWALK_POINTS[Math.floor(this.rng.next() * SIDEWALK_POINTS.length)];
-      x = sp.x + this._rand(-2, 2);
-      z = sp.z + this._rand(-2, 2);
+    let x = 0;
+    let z = 0;
+    let startNode = null;
+    if (SIDEWALK_GRAPH.length > 0 && this.rng.next() < 0.82) {
+      startNode = SIDEWALK_GRAPH[Math.floor(this.rng.next() * SIDEWALK_GRAPH.length)];
+      x = startNode.x + this._rand(-1.8, 1.8);
+      z = startNode.z + this._rand(-1.8, 1.8);
     } else {
+      let attempts = 0;
       do {
         x = this._rand(-72, 85);
         z = this._rand(-100, 100);
         attempts++;
       } while (this.worldBuilder && this.worldBuilder.collidesWithBuildings(v3v(x, 0, z), 0.8) && attempts < 60);
     }
+    const district = startNode ? startNode.district : getDistrictDefinition(x, z).name;
     return {
       index,
+      id: `ped.${index}`,
       position: v3v(x, 0, z),
       direction: this._rand(0, Math.PI * 2),
-      speed: this._rand(0.35, 1.1),
+      speed: this._rand(0.65, 1.25),
+      baseSpeed: this._rand(0.75, 1.25),
       change: this._rand(2.5, 6),
       phase: this._rand(0, 6),
       state: STATE_IDLE,
-      stateTimer: this._rand(2, 6),
+      aiState: STATE_IDLE,
+      stateTimer: this._rand(1.5, 5),
       fleeFrom: null,
-      homeX: x,
-      homeZ: z,
+      investigatePos: null,
+      lastKnownPos: null,
+      targetPos: null,
+      navNodeId: startNode ? startNode.id : null,
+      targetNodeId: null,
       targetSidewalk: null,
+      crosswalkEnd: null,
       isCrossing: false,
+      district,
+      viewRange: 24,
+      fovDeg: 110,
+      missionCritical: false,
       dead: false,
       lodTier: 'near',
       accumulatedDt: 0,
+      dodgeCooldown: 0,
       groupPartner: this.groupPairs.has(index) ? this.groupPairs.get(index) : -1,
     };
+  }
+
+  /**
+   * Registers or marks a mission-critical NPC / VIP so ambient panic & culling never break it.
+   */
+  markMissionCritical(npcOrEntity, critical = true) {
+    if (!npcOrEntity) return;
+    npcOrEntity.missionCritical = Boolean(critical);
+    if (critical) {
+      if (npcOrEntity.state === STATE_FLEE) {
+        npcOrEntity.state = STATE_IDLE;
+        npcOrEntity.aiState = STATE_IDLE;
+        npcOrEntity.fleeFrom = null;
+      }
+      const id = npcOrEntity.id || `mission.npc.${this.protectedEntities.size}`;
+      npcOrEntity.id = id;
+      this.protectedEntities.set(id, npcOrEntity);
+    }
+  }
+
+  /**
+   * Synchronizes mission-critical NPCs with WorldStreamer.offChunkStore
+   * so they survive ambient culling and restore deterministically when returning.
+   */
+  syncProtectedEntitiesToStore(offChunkStore, isAiActiveFn = null) {
+    if (!offChunkStore) return;
+    for (const [id, ent] of this.protectedEntities.entries()) {
+      if (!ent || !ent.position) continue;
+      const active = typeof isAiActiveFn === 'function' ? isAiActiveFn(ent.position.x, ent.position.z) : true;
+      if (!active) {
+        offChunkStore.setRecord(id, {
+          type: 'mission_npc',
+          x: ent.position.x,
+          y: ent.position.y || 0,
+          z: ent.position.z,
+          direction: ent.direction || 0,
+          state: ent.state || STATE_IDLE,
+          health: ent.health ?? 100,
+          missionCritical: true,
+        });
+      } else if (offChunkStore.hasRecord(id)) {
+        const rec = offChunkStore.getRecord(id);
+        if (rec) {
+          ent.position.set(rec.x, rec.y || 0, rec.z);
+          ent.direction = rec.direction ?? ent.direction;
+          ent.health = rec.health ?? ent.health;
+        }
+        offChunkStore.removeRecord(id);
+      }
+    }
+  }
+
+  /**
+   * Bounded crowd panic or ambient reaction (gunfire, crash, loud horn).
+   * Mission-critical NPCs are never forced into panic; radius & duration are strictly capped.
+   */
+  triggerPanic(origin, { radius = 26, duration = 6.0, cause = 'threat', maxDuration = 8.0 } = {}) {
+    if (!origin) return 0;
+    const boundedRadius = Math.min(32, Math.max(4, radius));
+    const boundedDuration = Math.min(maxDuration, Math.max(1.5, duration));
+    const near = this.spatialGrid.queryRadius(origin.x, origin.z, boundedRadius + 10, this._queryScratch);
+    let affected = 0;
+
+    for (let i = 0; i < near.length; i++) {
+      const npc = near[i];
+      if (!npc || npc.dead || npc.missionCritical) continue;
+      const dx = npc.position.x - origin.x;
+      const dz = npc.position.z - origin.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist <= boundedRadius) {
+        npc.state = STATE_FLEE;
+        npc.aiState = STATE_FLEE;
+        npc.stateTimer = Math.min(boundedDuration, 3.5 + this._rand(0, boundedDuration - 3.5));
+        npc.fleeFrom = v3v(origin.x, origin.y || 0, origin.z);
+        npc.lastKnownPos = npc.fleeFrom.clone();
+        npc.targetPos = null;
+        npc.targetSidewalk = null;
+        npc.isCrossing = false;
+        affected++;
+      } else if (cause !== 'horn' && dist <= boundedRadius + 9 && npc.state === STATE_IDLE) {
+        // Outer fringe onlookers briefly investigate/gawk without panicking
+        npc.state = STATE_INVESTIGATE;
+        npc.aiState = STATE_INVESTIGATE;
+        npc.stateTimer = this._rand(2.0, 3.8);
+        npc.investigatePos = v3v(origin.x, origin.y || 0, origin.z);
+        npc.targetPos = npc.investigatePos;
+        npc.direction = Math.atan2(origin.x - npc.position.x, origin.z - npc.position.z);
+      }
+    }
+
+    this.lastPanicEvent = { x: origin.x, z: origin.z, radius: boundedRadius, cause, affected };
+    return affected;
+  }
+
+  /**
+   * Mild ambient curiosity/gathering around parked wrecks or events without breaking missions.
+   */
+  triggerAmbientGather(origin, radius = 16, duration = 4.0) {
+    if (!origin) return 0;
+    const near = this.spatialGrid.queryRadius(origin.x, origin.z, radius, this._queryScratch);
+    let count = 0;
+    for (let i = 0; i < near.length && count < 4; i++) {
+      const npc = near[i];
+      if (!npc || npc.dead || npc.missionCritical || npc.state === STATE_FLEE) continue;
+      npc.state = STATE_INVESTIGATE;
+      npc.aiState = STATE_INVESTIGATE;
+      npc.stateTimer = Math.min(6, duration);
+      npc.investigatePos = v3v(origin.x, 0, origin.z);
+      npc.targetPos = npc.investigatePos;
+      npc.direction = Math.atan2(origin.x - npc.position.x, origin.z - npc.position.z);
+      count++;
+    }
+    return count;
   }
 
   rebuildGrid() {
@@ -112,14 +304,12 @@ export class PedestrianAI {
     return this.spatialGrid.queryRadius(x, z, radius, out);
   }
 
-  update(dt, gameSeconds, focusPos, playerSpeed) {
+  update(dt, gameSeconds, focusPos, playerSpeed = 0, focusVel = null) {
     const safeDt = Math.min(0.05, Math.max(0.0005, dt || 1 / 60));
     this._tickCount++;
     this.rebuildGrid();
 
-    const hour = (gameSeconds / 3600) % 24;
-    const isNight = hour < 6 || hour > 20;
-
+    const hour = ((gameSeconds || 0) / 3600) % 24;
     this.lodMetrics.near = 0;
     this.lodMetrics.mid = 0;
     this.lodMetrics.far = 0;
@@ -128,18 +318,20 @@ export class PedestrianAI {
       const npc = this.npcs[i];
       if (npc.dead) continue;
 
+      if (npc.dodgeCooldown > 0) npc.dodgeCooldown = Math.max(0, npc.dodgeCooldown - safeDt);
+
       const distSq = focusPos
         ? (npc.position.x - focusPos.x) ** 2 + (npc.position.z - focusPos.z) ** 2
         : 0;
 
-      // Distance-based LOD scheduling & simplified collision/decision logic
+      // Distance-based simulation LOD (mission-critical NPCs always stay near-precision)
       let lodTier = 'near';
       let stride = 1;
-      if (distSq >= 95 * 95) {
+      if (!npc.missionCritical && distSq >= 95 * 95) {
         lodTier = 'far';
         stride = 8;
         this.lodMetrics.far++;
-      } else if (distSq >= 45 * 45) {
+      } else if (!npc.missionCritical && distSq >= 45 * 45) {
         lodTier = 'mid';
         stride = 3;
         this.lodMetrics.mid++;
@@ -158,18 +350,19 @@ export class PedestrianAI {
       npc.accumulatedDt = 0;
 
       if (lodTier === 'far') {
-        // Distant agents: simplified walk/idle toggle without expensive building collision or neighbor separation
         npc.stateTimer -= stepDt;
         if (npc.stateTimer <= 0) {
-          npc.state = isNight || this.rng.next() < 0.45 ? STATE_IDLE : STATE_WALK;
+          const sched = getDistrictPedestrianSchedule(npc.district || 'MARINA CRESCENT', hour);
+          npc.state = this.rng.next() < sched.walkBias ? STATE_PATROL : STATE_IDLE;
+          npc.aiState = npc.state;
           npc.stateTimer = this._rand(4, 10);
-          if (npc.state === STATE_WALK) npc.direction = this._rand(0, Math.PI * 2);
+          if (npc.state === STATE_PATROL) npc.direction = this._rand(0, Math.PI * 2);
         }
-        if (npc.state === STATE_WALK) {
-          const sp = Math.max(0.6, npc.speed || 0.8);
+        if (npc.state === STATE_PATROL) {
+          const sp = Math.max(0.6, npc.baseSpeed || 0.85);
           const nx = npc.position.x + Math.sin(npc.direction) * sp * stepDt;
           const nz = npc.position.z + Math.cos(npc.direction) * sp * stepDt;
-          if (Math.abs(nx) < 112 && Math.abs(nz) < 112) {
+          if (Math.abs(nx) < 114 && Math.abs(nz) < 114) {
             npc.position.x = nx;
             npc.position.z = nz;
           } else {
@@ -180,32 +373,35 @@ export class PedestrianAI {
         continue;
       }
 
-      // Near & mid-range local separation via SpatialGrid2D (never N^2)
+      // Near-range local separation + dodge steering
       if (lodTier === 'near') {
-        const neighbors = this.spatialGrid.queryRadius(npc.position.x, npc.position.z, 1.4, this._queryScratch);
+        const neighbors = this.spatialGrid.queryRadius(npc.position.x, npc.position.z, 1.5, this._queryScratch);
         for (let k = 0; k < neighbors.length; k++) {
           const other = neighbors[k];
           if (other === npc) continue;
           const dx = npc.position.x - other.position.x;
           const dz = npc.position.z - other.position.z;
           const d2 = dx * dx + dz * dz;
-          if (d2 > 0.0001 && d2 < 0.85 * 0.85) {
+          if (d2 > 0.0001 && d2 < 0.9 * 0.9) {
             const d = Math.sqrt(d2);
-            npc.position.x += (dx / d) * 0.6 * stepDt;
-            npc.position.z += (dz / d) * 0.6 * stepDt;
+            npc.position.x += (dx / d) * 0.7 * stepDt;
+            npc.position.z += (dz / d) * 0.7 * stepDt;
           }
         }
       }
 
-      if (npc.groupPartner >= 0 && npc.groupPartner < this.npcs.length) {
+      // Group walking partner cohesion
+      if (!npc.missionCritical && npc.groupPartner >= 0 && npc.groupPartner < this.npcs.length) {
         const partner = this.npcs[npc.groupPartner];
-        if (!partner.dead) {
+        if (partner && !partner.dead) {
           const pd = npc.position.distanceTo(partner.position);
-          if (pd < 15 && npc.state !== STATE_FLEE && partner.state !== STATE_FLEE && pd > 4) {
+          if (pd < 16 && npc.state !== STATE_FLEE && partner.state !== STATE_FLEE && pd > 4.2) {
             this.tempVec.subVectors(partner.position, npc.position).normalize();
             npc.direction = Math.atan2(this.tempVec.x, this.tempVec.z);
-            npc.state = STATE_WALK;
-            npc.speed = 1.0;
+            npc.state = STATE_PATROL;
+            npc.aiState = STATE_PATROL;
+            npc.speed = Math.max(0.95, npc.baseSpeed || 1.0);
+            npc.targetPos = partner.position.clone();
             this.updateMovement(npc, stepDt, lodTier === 'near');
             npc.phase += stepDt * 5;
             continue;
@@ -213,70 +409,134 @@ export class PedestrianAI {
         }
       }
 
-      if (focusPos && npc.state !== STATE_FLEE && distSq < 12 * 12 && playerSpeed > 6) {
-        npc.state = STATE_FLEE;
-        npc.stateTimer = this._rand(4, 8);
-        npc.fleeFrom = focusPos.clone();
-        npc.targetSidewalk = null;
+      // Ambient vehicle dodge / panic perception (perception-gated & mission-safe)
+      if (!npc.missionCritical && focusPos && npc.state !== STATE_FLEE && distSq < 14 * 14 && playerSpeed > 6.5) {
+        const perceived = canPerceiveTarget({
+          observerPos: npc.position,
+          observerYaw: npc.direction,
+          targetPos: focusPos,
+          viewRange: 14,
+          fovDeg: 180,
+          proximityRadius: 6,
+          worldBuilder: this.worldBuilder,
+        });
+        if (perceived.visible) {
+          if (playerSpeed > 13) {
+            npc.state = STATE_FLEE;
+            npc.aiState = STATE_FLEE;
+            npc.stateTimer = this._rand(3.2, 6.0);
+            npc.fleeFrom = focusPos.clone();
+            npc.lastKnownPos = focusPos.clone();
+          } else if (npc.dodgeCooldown <= 0) {
+            // Side-step dodge perpendicular to vehicle heading
+            const sideSign = ((npc.index % 2) === 0 ? 1 : -1);
+            const vx = focusVel ? focusVel.x : Math.sin(npc.direction);
+            const vz = focusVel ? focusVel.z : Math.cos(npc.direction);
+            const len = Math.max(0.001, Math.hypot(vx, vz));
+            const perpX = (-vz / len) * sideSign;
+            const perpZ = (vx / len) * sideSign;
+            npc.direction = Math.atan2(perpX, perpZ);
+            npc.state = STATE_PATROL;
+            npc.aiState = STATE_PATROL;
+            npc.speed = 1.65;
+            npc.stateTimer = 1.1;
+            npc.dodgeCooldown = 2.0;
+          }
+        }
       }
 
       npc.stateTimer -= stepDt;
 
       if (npc.state === STATE_FLEE) {
         this.updateFlee(npc, stepDt);
-        if (npc.stateTimer <= 0) {
+        if (npc.stateTimer <= 0 || npc.missionCritical) {
           npc.state = STATE_IDLE;
-          npc.stateTimer = this._rand(2, 5);
+          npc.aiState = STATE_IDLE;
+          npc.stateTimer = this._rand(2, 4.5);
           npc.fleeFrom = null;
         }
-        npc.phase += stepDt * 5;
+        npc.phase += stepDt * 5.8;
         continue;
       }
 
-      if (npc.stateTimer <= 0) {
-        if (isNight) {
+      if (npc.state === STATE_INVESTIGATE) {
+        this.updateInvestigate(npc, stepDt);
+        if (npc.stateTimer <= 0) {
           npc.state = STATE_IDLE;
-          npc.stateTimer = this._rand(3, 7);
-          npc.targetSidewalk = null;
+          npc.aiState = STATE_IDLE;
+          npc.investigatePos = null;
+          npc.targetPos = null;
+          npc.stateTimer = this._rand(2, 5);
+        }
+        npc.phase += stepDt * 4.2;
+        continue;
+      }
+
+      if (npc.stateTimer <= 0 && !npc.missionCritical) {
+        const curDistrict = getDistrictDefinition(npc.position.x, npc.position.z).name;
+        npc.district = curDistrict;
+        const sched = getDistrictPedestrianSchedule(curDistrict, hour);
+        const roll = this.rng.next();
+        if (roll < sched.walkBias * 0.72) {
+          npc.state = STATE_PATROL;
+          npc.aiState = STATE_PATROL;
+          npc.isCrossing = false;
+          npc.speed = (npc.baseSpeed || 0.9) * sched.paceMultiplier;
+          npc.stateTimer = this._rand(5, 11);
+          this.pickSidewalkTarget(npc);
+        } else if (roll < sched.walkBias) {
+          npc.state = STATE_PATROL;
+          npc.aiState = STATE_PATROL;
+          npc.speed = (npc.baseSpeed || 0.95) * sched.paceMultiplier;
+          npc.stateTimer = this._rand(5, 9);
+          this.pickCrosswalkTarget(npc);
         } else {
-          const roll = this.rng.next();
-          if (roll < 0.5) {
-            npc.state = STATE_WALK;
-            npc.stateTimer = this._rand(4, 10);
-            this.pickSidewalkTarget(npc);
-          } else if (roll < 0.75) {
-            npc.state = STATE_IDLE;
-            npc.stateTimer = this._rand(3, 7);
-            npc.targetSidewalk = null;
-          } else {
-            npc.state = STATE_CROSS;
-            npc.stateTimer = this._rand(5, 10);
-            this.pickCrosswalkTarget(npc);
-          }
+          npc.state = STATE_IDLE;
+          npc.aiState = STATE_IDLE;
+          npc.isCrossing = false;
+          npc.stateTimer = this._rand(2.5, 6.5);
+          npc.targetSidewalk = null;
+          npc.targetPos = null;
         }
       }
 
       if (npc.state === STATE_IDLE) {
         npc.speed = 0;
-        npc.direction += Math.sin(npc.phase) * 0.02;
-      } else if (npc.state === STATE_WALK) {
-        this.updateMovement(npc, stepDt, lodTier === 'near');
-      } else if (npc.state === STATE_CROSS) {
+        npc.direction += Math.sin(npc.phase) * 0.015;
+      } else if (npc.isCrossing) {
         this.updateCrossing(npc, stepDt);
+      } else if (npc.state === STATE_PATROL) {
+        this.updateMovement(npc, stepDt, lodTier === 'near');
       }
-      npc.phase += stepDt * 5;
+
+      npc.aiState = npc.state;
+      npc.phase += stepDt * (npc.state === STATE_IDLE ? 2.0 : 5.0);
     }
   }
 
   pickSidewalkTarget(npc) {
-    if (SIDEWALK_POINTS.length === 0) return;
-    const candidates = SIDEWALK_POINTS.filter(sp => {
+    if (npc.navNodeId && GRAPH_MAP.has(npc.navNodeId)) {
+      const node = GRAPH_MAP.get(npc.navNodeId);
+      const neighbors = (node.neighbors || []).map((id) => GRAPH_MAP.get(id)).filter(Boolean);
+      if (neighbors.length > 0) {
+        const chosen = neighbors[Math.floor(this.rng.next() * neighbors.length)];
+        npc.targetNodeId = chosen.id;
+        npc.targetSidewalk = { x: chosen.x + this._rand(-1.2, 1.2), z: chosen.z + this._rand(-1.2, 1.2) };
+        npc.targetPos = v3v(npc.targetSidewalk.x, 0, npc.targetSidewalk.z);
+        npc.direction = Math.atan2(npc.targetSidewalk.x - npc.position.x, npc.targetSidewalk.z - npc.position.z);
+        return;
+      }
+    }
+
+    const candidates = SIDEWALK_GRAPH.filter((sp) => {
       const d = Math.hypot(npc.position.x - sp.x, npc.position.z - sp.z);
-      return d > 8 && d < 60;
+      return d > 8 && d < 65;
     });
     if (candidates.length > 0) {
       const target = candidates[Math.floor(this.rng.next() * candidates.length)];
+      npc.targetNodeId = target.id;
       npc.targetSidewalk = { x: target.x, z: target.z };
+      npc.targetPos = v3v(target.x, 0, target.z);
       npc.direction = Math.atan2(target.x - npc.position.x, target.z - npc.position.z);
     } else {
       npc.direction = this._rand(0, Math.PI * 2);
@@ -286,6 +546,7 @@ export class PedestrianAI {
   pickCrosswalkTarget(npc) {
     if (CROSSWALKS.length === 0) {
       npc.state = STATE_IDLE;
+      npc.aiState = STATE_IDLE;
       npc.stateTimer = this._rand(2, 5);
       return;
     }
@@ -296,8 +557,25 @@ export class PedestrianAI {
     const end = da < db ? cw.b : cw.a;
     npc.targetSidewalk = { x: start.x, z: start.z };
     npc.crosswalkEnd = { x: end.x, z: end.z };
+    npc.targetPos = v3v(start.x, 0, start.z);
     npc.direction = Math.atan2(start.x - npc.position.x, start.z - npc.position.z);
-    npc.isCrossing = false;
+    npc.isCrossing = true;
+    npc._crossStage = 'approach';
+  }
+
+  updateInvestigate(npc, dt) {
+    if (!npc.investigatePos) return;
+    const dx = npc.investigatePos.x - npc.position.x;
+    const dz = npc.investigatePos.z - npc.position.z;
+    const d = Math.hypot(dx, dz);
+    npc.direction = Math.atan2(dx, dz);
+    if (d > 6.5) {
+      const step = 0.9 * dt;
+      const next = v3v(npc.position.x + (dx / d) * step, 0, npc.position.z + (dz / d) * step);
+      if (!this.worldBuilder || !this.worldBuilder.collidesWithBuildings(next, 0.45)) {
+        npc.position.copy(next);
+      }
+    }
   }
 
   updateMovement(npc, dt, checkBuildings = true) {
@@ -305,64 +583,76 @@ export class PedestrianAI {
       npc.speed = 0;
       return;
     }
-    const speed = npc.state === STATE_WALK ? Math.max(0.45, npc.speed) : 1.0;
+    const speed = Math.max(0.55, npc.speed || 0.9);
     const dx = Math.sin(npc.direction) * speed * dt;
     const dz = Math.cos(npc.direction) * speed * dt;
     const next = v3v(npc.position.x + dx, npc.position.y, npc.position.z + dz);
 
     if (npc.targetSidewalk) {
       const d = Math.hypot(next.x - npc.targetSidewalk.x, next.z - npc.targetSidewalk.z);
-      if (d < 2) {
-        npc.state = STATE_IDLE;
-        npc.stateTimer = this._rand(2, 6);
+      if (d < 2.2) {
+        if (npc.targetNodeId) {
+          npc.navNodeId = npc.targetNodeId;
+          npc.targetNodeId = null;
+        }
+        const arrivedNode = npc.navNodeId ? GRAPH_MAP.get(npc.navNodeId) : null;
+        const pauseHere = arrivedNode && (arrivedNode.kind === 'idle_bench' || arrivedNode.kind === 'idle_plaza');
+        npc.state = pauseHere || this.rng.next() < 0.4 ? STATE_IDLE : STATE_PATROL;
+        npc.aiState = npc.state;
+        npc.stateTimer = pauseHere ? this._rand(3, 6.5) : this._rand(2, 5);
         npc.targetSidewalk = null;
-        npc.speed = 0;
+        npc.targetPos = null;
+        if (npc.state === STATE_PATROL) this.pickSidewalkTarget(npc);
         return;
       }
     }
 
     const blocked = (checkBuildings && this.worldBuilder && this.worldBuilder.collidesWithBuildings(next, 0.45)) ||
-      Math.abs(next.x) > 112 || Math.abs(next.z) > 112;
+      Math.abs(next.x) > 116 || Math.abs(next.z) > 116;
     if (blocked) {
-      npc.direction += Math.PI * this._rand(0.65, 1.35);
+      npc.direction += Math.PI * this._rand(0.55, 1.15);
     } else {
       npc.position.copy(next);
     }
   }
 
   updateCrossing(npc, dt) {
-    const target = npc.isCrossing ? npc.crosswalkEnd : npc.targetSidewalk;
+    const target = npc._crossStage === 'cross' ? npc.crosswalkEnd : npc.targetSidewalk;
     if (!target) {
       npc.state = STATE_IDLE;
+      npc.aiState = STATE_IDLE;
+      npc.isCrossing = false;
       npc.stateTimer = this._rand(2, 5);
       return;
     }
 
-    const dx = Math.sin(npc.direction) * 1.0 * dt;
-    const dz = Math.cos(npc.direction) * 1.0 * dt;
+    const dx = Math.sin(npc.direction) * 1.05 * dt;
+    const dz = Math.cos(npc.direction) * 1.05 * dt;
     const next = v3v(npc.position.x + dx, npc.position.y, npc.position.z + dz);
     const d = Math.hypot(next.x - target.x, next.z - target.z);
 
-    if (d < 1.5) {
-      if (!npc.isCrossing) {
-        npc.isCrossing = true;
+    if (d < 1.6) {
+      if (npc._crossStage !== 'cross') {
+        npc._crossStage = 'cross';
+        npc.targetPos = v3v(npc.crosswalkEnd.x, 0, npc.crosswalkEnd.z);
         npc.direction = Math.atan2(npc.crosswalkEnd.x - npc.position.x, npc.crosswalkEnd.z - npc.position.z);
       } else {
         npc.state = STATE_IDLE;
-        npc.stateTimer = this._rand(3, 7);
+        npc.aiState = STATE_IDLE;
         npc.targetSidewalk = null;
         npc.crosswalkEnd = null;
+        npc.targetPos = null;
         npc.isCrossing = false;
+        npc.stateTimer = this._rand(2.5, 6);
       }
       return;
     }
 
     if (this.worldBuilder && this.worldBuilder.collidesWithBuildings(next, 0.45)) {
       npc.state = STATE_IDLE;
-      npc.stateTimer = this._rand(2, 5);
-      npc.targetSidewalk = null;
-      npc.crosswalkEnd = null;
+      npc.aiState = STATE_IDLE;
       npc.isCrossing = false;
+      npc.stateTimer = this._rand(2, 5);
       return;
     }
 
@@ -371,20 +661,36 @@ export class PedestrianAI {
 
   updateFlee(npc, dt) {
     if (!npc.fleeFrom) return;
-    const away = v3v(npc.position.x - npc.fleeFrom.x, 0, npc.position.z - npc.fleeFrom.z).normalize();
-    npc.speed = 1.8;
-    const dx = away.x * npc.speed * dt;
-    const dz = away.z * npc.speed * dt;
-    const next = v3v(npc.position.x + dx, npc.position.y, npc.position.z + dz);
+    const away = v3v(npc.position.x - npc.fleeFrom.x, 0, npc.position.z - npc.fleeFrom.z);
+    if (away.lengthSq() < 0.0001) away.set(Math.sin(npc.index), 0, Math.cos(npc.index));
+    away.normalize();
+    npc.speed = 2.6;
+    const next = v3v(npc.position.x + away.x * npc.speed * dt, npc.position.y, npc.position.z + away.z * npc.speed * dt);
     if (!this.worldBuilder || !this.worldBuilder.collidesWithBuildings(next, 0.45)) {
       npc.position.copy(next);
     } else {
-      npc.direction = Math.atan2(away.x, away.z);
+      // Sidestep along perpendicular when fleeing against wall
+      const sidex = npc.position.x - away.z * npc.speed * dt;
+      const sidez = npc.position.z + away.x * npc.speed * dt;
+      const sideNext = v3v(sidex, npc.position.y, sidez);
+      if (!this.worldBuilder || !this.worldBuilder.collidesWithBuildings(sideNext, 0.45)) {
+        npc.position.copy(sideNext);
+      }
     }
     npc.direction = Math.atan2(away.x, away.z);
   }
 
   getNPCs() { return this.npcs; }
-}
 
-export { STATE_IDLE, STATE_WALK, STATE_FLEE, STATE_CROSS };
+  getDebugSummary() {
+    const counts = { idle: 0, patrol: 0, investigate: 0, flee: 0, chase: 0, dead: 0, critical: 0 };
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (n.dead) { counts.dead++; continue; }
+      if (n.missionCritical) counts.critical++;
+      const s = n.state || STATE_IDLE;
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return { counts, lod: { ...this.lodMetrics }, lastPanic: this.lastPanicEvent };
+  }
+}

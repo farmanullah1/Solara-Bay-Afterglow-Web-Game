@@ -50,13 +50,24 @@ export class HUD {
     }
   }
 
-  setLawStatus(label = 'CLEAR') {
+  setLawStatus(input = 'CLEAR') {
     const el = this.ui.lawBadge;
     if (!el) return;
-    const isAlert = Boolean(label && label !== 'CLEAR');
-    el.textContent = label || 'CLEAR';
+    let label = 'CLEAR';
+    let isAlert = false;
+    let isActive = false;
+    if (input && typeof input === 'object') {
+      label = input.text || 'CLEAR';
+      isAlert = Boolean(input.alert);
+      isActive = Boolean(input.active ?? (label !== 'CLEAR'));
+    } else {
+      label = input || 'CLEAR';
+      isAlert = Boolean(label && label !== 'CLEAR');
+      isActive = isAlert;
+    }
+    el.textContent = label;
     el.classList.toggle('alert', isAlert);
-    el.classList.toggle('hidden', !isAlert);
+    el.classList.toggle('hidden', !isActive);
   }
 
   setRadioStation(label = 'OFF', show = false) {
