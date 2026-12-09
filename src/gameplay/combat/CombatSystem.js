@@ -170,9 +170,9 @@ export class CombatSystem {
       }
       if (this.app.pedestrianAI && typeof this.app.pedestrianAI.triggerPanic === 'function') {
         this.app.pedestrianAI.triggerPanic(this.app.player.position, {
-          radius: 26,
-          duration: 6.0,
-          cause: 'gunfire',
+          radius: 14,
+          duration: 2.5,
+          cause: 'suppression',
         });
       }
       if (this.app.police && typeof this.app.police.investigateLocation === 'function') {

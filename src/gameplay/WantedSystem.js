@@ -335,13 +335,16 @@ export class WantedSystem {
     }
     const reasonTag = this.lastHeatReason ? `${this.lastHeatReason} · ` : '';
     if (this.isHiding) {
-      return { active: true, alert: false, text: `${reasonTag}HIDING (${this.activeHideSpot?.name?.toUpperCase() || 'COVER'})` };
+      return { active: true, alert: false, text: `${reasonTag}NEUTRALIZING IN COVER · HEAT DECAYING` };
     }
     if (this.status === 'cooldown') {
-      return { active: true, alert: false, text: `${reasonTag}EVADING · COOLING DOWN` };
+      return { active: true, alert: false, text: `${reasonTag}EVADING · HEAT DECAYING` };
     }
     if (this.status === 'searching' && !this.hasPoliceLOS) {
-      return { active: true, alert: true, text: `${reasonTag}SEARCHING LAST KNOWN` };
+      return { active: true, alert: true, text: `${reasonTag}LAST KNOWN POSITION · SEARCHING` };
+    }
+    if (this.status === 'searching' && this.hasPoliceLOS) {
+      return { active: true, alert: true, text: `${reasonTag}SEEN · PURSUIT RISING` };
     }
     return { active: true, alert: true, text: `${reasonTag}PURSUIT ACTIVE` };
   }

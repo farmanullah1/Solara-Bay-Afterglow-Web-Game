@@ -67,6 +67,12 @@ export class CameraController {
     this.shakeTime = Math.max(this.shakeTime, duration);
   }
 
+  kickRecoil(pitch = 0, yaw = 0) {
+    if (typeof document !== 'undefined' && document.body && document.body.classList.contains('reduced-motion')) return;
+    this.input.cameraPitch = (this.input.cameraPitch || 0) + pitch;
+    this.input.cameraYaw = this.input.cameraYaw + yaw;
+  }
+
   _maxShake() {
     if (this.settings && typeof this.settings.get === 'function') {
       const v = this.settings.get('shakeIntensity');

@@ -1357,7 +1357,7 @@ test('WantedSystem & PoliceController enforce witness delay, LOS search sweeps, 
   const hidePos = new THREE.Vector3(-45, 0, 2); // Marina Auto Bay hide spot
   wanted.update(0.1, hidePos, true, 0, police, { hasPoliceLOS: false });
   assert.equal(wanted.isHiding, true);
-  assert.ok(wanted.getHudSummary().text.includes('HIDING'));
+      assert.ok(wanted.getHudSummary().text.includes('NEUTRALIZING IN COVER'));
 });
 
 
