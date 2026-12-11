@@ -44,6 +44,8 @@ export class CameraController {
     this.shakeTime = 0;
     this.shakeDuration = 0.25;
     this.shakeIntensity = 0;
+    this.recoilPitch = 0;
+    this.recoilYaw = 0;
 
     this._raycaster = new THREE.Raycaster();
     this._collisionMeshes = [];
@@ -67,10 +69,14 @@ export class CameraController {
     this.shakeTime = Math.max(this.shakeTime, duration);
   }
 
-  kickRecoil(pitch = 0, yaw = 0) {
+  addRecoil(pitch = 0, yaw = 0) {
     if (typeof document !== 'undefined' && document.body && document.body.classList.contains('reduced-motion')) return;
-    this.input.cameraPitch = (this.input.cameraPitch || 0) + pitch;
-    this.input.cameraYaw = this.input.cameraYaw + yaw;
+    this.recoilPitch = clamp((this.recoilPitch || 0) + pitch, -0.25, 0.35);
+    this.recoilYaw = clamp((this.recoilYaw || 0) + yaw, -0.25, 0.25);
+  }
+
+  kickRecoil(pitch = 0, yaw = 0) {
+    this.addRecoil(pitch, yaw);
   }
 
   _maxShake() {
@@ -179,8 +185,14 @@ export class CameraController {
     const mouseIdleTime = this.input && typeof this.input.mouseIdleTime === 'number' ? this.input.mouseIdleTime : 99;
     const activelyLooking = pointerLocked && (!this.inVehicle || mouseIdleTime < 1.6);
 
+    const recoilDecay = Math.exp(-6.5 * safeDt);
+    this.recoilPitch *= recoilDecay;
+    this.recoilYaw *= recoilDecay;
+    if (Math.abs(this.recoilPitch) < 0.0001) this.recoilPitch = 0;
+    if (Math.abs(this.recoilYaw) < 0.0001) this.recoilYaw = 0;
+
     if (activelyLooking) {
-      this.yaw = lerpAngle(this.yaw, this.input.cameraYaw, 1 - Math.exp(-20 * safeDt));
+      this.yaw = lerpAngle(this.yaw, this.input.cameraYaw + this.recoilYaw, 1 - Math.exp(-20 * safeDt));
     } else if (this.inVehicle) {
       // Smooth auto-recenter behind vehicle once mouse rests or when driving normally
       const recenterRate = 1 - Math.exp(-(absSpeed > 2 ? 5.2 : 2.8) * safeDt);
@@ -189,11 +201,11 @@ export class CameraController {
         this.input.cameraYaw = this.yaw;
       }
     } else {
-      this.yaw = lerpAngle(this.yaw, targetYaw, rotRate);
+      this.yaw = lerpAngle(this.yaw, targetYaw + this.recoilYaw, rotRate);
     }
 
     const basePitch = this.input && typeof this.input.cameraPitch === 'number' ? this.input.cameraPitch : this.pitch;
-    this.pitch = clamp(basePitch, -0.08, 0.62);
+    this.pitch = clamp(basePitch + this.recoilPitch, -0.08, 0.62);
 
     const targetSide = this.inVehicle ? 0 : this.shoulderSide;
     const goalShoulder = targetSide === 0 ? 0 : (this.aiming ? 0.78 * targetSide : 0.62 * targetSide);

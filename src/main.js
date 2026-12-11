@@ -3,11 +3,27 @@ import { createApp } from './app/GameApp.js';
 import { DialogueSystem } from './ui/Dialogue.js';
 import { MapSystem } from './ui/map/MapSystem.js';
 import { SettingsSystem } from './ui/settings/SettingsSystem.js';
+import { SubtitleOverlay } from './ui/SubtitleOverlay.js';
+import { MenuFocusManager } from './ui/MenuFocusManager.js';
 import { audio } from './audio/AudioSystem.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game-canvas');
 const minimap = $('minimap');
+
+// Capture local unhandled errors in a ring buffer for Diagnostic Export (strictly local)
+const errorLog = [];
+if (typeof window !== 'undefined') {
+  window.__solaraErrorLog = errorLog;
+  window.addEventListener('error', (evt) => {
+    errorLog.push({ time: new Date().toISOString(), type: 'error', message: evt.message || 'Unknown error' });
+    if (errorLog.length > 30) errorLog.shift();
+  });
+  window.addEventListener('unhandledrejection', (evt) => {
+    errorLog.push({ time: new Date().toISOString(), type: 'promise', message: String(evt.reason || 'Unhandled rejection') });
+    if (errorLog.length > 30) errorLog.shift();
+  });
+}
 
 const ui = {
   loading: $('loading-screen'),
@@ -17,8 +33,23 @@ const ui = {
   startButton: $('start-button'),
   pauseButton: $('pause-button'),
   resumeButton: $('resume-button'),
+  pauseMapButton: $('pause-map-button'),
+  pauseSettingsButton: $('pause-settings-button'),
+  pauseDiagButton: $('pause-diag-button'),
   saveButton: $('save-button'),
   continueButton: $('continue-button'),
+  missionBriefScreen: $('mission-brief-screen'),
+  briefTitle: $('brief-title'),
+  briefCopy: $('brief-copy'),
+  briefObjectives: $('brief-objectives'),
+  briefReward: $('brief-reward'),
+  briefAcceptButton: $('brief-accept-button'),
+  briefDeclineButton: $('brief-decline-button'),
+  completionTitle: $('completion-title'),
+  completionCopy: $('completion-copy'),
+  completionObjectives: $('completion-objectives'),
+  completionBonus: $('completion-bonus'),
+  completionReward: $('completion-reward'),
   missionTitle: $('mission-title'),
   missionCopy: $('mission-copy'),
   missionProgress: $('mission-progress-bar'),
@@ -26,6 +57,8 @@ const ui = {
   cash: $('cash-value'),
   health: $('health-fill'),
   healthValue: $('health-value'),
+  armor: $('armor-fill'),
+  armorValue: $('armor-value'),
   wanted: $('wanted-row'),
   vehicleState: $('vehicle-state'),
   speed: $('speed-value'),
@@ -36,8 +69,11 @@ const ui = {
   district: $('district-label'),
   mapDistrict: $('map-district'),
   fps: $('fps-counter'),
-  completionCopy: $('completion-copy'),
   minimap,
+  minimapFrame: $('minimap-frame'),
+  subtitleBox: $('subtitle-box'),
+  subtitleSpeaker: $('subtitle-speaker'),
+  subtitleText: $('subtitle-text'),
   dialogueBox: $('dialogue-box'),
   dialogueSpeaker: $('dialogue-speaker'),
   dialogueText: $('dialogue-text'),
@@ -45,6 +81,8 @@ const ui = {
   mapScreen: $('map-screen'),
   mapCanvas: $('map-canvas'),
   mapCloseButton: $('map-close-button'),
+  mapCenterButton: $('map-center-button'),
+  mapClearGpsButton: $('map-clear-gps-button'),
   settingsScreen: $('settings-screen'),
   settingsCloseButton: $('settings-close-button'),
   selectQualityPreset: $('select-quality-preset'),
@@ -85,18 +123,32 @@ const ui = {
   selectDifficulty: $('select-difficulty'),
   sliderVolumeMaster: $('slider-volume-master'),
   settingVolumeMaster: $('setting-volume-master'),
+  sliderVolumeMusic: $('slider-volume-music'),
+  settingVolumeMusic: $('setting-volume-music'),
+  sliderVolumeRadio: $('slider-volume-radio'),
+  settingVolumeRadio: $('setting-volume-radio'),
+  sliderVolumeAmbience: $('slider-volume-ambience'),
+  settingVolumeAmbience: $('setting-volume-ambience'),
   sliderVolumeSfx: $('slider-volume-sfx'),
   settingVolumeSfx: $('setting-volume-sfx'),
   sliderVolumeVehicle: $('slider-volume-vehicle'),
   settingVolumeVehicle: $('setting-volume-vehicle'),
   toggleMuteVehicle: $('toggle-mute-vehicle'),
-  sliderVolumeRadio: $('slider-volume-radio'),
-  settingVolumeRadio: $('setting-volume-radio'),
+  sliderVolumeVoice: $('slider-volume-voice'),
+  settingVolumeVoice: $('setting-volume-voice'),
+  sliderVolumeUi: $('slider-volume-ui'),
+  settingVolumeUi: $('setting-volume-ui'),
   toggleSubtitles: $('toggle-subtitles'),
+  toggleSubtitleSpeakers: $('toggle-subtitle-speakers'),
+  selectSubtitleSize: $('select-subtitle-size'),
+  sliderSubtitleOpacity: $('slider-subtitle-opacity'),
+  settingSubtitleOpacity: $('setting-subtitle-opacity'),
   toggleHighContrast: $('toggle-high-contrast'),
   toggleReducedMotion: $('toggle-reduced-motion'),
   sliderUiScale: $('slider-ui-scale'),
   settingUiScale: $('setting-ui-scale'),
+  selectTouchControls: $('select-touch-controls'),
+  touchControls: $('touch-controls'),
   sliderCamSensitivity: $('slider-cam-sensitivity'),
   settingCamSensitivity: $('setting-cam-sensitivity'),
   sliderAimSensitivity: $('slider-aim-sensitivity'),
@@ -130,20 +182,26 @@ const ui = {
 const app = createApp(canvas, ui);
 const dialogue = new DialogueSystem(ui);
 dialogue.install();
+const subtitleOverlay = new SubtitleOverlay(ui);
+const focusManager = new MenuFocusManager();
+focusManager.install();
 const mapSystem = new MapSystem(ui.mapCanvas, app);
 const settings = new SettingsSystem(ui, audio, app.renderer, app);
 app.mapSystem = mapSystem;
 app.settings = settings;
+app.subtitleOverlay = subtitleOverlay;
+app.focusManager = focusManager;
 
 app.init().catch((err) => {
   console.error('Solara Bay failed to initialize:', err);
+  errorLog.push({ time: new Date().toISOString(), type: 'init', message: err?.message || String(err) });
   const loading = $('loading-screen');
   if (loading) {
     loading.innerHTML = '<div class="loading-emblem">!</div><span>3D INITIALIZATION FAILED</span><small style="letter-spacing:0;color:#b9c2cf">Try updating your browser or enabling hardware acceleration.</small>';
   }
 });
 
-// Expose systems for GameApp to use
 window.__solaraDialogue = dialogue;
 window.__solaraMap = mapSystem;
 window.__solaraSettings = settings;
+window.__solaraSubtitles = subtitleOverlay;

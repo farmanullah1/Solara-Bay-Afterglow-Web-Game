@@ -1,5 +1,7 @@
 import { CITY_LAYOUT } from '../world/RoadNetwork.js';
 
+const ZOOM_LEVELS = [1.0, 1.5, 0.72];
+
 export class Minimap {
   constructor(canvas, worldSize, roadGap) {
     this.canvas = canvas;
@@ -8,90 +10,211 @@ export class Minimap {
     this.roadGap = roadGap;
     this.w = canvas.width;
     this.h = canvas.height;
-    this.scale = this.w / this.worldSize;
+    this.zoomIndex = 0;
+    this.zoom = ZOOM_LEVELS[0];
+    this.baseScale = (this.w / this.worldSize) * 1.35;
+    this.scale = this.baseScale * this.zoom;
+    this.zoomBadge = typeof document !== 'undefined' ? document.getElementById('minimap-zoom-badge') : null;
   }
 
-  draw(buildingCollision, missionState, contactPos, checkpoints, policePos, policeActive, focusPos, focusYaw, inVehicle) {
+  cycleZoom() {
+    this.zoomIndex = (this.zoomIndex + 1) % ZOOM_LEVELS.length;
+    this.zoom = ZOOM_LEVELS[this.zoomIndex];
+    this.scale = this.baseScale * this.zoom;
+    if (this.zoomBadge) this.zoomBadge.textContent = `${this.zoom.toFixed(1)}×`;
+    return this.zoom;
+  }
+
+  setZoom(zoom) {
+    const z = Math.max(0.6, Math.min(2.2, Number(zoom) || 1.0));
+    this.zoom = z;
+    this.scale = this.baseScale * this.zoom;
+    if (this.zoomBadge) this.zoomBadge.textContent = `${this.zoom.toFixed(1)}×`;
+  }
+
+  draw(buildingCollision, missionState, contactPos, checkpoints, policePos, policeActive, focusPos, focusYaw, _inVehicle, extra = {}) {
     const ctx = this.ctx;
-    const w = this.w, h = this.h;
+    const w = this.w;
+    const h = this.h;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const s = this.scale;
+
     ctx.clearRect(0, 0, w, h);
     ctx.save();
-    ctx.beginPath(); ctx.arc(w / 2, h / 2, w / 2 - 2, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = '#142b39'; ctx.fillRect(0, 0, w, h);
-    const map = (x, z) => [w / 2 + x * this.scale, h / 2 + z * this.scale];
+    ctx.beginPath();
+    ctx.arc(cx, cy, w * 0.5 - 2, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.fillStyle = '#122635';
+    ctx.fillRect(0, 0, w, h);
+
+    // Rotate circular minimap around player focus so heading always points up
+    const px = focusPos?.x || 0;
+    const pz = focusPos?.z || 0;
+    const yaw = focusYaw || 0;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(yaw);
+    ctx.translate(-px * s, -pz * s);
 
     // Coastal bay water + Coral Keys sandbars
-    const coast = map(CITY_LAYOUT.waterEdgeX, 0);
-    ctx.fillStyle = '#0b5061'; ctx.fillRect(0, 0, Math.max(0, coast[0]), h);
+    const waterX = CITY_LAYOUT.waterEdgeX * s;
+    ctx.fillStyle = '#094354';
+    ctx.fillRect(-350 * s, -350 * s, waterX + 350 * s, 700 * s);
+
     ctx.fillStyle = '#c9b18e';
     for (const isl of CITY_LAYOUT.islands) {
-      const p = map(isl.x, isl.z);
       ctx.beginPath();
-      ctx.ellipse(p[0], p[1], Math.max(2, isl.rx * this.scale), Math.max(2, isl.rz * this.scale), 0, 0, Math.PI * 2);
+      ctx.ellipse(isl.x * s, isl.z * s, Math.max(2, isl.rx * s), Math.max(2, isl.rz * s), 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Marina Crescent promenade edge
     ctx.fillStyle = '#7d8580';
-    const prom = map(CITY_LAYOUT.coastX, 0);
-    ctx.fillRect(prom[0] - 2, 0, 4, h);
+    ctx.fillRect(CITY_LAYOUT.coastX * s - 2, -260 * s, 4, 520 * s);
 
     // Boat launch slips
     ctx.fillStyle = '#5eead4';
     for (const lz of CITY_LAYOUT.boatLaunches) {
-      const p = map(lz.x, lz.z);
-      ctx.fillRect(p[0] - 3, p[1] - 2, 6, 4);
+      ctx.fillRect(lz.x * s - 3, lz.z * s - 2, 6, 4);
     }
 
-    // Grid roads
-    ctx.strokeStyle = 'rgba(214,220,217,.25)'; ctx.lineWidth = 5;
+    // Grid roads consistent with RoadNetwork
+    ctx.strokeStyle = 'rgba(214,220,217,.30)';
+    ctx.lineWidth = Math.max(3, 5.5 * s);
     for (let i = -3; i <= 3; i++) {
-      const p = i * this.roadGap;
-      let a = map(-126, p), b = map(126, p);
-      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
-      a = map(p, -126); b = map(p, 126);
-      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      const r = i * this.roadGap * s;
+      ctx.beginPath(); ctx.moveTo(-126 * s, r); ctx.lineTo(126 * s, r); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(r, -126 * s); ctx.lineTo(r, 126 * s); ctx.stroke();
     }
 
     // Pedestrian cut-through alleys
-    ctx.strokeStyle = 'rgba(255,189,145,.32)'; ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,189,145,.36)';
+    ctx.lineWidth = Math.max(1.5, 2.2 * s);
     for (const a of CITY_LAYOUT.alleys) {
-      const p1 = a.axis === 'x' ? map(a.min, a.fixed) : map(a.fixed, a.min);
-      const p2 = a.axis === 'x' ? map(a.max, a.fixed) : map(a.fixed, a.max);
-      ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
+      const x1 = (a.axis === 'x' ? a.min : a.fixed) * s;
+      const z1 = (a.axis === 'x' ? a.fixed : a.min) * s;
+      const x2 = (a.axis === 'x' ? a.max : a.fixed) * s;
+      const z2 = (a.axis === 'x' ? a.fixed : a.max) * s;
+      ctx.beginPath(); ctx.moveTo(x1, z1); ctx.lineTo(x2, z2); ctx.stroke();
     }
 
-    ctx.fillStyle = 'rgba(255,205,158,.36)';
+    // Building blocks
+    ctx.fillStyle = 'rgba(255,205,158,.32)';
     for (const b of buildingCollision) {
       if (b.vehicleOnly) continue;
-      const p = map(b.x, b.z);
-      ctx.fillRect(p[0] - 2, p[1] - 2, 4, 4);
+      ctx.fillRect(b.x * s - b.hx * s, b.z * s - b.hz * s, Math.max(3, b.hx * 2 * s), Math.max(3, b.hz * 2 * s));
     }
 
-    // Enterable interior doorways
+    // Discoverable landmarks & interiors
     for (const ent of CITY_LAYOUT.interiors) {
-      const p = map(ent.pos[0], ent.pos[2]);
       ctx.fillStyle = `#${ent.color.toString(16).padStart(6, '0')}`;
-      ctx.fillRect(p[0] - 2, p[1] - 2, 4, 4);
+      ctx.fillRect(ent.pos[0] * s - 2.5, ent.pos[2] * s - 2.5, 5, 5);
+    }
+    if (Array.isArray(extra.discoverables)) {
+      for (const loc of extra.discoverables) {
+        ctx.fillStyle = loc.discovered ? '#4ade80' : 'rgba(255,255,255,.45)';
+        ctx.beginPath();
+        ctx.arc(loc.x * s, loc.z * s, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
+    // Nearby vehicles (traffic & parked player cars)
+    if (Array.isArray(extra.vehicles)) {
+      ctx.fillStyle = 'rgba(125,211,252,.85)';
+      for (const v of extra.vehicles) {
+        if (!v) continue;
+        ctx.fillRect(v.x * s - 2, v.z * s - 2, 4, 4);
+      }
+    }
+
+    // Nearby NPCs
+    if (Array.isArray(extra.peds)) {
+      ctx.fillStyle = 'rgba(255,255,255,.65)';
+      for (const p of extra.peds) {
+        if (!p) continue;
+        ctx.beginPath();
+        ctx.arc(p.x * s, p.z * s, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Custom GPS waypoint route from Full Map
+    if (extra.gpsTarget) {
+      const gx = extra.gpsTarget.x * s;
+      const gz = extra.gpsTarget.z * s;
+      ctx.strokeStyle = 'rgba(94,234,212,.82)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(px * s, pz * s);
+      ctx.lineTo(gx, pz * s);
+      ctx.lineTo(gx, gz);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#5eead4';
+      ctx.beginPath();
+      ctx.arc(gx, gz, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Active mission checkpoint
     if (missionState.isActive()) {
       const target = missionState.state.checkpoints[missionState.state.index];
-      const p = map(target.x, target.z);
-      ctx.beginPath(); ctx.arc(p[0], p[1], 5, 0, Math.PI * 2); ctx.fillStyle = '#b8a0ff'; ctx.fill();
+      if (target) {
+        ctx.beginPath();
+        ctx.arc(target.x * s, target.z * s, 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#b8a0ff';
+        ctx.fill();
+      }
+    } else if (contactPos) {
+      ctx.beginPath();
+      ctx.arc(contactPos.x * s, contactPos.z * s, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffb78e';
+      ctx.fill();
     }
-    if (!missionState.isActive() && contactPos) {
-      const p = map(contactPos.x, contactPos.z);
-      ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, Math.PI * 2); ctx.fillStyle = '#ffb78e'; ctx.fill();
+
+    // Police units
+    if (Array.isArray(extra.policeUnits) && extra.policeUnits.length > 0) {
+      ctx.fillStyle = '#60a5fa';
+      for (const pu of extra.policeUnits) {
+        ctx.fillRect(pu.x * s - 3, pu.z * s - 3, 6, 6);
+      }
+    } else if (policeActive && policePos) {
+      ctx.fillStyle = '#78b8ff';
+      ctx.fillRect(policePos.x * s - 3, policePos.z * s - 3, 6, 6);
     }
-    if (policeActive && policePos) {
-      const p = map(policePos.x, policePos.z);
-      ctx.fillStyle = '#78b8ff'; ctx.fillRect(p[0] - 3, p[1] - 3, 6, 6);
-    }
-    const playerP = map(focusPos.x, focusPos.z);
-    ctx.save(); ctx.translate(playerP[0], playerP[1]); ctx.rotate(-(inVehicle ? focusYaw : focusYaw));
-    ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(4.5, 5); ctx.lineTo(0, 3); ctx.lineTo(-4.5, 5); ctx.closePath();
-    ctx.fillStyle = '#fff1d7'; ctx.shadowColor = '#ffbd91'; ctx.shadowBlur = 8; ctx.fill(); ctx.restore();
+
+    ctx.restore();
+
+    // Fixed north indicator rotated along minimap rim
+    const northDist = w * 0.5 - 11;
+    const nx = cx + Math.sin(yaw) * northDist;
+    const ny = cy - Math.cos(yaw) * northDist;
+    ctx.fillStyle = '#ffcba5';
+    ctx.font = "700 9px 'DM Mono',monospace";
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', nx, ny);
+
+    // Player arrow centered pointing forward (up)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.lineTo(4.5, 5);
+    ctx.lineTo(0, 3);
+    ctx.lineTo(-4.5, 5);
+    ctx.closePath();
+    ctx.fillStyle = '#fff1d7';
+    ctx.shadowColor = '#ffbd91';
+    ctx.shadowBlur = 8;
+    ctx.fill();
+    ctx.restore();
+
     ctx.restore();
   }
 }

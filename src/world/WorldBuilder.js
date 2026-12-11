@@ -1157,6 +1157,60 @@ export class WorldBuilder {
     addStreetFurniture(this.worldGroup);
     addDistantSkyline(this.worldGroup);
     addMarinaSign(this.worldGroup);
+
+    // Genuine THREE.LOD hero environment structures (LOD0 detail / LOD1 mid / LOD2 simplified impostor)
+    const heroSpecs = [
+      { id: 'lod.marina-tower', x: -102, z: -28, w: 12, h: 24, d: 12, color: 0x3b4d63, accent: 0xffbd91 },
+      { id: 'lod.sunset-spire', x: -24, z: -64, w: 14, h: 32, d: 14, color: 0x343f54, accent: 0xb7a0ff },
+      { id: 'lod.sunfield-hangar', x: 86, z: 96, w: 18, h: 11, d: 14, color: 0x45505c, accent: 0x5eead4 },
+    ];
+    const heroLods = [];
+    for (const spec of heroSpecs) {
+      const lod = new THREE.LOD();
+      lod.name = spec.id;
+      lod.position.set(spec.x, 0, spec.z);
+
+      // LOD0: multi-part detailed mesh with base, cornice, roof beacon & facade trim
+      const g0 = new THREE.Group();
+      const body0 = new THREE.Mesh(
+        applyVertexAO(new THREE.BoxGeometry(spec.w, spec.h, spec.d)),
+        mat(spec.color, 0.72, 0.22, { vertexColors: true })
+      );
+      body0.position.y = spec.h * 0.5;
+      body0.castShadow = true;
+      body0.receiveShadow = true;
+      const trim0 = new THREE.Mesh(
+        new THREE.BoxGeometry(spec.w + 0.5, 0.55, spec.d + 0.5),
+        new THREE.MeshStandardMaterial({ color: spec.accent, emissive: spec.accent, emissiveIntensity: 0.9, roughness: 0.25 })
+      );
+      trim0.position.y = spec.h - 0.6;
+      const spire0 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 3.2, 1.4), mat(0x1f2836, 0.6, 0.4));
+      spire0.position.y = spec.h + 1.6;
+      g0.add(body0, trim0, spire0);
+
+      // LOD1: simplified mid-range mesh
+      const m1 = new THREE.Mesh(
+        new THREE.BoxGeometry(spec.w, spec.h, spec.d),
+        mat(spec.color, 0.85, 0.08)
+      );
+      m1.position.y = spec.h * 0.5;
+      m1.castShadow = true;
+
+      // LOD2: low-cost distant impostor silhouette
+      const m2 = new THREE.Mesh(
+        new THREE.BoxGeometry(spec.w, spec.h, spec.d),
+        new THREE.MeshBasicMaterial({ color: spec.color })
+      );
+      m2.position.y = spec.h * 0.5;
+
+      lod.addLevel(g0, 0);
+      lod.addLevel(m1, 55);
+      lod.addLevel(m2, 115);
+      this.worldGroup.add(lod);
+      heroLods.push(lod);
+      buildingCollision.push({ x: spec.x, z: spec.z, hx: spec.w * 0.5, hz: spec.d * 0.5, h: spec.h });
+    }
+    this.worldGroup.userData.heroLods = heroLods;
   }
 
   updateTimeOfDayMaterials(neonIntensity, windowIntensity) {
@@ -1251,6 +1305,15 @@ export class WorldBuilder {
       }
     }
     return { surface: 'dry', friction: 1.0 };
+  }
+
+  getFootstepSurfaceAt(x, z, inInterior = false) {
+    if (inInterior) return 'wood';
+    if (x < -123 && x > -135 && Math.abs(z) < 42) return 'wood'; // Marina pier boardwalk
+    if (x < -122) return 'sand'; // Beachfront & Coral Keys
+    if (x >= 60 && z >= 80 && Math.abs(x - 86) < 16 && Math.abs(z - 96) < 14) return 'metal'; // Sunfield hangar apron
+    if (Math.abs(x) < 28 && Math.abs(z) < 28 && Math.abs(x % ROAD_GAP) > 7 && Math.abs(z % ROAD_GAP) > 7) return 'grass';
+    return 'concrete';
   }
 
   toggleDoor(doorId) {

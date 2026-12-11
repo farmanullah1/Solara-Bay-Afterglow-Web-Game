@@ -285,7 +285,7 @@ export class BulletSystem {
     this._spawnTracer(origin, bestHit.point);
 
     if (bestHit.type !== 'none') {
-      if (this.decals) {
+      if (this.decals && (bestHit.type === 'world' || bestHit.type === 'prop' || bestHit.type === 'vehicle' || bestHit.type === 'police')) {
         this.decals.addPoint(bestHit.point.x, bestHit.point.y, bestHit.point.z, bestHit.normal);
       }
       if (this.particles && (bestHit.type === 'world' || bestHit.type === 'vehicle' || bestHit.type === 'police' || bestHit.type === 'prop')) {

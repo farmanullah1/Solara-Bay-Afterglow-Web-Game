@@ -67,6 +67,27 @@ export const QUALITY_PRESETS = {
     motionBlurEnabled: false,
     dofEnabled: false,
   },
+  ultra: {
+    pixelRatio: 100,
+    shadows: true,
+    shadowResolution: 2048,
+    shadowDistance: 220,
+    aoQuality: 'full',
+    reflectionQuality: 'ssr',
+    aaMode: 'smaa',
+    textureQuality: 'high',
+    lodDistance: 190,
+    entityDensity: 100,
+    particleBudget: 100,
+    waterQuality: 'medium',
+    ssaoEnabled: true,
+    ssrEnabled: true,
+    bloomEnabled: true,
+    filmGrainEnabled: true,
+    chromaticAberrationEnabled: true,
+    motionBlurEnabled: false,
+    dofEnabled: false,
+  },
 };
 
 export class SettingsSystem {
@@ -83,14 +104,22 @@ export class SettingsSystem {
       ...QUALITY_PRESETS.medium,
       telemetryHud: false,
       volumeMaster: 100,
+      volumeMusic: 100,
+      volumeRadio: 75,
+      volumeAmbience: 100,
       volumeSfx: 100,
       volumeVehicle: 100,
       muteVehicle: false,
-      volumeRadio: 75,
+      volumeVoice: 100,
+      volumeUi: 100,
       subtitles: true,
+      subtitleSpeakers: true,
+      subtitleSize: 'medium',
+      subtitleBgOpacity: 72,
       highContrast: false,
       reducedMotion: false,
       uiScale: 100,
+      touchControlsMode: 'auto',
       difficulty: 'normal',
       neonIntensity: 100,
       cameraSensitivity: 100,
@@ -331,40 +360,48 @@ export class SettingsSystem {
       this.save();
     });
 
-    // Audio
-    on(this.ui.sliderVolumeMaster, 'input', (e) => {
-      this.settings.volumeMaster = parseInt(e.target.value, 10);
-      if (this.ui.settingVolumeMaster) this.ui.settingVolumeMaster.textContent = `${this.settings.volumeMaster}%`;
-      this._applyAudio();
-      this.save();
-    });
-    on(this.ui.sliderVolumeSfx, 'input', (e) => {
-      this.settings.volumeSfx = parseInt(e.target.value, 10);
-      if (this.ui.settingVolumeSfx) this.ui.settingVolumeSfx.textContent = `${this.settings.volumeSfx}%`;
-      this._applyAudio();
-      this.save();
-    });
-    on(this.ui.sliderVolumeVehicle, 'input', (e) => {
-      this.settings.volumeVehicle = parseInt(e.target.value, 10);
-      if (this.ui.settingVolumeVehicle) this.ui.settingVolumeVehicle.textContent = `${this.settings.volumeVehicle}%`;
-      this._applyAudio();
-      this.save();
-    });
+    // Audio (8 independent buses)
+    const bindBusSlider = (slider, label, prop) => {
+      on(slider, 'input', (e) => {
+        this.settings[prop] = parseInt(e.target.value, 10);
+        if (label) label.textContent = `${this.settings[prop]}%`;
+        this._applyAudio();
+        this.save();
+      });
+    };
+    bindBusSlider(this.ui.sliderVolumeMaster, this.ui.settingVolumeMaster, 'volumeMaster');
+    bindBusSlider(this.ui.sliderVolumeMusic, this.ui.settingVolumeMusic, 'volumeMusic');
+    bindBusSlider(this.ui.sliderVolumeRadio, this.ui.settingVolumeRadio, 'volumeRadio');
+    bindBusSlider(this.ui.sliderVolumeAmbience, this.ui.settingVolumeAmbience, 'volumeAmbience');
+    bindBusSlider(this.ui.sliderVolumeSfx, this.ui.settingVolumeSfx, 'volumeSfx');
+    bindBusSlider(this.ui.sliderVolumeVehicle, this.ui.settingVolumeVehicle, 'volumeVehicle');
+    bindBusSlider(this.ui.sliderVolumeVoice, this.ui.settingVolumeVoice, 'volumeVoice');
+    bindBusSlider(this.ui.sliderVolumeUi, this.ui.settingVolumeUi, 'volumeUi');
     on(this.ui.toggleMuteVehicle, 'change', (e) => {
       this.settings.muteVehicle = e.target.checked;
       this._applyAudio();
       this.save();
     });
-    on(this.ui.sliderVolumeRadio, 'input', (e) => {
-      this.settings.volumeRadio = parseInt(e.target.value, 10);
-      if (this.ui.settingVolumeRadio) this.ui.settingVolumeRadio.textContent = `${this.settings.volumeRadio}%`;
-      this._applyAudio();
-      this.save();
-    });
 
-    // Accessibility
+    // Accessibility & Subtitles
     on(this.ui.toggleSubtitles, 'change', (e) => {
       this.settings.subtitles = e.target.checked;
+      this._applyAccessibility();
+      this.save();
+    });
+    on(this.ui.toggleSubtitleSpeakers, 'change', (e) => {
+      this.settings.subtitleSpeakers = e.target.checked;
+      this._applyAccessibility();
+      this.save();
+    });
+    on(this.ui.selectSubtitleSize, 'change', (e) => {
+      this.settings.subtitleSize = e.target.value;
+      this._applyAccessibility();
+      this.save();
+    });
+    on(this.ui.sliderSubtitleOpacity, 'input', (e) => {
+      this.settings.subtitleBgOpacity = parseInt(e.target.value, 10);
+      if (this.ui.settingSubtitleOpacity) this.ui.settingSubtitleOpacity.textContent = `${this.settings.subtitleBgOpacity}%`;
       this._applyAccessibility();
       this.save();
     });
@@ -383,6 +420,13 @@ export class SettingsSystem {
       this.settings.uiScale = parseInt(e.target.value, 10);
       if (this.ui.settingUiScale) this.ui.settingUiScale.textContent = `${this.settings.uiScale}%`;
       this._applyUiScale();
+      this.save();
+    });
+    on(this.ui.selectTouchControls, 'change', (e) => {
+      this.settings.touchControlsMode = e.target.value;
+      if (this.app && this.app.touchControls) {
+        this.app.touchControls.setMode(e.target.value);
+      }
       this.save();
     });
 
@@ -470,20 +514,33 @@ export class SettingsSystem {
     if (this.ui.toggleDof) this.ui.toggleDof.checked = Boolean(s.dofEnabled);
     if (this.ui.toggleTelemetryHud) this.ui.toggleTelemetryHud.checked = Boolean(s.telemetryHud);
 
-    if (this.ui.sliderVolumeMaster) this.ui.sliderVolumeMaster.value = String(s.volumeMaster);
-    if (this.ui.settingVolumeMaster) this.ui.settingVolumeMaster.textContent = `${s.volumeMaster}%`;
-    if (this.ui.sliderVolumeSfx) this.ui.sliderVolumeSfx.value = String(s.volumeSfx);
-    if (this.ui.settingVolumeSfx) this.ui.settingVolumeSfx.textContent = `${s.volumeSfx}%`;
+    if (this.ui.sliderVolumeMaster) this.ui.sliderVolumeMaster.value = String(s.volumeMaster ?? 100);
+    if (this.ui.settingVolumeMaster) this.ui.settingVolumeMaster.textContent = `${s.volumeMaster ?? 100}%`;
+    if (this.ui.sliderVolumeMusic) this.ui.sliderVolumeMusic.value = String(s.volumeMusic ?? 100);
+    if (this.ui.settingVolumeMusic) this.ui.settingVolumeMusic.textContent = `${s.volumeMusic ?? 100}%`;
+    if (this.ui.sliderVolumeRadio) this.ui.sliderVolumeRadio.value = String(s.volumeRadio ?? 75);
+    if (this.ui.settingVolumeRadio) this.ui.settingVolumeRadio.textContent = `${s.volumeRadio ?? 75}%`;
+    if (this.ui.sliderVolumeAmbience) this.ui.sliderVolumeAmbience.value = String(s.volumeAmbience ?? 100);
+    if (this.ui.settingVolumeAmbience) this.ui.settingVolumeAmbience.textContent = `${s.volumeAmbience ?? 100}%`;
+    if (this.ui.sliderVolumeSfx) this.ui.sliderVolumeSfx.value = String(s.volumeSfx ?? 100);
+    if (this.ui.settingVolumeSfx) this.ui.settingVolumeSfx.textContent = `${s.volumeSfx ?? 100}%`;
     if (this.ui.sliderVolumeVehicle) this.ui.sliderVolumeVehicle.value = String(s.volumeVehicle ?? 100);
     if (this.ui.settingVolumeVehicle) this.ui.settingVolumeVehicle.textContent = `${s.volumeVehicle ?? 100}%`;
     if (this.ui.toggleMuteVehicle) this.ui.toggleMuteVehicle.checked = Boolean(s.muteVehicle);
-    if (this.ui.sliderVolumeRadio) this.ui.sliderVolumeRadio.value = String(s.volumeRadio ?? 75);
-    if (this.ui.settingVolumeRadio) this.ui.settingVolumeRadio.textContent = `${s.volumeRadio ?? 75}%`;
+    if (this.ui.sliderVolumeVoice) this.ui.sliderVolumeVoice.value = String(s.volumeVoice ?? 100);
+    if (this.ui.settingVolumeVoice) this.ui.settingVolumeVoice.textContent = `${s.volumeVoice ?? 100}%`;
+    if (this.ui.sliderVolumeUi) this.ui.sliderVolumeUi.value = String(s.volumeUi ?? 100);
+    if (this.ui.settingVolumeUi) this.ui.settingVolumeUi.textContent = `${s.volumeUi ?? 100}%`;
     if (this.ui.toggleSubtitles) this.ui.toggleSubtitles.checked = Boolean(s.subtitles);
+    if (this.ui.toggleSubtitleSpeakers) this.ui.toggleSubtitleSpeakers.checked = s.subtitleSpeakers !== false;
+    if (this.ui.selectSubtitleSize) this.ui.selectSubtitleSize.value = s.subtitleSize || 'medium';
+    if (this.ui.sliderSubtitleOpacity) this.ui.sliderSubtitleOpacity.value = String(s.subtitleBgOpacity ?? 72);
+    if (this.ui.settingSubtitleOpacity) this.ui.settingSubtitleOpacity.textContent = `${s.subtitleBgOpacity ?? 72}%`;
     if (this.ui.toggleHighContrast) this.ui.toggleHighContrast.checked = Boolean(s.highContrast);
     if (this.ui.toggleReducedMotion) this.ui.toggleReducedMotion.checked = Boolean(s.reducedMotion);
     if (this.ui.sliderUiScale) this.ui.sliderUiScale.value = String(s.uiScale);
     if (this.ui.settingUiScale) this.ui.settingUiScale.textContent = `${s.uiScale}%`;
+    if (this.ui.selectTouchControls) this.ui.selectTouchControls.value = s.touchControlsMode || 'auto';
     if (this.ui.selectDifficulty) this.ui.selectDifficulty.value = s.difficulty;
     if (this.ui.sliderCamSensitivity) this.ui.sliderCamSensitivity.value = String(s.cameraSensitivity ?? 100);
     if (this.ui.settingCamSensitivity) this.ui.settingCamSensitivity.textContent = `${s.cameraSensitivity ?? 100}%`;
@@ -534,14 +591,19 @@ export class SettingsSystem {
     const diag = {
       app: 'Solara Bay: Afterglow',
       version: '0.1.0',
+      buildHash: snapshot?.buildHash || 'sb-afterglow-v6-0.1.0',
       timestamp: new Date().toISOString(),
       telemetry: snapshot,
       settings: this.settings,
       saveSchemaVersion: 2,
       fps: this.app ? this.app.lastFps : null,
+      recentErrors: typeof window !== 'undefined' && Array.isArray(window.__solaraErrorLog)
+        ? [...window.__solaraErrorLog]
+        : [],
     };
     this._downloadJson('solara-bay-diagnostics.json', diag);
     if (this.app && this.app.hud) this.app.hud.toast('DIAGNOSTICS EXPORTED');
+    return diag;
   }
 
   updateTelemetrySummary() {
@@ -708,29 +770,47 @@ export class SettingsSystem {
   }
 
   _applyAudio() {
-    const master = this.settings.volumeMaster / 100;
-    const sfx = this.settings.volumeSfx / 100;
+    const master = (this.settings.volumeMaster ?? 100) / 100;
+    const music = (this.settings.volumeMusic ?? 100) / 100;
+    const radioVol = (this.settings.volumeRadio ?? 75) / 100;
+    const ambience = (this.settings.volumeAmbience ?? 100) / 100;
+    const sfx = (this.settings.volumeSfx ?? 100) / 100;
     const vehicleVol = (this.settings.volumeVehicle ?? 100) / 100;
     const vehicleMuted = Boolean(this.settings.muteVehicle);
-    const radioVol = (this.settings.volumeRadio ?? 75) / 100;
-    if (this.audio && this.audio.master && this.audio.master.gain) {
-      this.audio.master.gain.value = master * 0.45;
-    }
+    const voice = (this.settings.volumeVoice ?? 100) / 100;
+    const uiVol = (this.settings.volumeUi ?? 100) / 100;
+
     if (this.audio && typeof this.audio.setVehicleVolume === 'function') {
       this.audio.setVehicleVolume(vehicleVol);
       this.audio.setVehicleMuted(vehicleMuted);
     }
     if (this.app && this.app.audioManager) {
-      this.app.audioManager.setBusVolume('sfx', sfx);
+      this.app.audioManager.setBusVolume('master', master);
+      this.app.audioManager.setBusVolume('music', music);
+      this.app.audioManager.setBusVolume('radio', radioVol);
+      this.app.audioManager.setBusVolume('ambience', ambience);
+      this.app.audioManager.setBusVolume('worldSfx', sfx);
       this.app.audioManager.setBusVolume('vehicle', vehicleVol);
       this.app.audioManager.setBusMute('vehicle', vehicleMuted);
-      this.app.audioManager.setBusVolume('radio', radioVol);
+      this.app.audioManager.setBusVolume('voice', voice);
+      this.app.audioManager.setBusVolume('ui', uiVol);
     }
   }
 
   _applyAccessibility() {
     document.body.classList.toggle('high-contrast', this.settings.highContrast);
     document.body.classList.toggle('reduced-motion', this.settings.reducedMotion);
+    if (this.app && this.app.subtitleOverlay) {
+      this.app.subtitleOverlay.configure({
+        enabled: this.settings.subtitles !== false,
+        showSpeaker: this.settings.subtitleSpeakers !== false,
+        size: this.settings.subtitleSize || 'medium',
+        bgOpacity: (this.settings.subtitleBgOpacity ?? 72) / 100,
+      });
+    }
+    if (this.app && this.app.touchControls && typeof this.app.touchControls.setMode === 'function') {
+      this.app.touchControls.setMode(this.settings.touchControlsMode || 'auto');
+    }
   }
 
   _applyUiScale() {
@@ -753,12 +833,18 @@ export class SettingsSystem {
     }
     this.updateTelemetrySummary();
     this.panel.classList.remove('hidden');
-    if (this.app) this.app.paused = true;
+    if (this.app) {
+      this.app.paused = true;
+      if (this.app.focusManager) this.app.focusManager.activate(this.panel);
+    }
   }
 
   hide() {
     this.panel.classList.add('hidden');
-    if (this.app) this.app.paused = false;
+    if (this.app) {
+      this.app.paused = false;
+      if (this.app.focusManager) this.app.focusManager.deactivate(this.panel);
+    }
   }
 
   isVisible() {

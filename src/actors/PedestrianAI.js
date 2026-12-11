@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SeededRandom, SIM_SEEDS } from '../engine/SeededRandom.js';
 import { SpatialGrid2D } from '../engine/SpatialGrid.js';
 import { getDistrictDefinition } from '../world/DistrictRegistry.js';
-import { AI_STATES, canPerceiveTarget } from './AgentPerception.js';
+import { AI_STATES, canPerceiveTarget, resolveAgentTransition } from './AgentPerception.js';
 
 const v3v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -477,19 +477,26 @@ export class PedestrianAI {
         npc.district = curDistrict;
         const sched = getDistrictPedestrianSchedule(curDistrict, hour);
         const roll = this.rng.next();
-        if (roll < sched.walkBias * 0.72) {
+        const nextState = resolveAgentTransition({
+          currentState: npc.state,
+          role: 'civilian',
+          stateTimer: npc.stateTimer,
+          patrolBias: sched.walkBias,
+          randVal: roll,
+          missionCritical: npc.missionCritical,
+        });
+        if (nextState === STATE_PATROL) {
           npc.state = STATE_PATROL;
           npc.aiState = STATE_PATROL;
-          npc.isCrossing = false;
           npc.speed = (npc.baseSpeed || 0.9) * sched.paceMultiplier;
-          npc.stateTimer = this._rand(5, 11);
-          this.pickSidewalkTarget(npc);
-        } else if (roll < sched.walkBias) {
-          npc.state = STATE_PATROL;
-          npc.aiState = STATE_PATROL;
-          npc.speed = (npc.baseSpeed || 0.95) * sched.paceMultiplier;
-          npc.stateTimer = this._rand(5, 9);
-          this.pickCrosswalkTarget(npc);
+          if (roll < sched.walkBias * 0.72) {
+            npc.isCrossing = false;
+            npc.stateTimer = this._rand(5, 11);
+            this.pickSidewalkTarget(npc);
+          } else {
+            npc.stateTimer = this._rand(5, 9);
+            this.pickCrosswalkTarget(npc);
+          }
         } else {
           npc.state = STATE_IDLE;
           npc.aiState = STATE_IDLE;

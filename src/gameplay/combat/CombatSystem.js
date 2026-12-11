@@ -406,7 +406,11 @@ export class CombatSystem {
     // Play original procedural swing / gunshot sound & restrained visual feedback
     const sfx = weapon.sound || {};
     if (isRanged) {
-      audio.playBeep(sfx.freq || 175, sfx.type || 'sawtooth', sfx.duration || 0.085);
+      if (this.app?.audioManager && typeof this.app.audioManager.playGunshot3D === 'function') {
+        this.app.audioManager.playGunshot3D(weapon.id, this.app.player?.position);
+      } else {
+        audio.playBeep(sfx.freq || 175, sfx.type || 'sawtooth', sfx.duration || 0.085);
+      }
       const vis = this._getVisualIntensity();
       const reducedMotion = this._isReducedMotion();
       this.muzzleFlashTimer = reducedMotion ? 0.035 : 0.06;
@@ -546,7 +550,7 @@ export class CombatSystem {
       };
 
       for (const npc of npcs) {
-        if (npc.dead || npc.state === 'flee' || this._hitTargetsThisAttack.has(npc)) continue;
+        if (npc.dead || this._hitTargetsThisAttack.has(npc)) continue;
         const toTarget = v3(npc.position.x - playerPos.x, 0, npc.position.z - playerPos.z);
         const dist = toTarget.length();
         if (dist > hitRange) continue;
@@ -618,6 +622,11 @@ export class CombatSystem {
     npc.position.z += away.z * weapon.knockback;
 
     wantedSystem.addHeat(equipmentCatalog.combat.wantedOnAssault, npc.position, 'assault');
+    if (this.app?.playerState) {
+      this.app.playerState.wanted = wantedSystem.getLevel();
+      this.app.hud?.setWanted?.(this.app.playerState.wanted);
+      this.app.hud?.setLawStatus?.(wantedSystem.getHudSummary());
+    }
 
     if (newHealth <= 0) {
       npc.dead = true;
@@ -643,7 +652,7 @@ export class CombatSystem {
   }
 
   applyDamageToPolice(unit, weapon) {
-    const health = unit.mesh.userData.health || getTargetHealth('police');
+    const health = unit.mesh.userData.health ?? getTargetHealth('police');
     const newHealth = Math.max(0, health - weapon.damage);
     unit.mesh.userData.health = newHealth;
 
@@ -685,7 +694,14 @@ export class CombatSystem {
 
     const coverMult = this.coverSystem ? this.coverSystem.getDamageMultiplier() : 1.0;
     const multipliedAmount = amount * this.app.difficulty.damageMultiplier * coverMult;
-    this.app.playerState.health = Math.max(0, this.app.playerState.health - multipliedAmount);
+    const curArmor = Math.max(0, Number(this.app.playerState.armor || 0));
+    let remainingDamage = multipliedAmount;
+    if (curArmor > 0) {
+      const absorbed = Math.min(curArmor, remainingDamage * 0.75);
+      this.app.playerState.armor = Math.max(0, curArmor - absorbed);
+      remainingDamage = Math.max(0, remainingDamage - absorbed);
+    }
+    this.app.playerState.health = Math.max(0, this.app.playerState.health - remainingDamage);
     this.playerInvulnTimer = equipmentCatalog.combat.playerInvulnerabilityAfterHit;
     this.playerRegenDelayTimer = equipmentCatalog.combat.playerHealthRegenDelay;
     this.inCombat = true;
@@ -723,8 +739,10 @@ export class CombatSystem {
     this.coverSystem.exitCover();
 
     wantedSystem.setWanted(0);
+    if (this.app?.playerState) this.app.playerState.wanted = 0;
     if (this.app.police) this.app.police.deactivateAll();
     this.app.hud?.setWanted?.(0);
+    this.app.hud?.setLawStatus?.(wantedSystem.getHudSummary());
 
     if (this.app.playerState.inVehicle) {
       this.app.playerState.inVehicle = false;

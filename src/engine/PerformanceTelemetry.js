@@ -28,6 +28,12 @@ export class PerformanceTelemetry {
       ssaoMs: 0,
       bloomMs: 0,
     };
+    this.renderStats = {
+      drawCalls: 0,
+      triangles: 0,
+      geometries: 0,
+      textures: 0,
+    };
     this.gpuRenderer = 'Unknown WebGL GPU';
     this.isSoftwareGl = false;
     this.history = [];
@@ -51,9 +57,21 @@ export class PerformanceTelemetry {
     }
   }
 
+  recordRenderInfo(info) {
+    if (!info) return;
+    if (info.render) {
+      this.renderStats.drawCalls = info.render.calls || 0;
+      this.renderStats.triangles = info.render.triangles || 0;
+    }
+    if (info.memory) {
+      this.renderStats.geometries = info.memory.geometries || 0;
+      this.renderStats.textures = info.memory.textures || 0;
+    }
+  }
+
   getPercentiles() {
     if (this.count === 0) {
-      return { medianMs: 16.7, p95Ms: 16.7, p99Ms: 16.7, avgFps: 60, samples: 0 };
+      return { medianMs: 16.7, p95Ms: 16.7, p99Ms: 16.7, avgFps: 60, low1PctFps: 60, samples: 0 };
     }
     const arr = Array.from(this.samples.subarray(0, this.count)).sort((a, b) => a - b);
     const pick = (q) => arr[Math.min(arr.length - 1, Math.max(0, Math.floor((arr.length - 1) * q)))];
@@ -66,13 +84,28 @@ export class PerformanceTelemetry {
       p95Ms: Number(p95Ms.toFixed(2)),
       p99Ms: Number(p99Ms.toFixed(2)),
       avgFps: Math.round(1000 / Math.max(1, avgMs)),
+      low1PctFps: Math.round(1000 / Math.max(1, p99Ms)),
       samples: this.count,
     };
+  }
+
+  getRecentSeries(limit = 60) {
+    const out = [];
+    const n = Math.min(limit, this.count);
+    for (let i = 0; i < n; i++) {
+      const idx = (this.cursor - n + i + this.capacity) % this.capacity;
+      out.push(Number(this.samples[idx].toFixed(2)));
+    }
+    return out;
   }
 
   captureSnapshot(meta = {}) {
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
     const stats = this.getPercentiles();
+    const mem = typeof performance !== 'undefined' && performance.memory
+      ? Number((performance.memory.usedJSHeapSize / (1024 * 1024)).toFixed(2))
+      : null;
+
     const record = {
       timestamp: new Date().toISOString(),
       buildHash: BUILD_HASH,
@@ -99,6 +132,8 @@ export class PerformanceTelemetry {
         ssao: Number(this.passCosts.ssaoMs.toFixed(3)),
         bloom: Number(this.passCosts.bloomMs.toFixed(3)),
       },
+      renderStats: { ...this.renderStats },
+      jsHeapMB: mem,
     };
     this.history.push(record);
     if (this.history.length > 25) this.history.shift();

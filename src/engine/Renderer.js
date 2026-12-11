@@ -305,6 +305,27 @@ export class Renderer {
     if (this.postProcessor) this.postProcessor.resize(w, h);
   }
 
+  updateAdaptiveResolution(autoMode = false, nowMs = performance.now()) {
+    if (!autoMode || !this.renderer || this.contextLost) return false;
+    if (!this._lastAdaptiveAdjust) this._lastAdaptiveAdjust = 0;
+    if (nowMs - this._lastAdaptiveAdjust < 1800) return false;
+    const stats = this.telemetry.getPercentiles();
+    if (stats.samples < 45) return false;
+
+    let nextScale = this.renderScale;
+    if (stats.p95Ms > 24 && this.renderScale > 0.65) {
+      nextScale = Math.max(0.65, Number((this.renderScale - 0.05).toFixed(2)));
+    } else if (stats.p95Ms < 14.5 && this.renderScale < 1.0) {
+      nextScale = Math.min(1.0, Number((this.renderScale + 0.05).toFixed(2)));
+    }
+    if (nextScale !== this.renderScale) {
+      this._lastAdaptiveAdjust = nowMs;
+      this.setRenderScale(nextScale);
+      return true;
+    }
+    return false;
+  }
+
   render(deltaTime) {
     if (this.contextLost || !this.renderer) return;
     if (this.csm && this.shadowsEnabled) {
@@ -317,6 +338,7 @@ export class Renderer {
       this.renderer.render(this.scene, this.camera);
     }
     this.telemetry.recordFrame(performance.now() - startMs);
+    this.telemetry.recordRenderInfo(this.renderer.info);
   }
 
   async compileAsync() {

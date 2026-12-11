@@ -10,6 +10,9 @@ export const equipmentCatalog = {
       attackSpeed: 0.75,
       knockback: 1.5,
       staminaCost: 8,
+      comboMax: 3,
+      comboWindow: 0.55,
+      comboMultipliers: [1.0, 1.15, 1.4],
       combo: {
         maxHits: 3,
         window: 0.55,
@@ -81,6 +84,19 @@ export const equipmentCatalog = {
       attackSpeed: 0.35,
       knockback: 1.2,
       staminaCost: 4,
+      magazineSize: 15,
+      startReserveAmmo: 60,
+      maxReserveAmmo: 120,
+      reloadTime: 1.8,
+      ammoPackAmount: 30,
+      ammoPackCost: 80,
+      baseSpread: 0.022,
+      aimSpreadMult: 0.35,
+      moveSpreadBonus: 0.018,
+      recoilPitch: 0.024,
+      recoilYaw: 0.008,
+      muzzleScale: 0.9,
+      muzzleColor: 0xffcc66,
       ammo: {
         caliber: '9x19mm',
         capacity: 15,
@@ -128,6 +144,19 @@ export const equipmentCatalog = {
       attackSpeed: 0.095,
       knockback: 0.8,
       staminaCost: 3,
+      magazineSize: 30,
+      startReserveAmmo: 90,
+      maxReserveAmmo: 180,
+      reloadTime: 2.2,
+      ammoPackAmount: 30,
+      ammoPackCost: 80,
+      baseSpread: 0.036,
+      aimSpreadMult: 0.4,
+      moveSpreadBonus: 0.022,
+      recoilPitch: 0.016,
+      recoilYaw: 0.01,
+      muzzleScale: 0.85,
+      muzzleColor: 0xffaa44,
       ammo: {
         caliber: '9x19mm',
         capacity: 30,
@@ -175,6 +204,19 @@ export const equipmentCatalog = {
       attackSpeed: 1.1,
       knockback: 2.5,
       staminaCost: 6,
+      magazineSize: 10,
+      startReserveAmmo: 30,
+      maxReserveAmmo: 60,
+      reloadTime: 2.6,
+      ammoPackAmount: 20,
+      ammoPackCost: 150,
+      baseSpread: 0.01,
+      aimSpreadMult: 0.2,
+      moveSpreadBonus: 0.032,
+      recoilPitch: 0.042,
+      recoilYaw: 0.012,
+      muzzleScale: 1.25,
+      muzzleColor: 0xffdd55,
       ammo: {
         caliber: '7.62x39mm',
         capacity: 10,
@@ -280,4 +322,17 @@ export function getWeapon(weaponId) {
 
 export function getTargetHealth(targetType) {
   return equipmentCatalog.targetHealth[targetType] || 60;
+}
+
+export function createInitialAmmoState() {
+  const out = {};
+  for (const weapon of Object.values(equipmentCatalog.weapons)) {
+    if (weapon && weapon.type === 'ranged') {
+      out[weapon.id] = {
+        mag: weapon.magazineSize ?? weapon.ammo?.capacity ?? 12,
+        reserve: weapon.startReserveAmmo ?? weapon.ammo?.reserve ?? 36,
+      };
+    }
+  }
+  return out;
 }

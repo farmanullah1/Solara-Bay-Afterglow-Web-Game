@@ -3,16 +3,28 @@ import { CITY_LAYOUT } from '../../world/RoadNetwork.js';
 const MAP_WORLD_SIZE = 320;
 const MAP_HALF = CITY_LAYOUT.halfSize;
 
+export const DISCOVERABLE_LOCATIONS = [
+  { id: 'safehouse.marina-loft', name: 'Marina Loft', kind: 'safehouse', x: -110, z: 30 },
+  { id: 'safehouse.town-apartment', name: 'Town Apartment', kind: 'safehouse', x: 60, z: -80 },
+  { id: 'safehouse.heights-penthouse', name: 'Heights Penthouse', kind: 'safehouse', x: 110, z: 60 },
+  { id: 'garage.main', name: 'Solara Garage', kind: 'garage', x: -45, z: 2 },
+  { id: 'airstrip.sunfield', name: 'Sunfield Airstrip', kind: 'airstrip', x: 90, z: 94 },
+  { id: 'landmark.marina-pier', name: 'Marina Pier', kind: 'landmark', x: -128, z: -20 },
+  { id: 'landmark.sunset-club', name: 'Sunset Strip Club', kind: 'landmark', x: -30, z: -60 },
+  { id: 'landmark.tech-hub', name: 'Solara Tech Hub', kind: 'landmark', x: 92, z: -76 },
+];
+
 export class MapSystem {
   constructor(canvasEl, gameApp) {
     this.canvas = canvasEl;
     this.screen = canvasEl.closest('#map-screen') || document.getElementById('map-screen') || canvasEl.parentElement;
     this.ctx = canvasEl.getContext('2d');
     this.app = gameApp;
-    this.scale = 1; // pixels per world unit
-    this.offsetX = 0; // world units
+    this.scale = 1;
+    this.offsetX = 0;
     this.offsetY = 0;
     this.isDragging = false;
+    this.dragMoved = false;
     this.dragStart = { x: 0, y: 0 };
     this.zoom = 1;
     this.minZoom = 0.5;
@@ -21,10 +33,14 @@ export class MapSystem {
       'safehouse.marina-loft',
       'garage.main',
     ]);
+    this.gpsRoute = null; // { x, z, label }
+    this.cursor = { x: 0, z: 0 };
+
     this._boundWheel = this._onWheel.bind(this);
     this._boundMouseDown = this._onMouseDown.bind(this);
     this._boundMouseMove = this._onMouseMove.bind(this);
     this._boundMouseUp = this._onMouseUp.bind(this);
+    this._boundKeyDown = this._onKeyDown.bind(this);
     this._install();
   }
 
@@ -34,6 +50,7 @@ export class MapSystem {
     this.canvas.addEventListener('mousemove', this._boundMouseMove);
     this.canvas.addEventListener('mouseup', this._boundMouseUp);
     this.canvas.addEventListener('mouseleave', this._boundMouseUp);
+    window.addEventListener('keydown', this._boundKeyDown);
   }
 
   uninstall() {
@@ -42,17 +59,106 @@ export class MapSystem {
     this.canvas.removeEventListener('mousemove', this._boundMouseMove);
     this.canvas.removeEventListener('mouseup', this._boundMouseUp);
     this.canvas.removeEventListener('mouseleave', this._boundMouseUp);
+    window.removeEventListener('keydown', this._boundKeyDown);
+  }
+
+  discoverLocation(id) {
+    if (!id) return false;
+    const isNew = !this.discoveredLocations.has(id);
+    this.discoveredLocations.add(id);
+    return isNew;
+  }
+
+  checkDiscoveryNear(x, z, radius = 16) {
+    const newlyDiscovered = [];
+    for (const loc of DISCOVERABLE_LOCATIONS) {
+      if (this.discoveredLocations.has(loc.id)) continue;
+      if (Math.hypot(x - loc.x, z - loc.z) <= radius) {
+        this.discoveredLocations.add(loc.id);
+        newlyDiscovered.push(loc);
+      }
+    }
+    return newlyDiscovered;
+  }
+
+  getDiscoverables() {
+    return DISCOVERABLE_LOCATIONS.map((loc) => ({
+      ...loc,
+      discovered: this.discoveredLocations.has(loc.id),
+    }));
+  }
+
+  setGpsDestination(x, z, label = 'GPS Waypoint') {
+    const clampedX = Math.max(-165, Math.min(165, x));
+    const clampedZ = Math.max(-165, Math.min(165, z));
+    this.gpsRoute = { x: clampedX, z: clampedZ, label };
+    this.draw();
+    return this.gpsRoute;
+  }
+
+  clearGpsDestination() {
+    this.gpsRoute = null;
+    this.draw();
+  }
+
+  getGpsRoute() {
+    return this.gpsRoute;
+  }
+
+  _onKeyDown(e) {
+    if (!this.isVisible()) return;
+    const step = 18 / Math.max(0.5, this.zoom);
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      this.cursor.x = Math.max(-160, this.cursor.x - step);
+      this.offsetX = this.cursor.x * 0.45;
+      this.draw();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      this.cursor.x = Math.min(160, this.cursor.x + step);
+      this.offsetX = this.cursor.x * 0.45;
+      this.draw();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      this.cursor.z = Math.max(-160, this.cursor.z - step);
+      this.offsetY = this.cursor.z * 0.45;
+      this.draw();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      this.cursor.z = Math.min(160, this.cursor.z + step);
+      this.offsetY = this.cursor.z * 0.45;
+      this.draw();
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      this.zoom = Math.min(this.maxZoom, this.zoom + 0.25);
+      this.draw();
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      this.zoom = Math.max(this.minZoom, this.zoom - 0.25);
+      this.draw();
+    } else if (e.code === 'KeyC') {
+      e.preventDefault();
+      this.centerOnPlayer();
+    } else if ((e.code === 'Space' || e.code === 'Enter') && document.activeElement?.id !== 'map-close-button') {
+      e.preventDefault();
+      if (this.gpsRoute && Math.hypot(this.gpsRoute.x - this.cursor.x, this.gpsRoute.z - this.cursor.z) < 12) {
+        this.clearGpsDestination();
+        if (this.app?.hud) this.app.hud.toast('GPS WAYPOINT CLEARED');
+      } else {
+        this.setGpsDestination(this.cursor.x, this.cursor.z);
+        if (this.app?.hud) this.app.hud.toast('GPS ROUTE SET');
+      }
+    }
   }
 
   _onWheel(e) {
     e.preventDefault();
     const rect = this.canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
+    const mx = (e.clientX - rect.left) * (this.canvas.width / Math.max(1, rect.width));
+    const my = (e.clientY - rect.top) * (this.canvas.height / Math.max(1, rect.height));
     const beforeZoom = this.zoom;
     const delta = -e.deltaY * 0.001;
     this.zoom = Math.min(this.maxZoom, Math.max(this.minZoom, this.zoom + delta));
-    // Zoom toward mouse position
     const worldBefore = this.screenToWorld(mx, my);
     const scale = this.zoom / beforeZoom;
     this.offsetX = worldBefore.x - (worldBefore.x - this.offsetX) * scale;
@@ -62,6 +168,7 @@ export class MapSystem {
 
   _onMouseDown(e) {
     this.isDragging = true;
+    this.dragMoved = false;
     this.dragStart = { x: e.clientX, y: e.clientY, ox: this.offsetX, oy: this.offsetY };
   }
 
@@ -69,13 +176,29 @@ export class MapSystem {
     if (!this.isDragging) return;
     const dx = e.clientX - this.dragStart.x;
     const dy = e.clientY - this.dragStart.y;
-    const scale = this.canvas.width / MAP_WORLD_SIZE * this.zoom;
+    if (Math.hypot(dx, dy) > 4) this.dragMoved = true;
+    const scale = (this.canvas.width / MAP_WORLD_SIZE) * this.zoom;
     this.offsetX = this.dragStart.ox - dx / scale;
     this.offsetY = this.dragStart.oy - dy / scale;
     this.draw();
   }
 
-  _onMouseUp() {
+  _onMouseUp(e) {
+    if (this.isDragging && !this.dragMoved && e && e.type === 'mouseup') {
+      const rect = this.canvas.getBoundingClientRect();
+      const sx = (e.clientX - rect.left) * (this.canvas.width / Math.max(1, rect.width));
+      const sy = (e.clientY - rect.top) * (this.canvas.height / Math.max(1, rect.height));
+      const world = this.screenToWorld(sx, sy);
+      this.cursor.x = world.x;
+      this.cursor.z = world.y;
+      if (this.gpsRoute && Math.hypot(this.gpsRoute.x - world.x, this.gpsRoute.z - world.y) < 10) {
+        this.clearGpsDestination();
+        if (this.app?.hud) this.app.hud.toast('GPS WAYPOINT CLEARED');
+      } else {
+        this.setGpsDestination(world.x, world.y);
+        if (this.app?.hud) this.app.hud.toast('GPS ROUTE SET');
+      }
+    }
     this.isDragging = false;
   }
 
@@ -107,12 +230,23 @@ export class MapSystem {
       this.app.closeShop();
     }
     if (this.screen) this.screen.classList.remove('hidden');
+    if (this.app && typeof this.app.getFocusPosition === 'function') {
+      const p = this.app.getFocusPosition();
+      this.cursor.x = p.x;
+      this.cursor.z = p.z;
+    }
     this._fitToBounds();
     this.draw();
+    if (this.app && this.app.focusManager && this.screen) {
+      this.app.focusManager.activate(this.screen);
+    }
   }
 
   hide() {
     if (this.screen) this.screen.classList.add('hidden');
+    if (this.app && this.app.focusManager && this.screen) {
+      this.app.focusManager.deactivate(this.screen);
+    }
   }
 
   isVisible() {
@@ -132,7 +266,6 @@ export class MapSystem {
     const h = this.canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Background land
     ctx.fillStyle = '#142433';
     ctx.fillRect(0, 0, w, h);
 
@@ -143,12 +276,12 @@ export class MapSystem {
     const toScreenX = (x) => w / 2 + (x - ox) * scale;
     const toScreenY = (z) => h / 2 + (z - oy) * scale;
 
-    // Draw coastal bay water (west of waterEdgeX)
+    // Coastal bay water
     const waterRight = toScreenX(CITY_LAYOUT.waterEdgeX);
     ctx.fillStyle = '#092232';
     ctx.fillRect(0, 0, Math.max(0, waterRight), h);
 
-    // Draw Coral Keys islands
+    // Coral Keys islands
     ctx.fillStyle = '#c8af8c';
     for (const isl of CITY_LAYOUT.islands) {
       ctx.beginPath();
@@ -156,7 +289,7 @@ export class MapSystem {
       ctx.fill();
     }
 
-    // Draw coast promenade line
+    // Coast promenade
     ctx.strokeStyle = 'rgba(255,205,158,.24)';
     ctx.lineWidth = 3 * scale;
     ctx.beginPath();
@@ -164,7 +297,7 @@ export class MapSystem {
     ctx.lineTo(waterRight, h);
     ctx.stroke();
 
-    // Draw roads
+    // Roads
     ctx.strokeStyle = 'rgba(90,100,110,.5)';
     ctx.lineWidth = 10 * scale;
     ctx.lineCap = 'round';
@@ -174,7 +307,7 @@ export class MapSystem {
       ctx.beginPath(); ctx.moveTo(toScreenX(r), toScreenY(-MAP_HALF)); ctx.lineTo(toScreenX(r), toScreenY(MAP_HALF)); ctx.stroke();
     }
 
-    // Draw pedestrian cut-through alleys
+    // Pedestrian cut-through alleys
     ctx.strokeStyle = 'rgba(255,189,145,.55)';
     ctx.lineWidth = 3.5 * scale;
     for (const a of CITY_LAYOUT.alleys) {
@@ -185,7 +318,7 @@ export class MapSystem {
       ctx.beginPath(); ctx.moveTo(toScreenX(x1), toScreenY(z1)); ctx.lineTo(toScreenX(x2), toScreenY(z2)); ctx.stroke();
     }
 
-    // Draw lane dashes
+    // Lane dashes
     ctx.strokeStyle = 'rgba(245,211,166,.35)';
     ctx.lineWidth = 2.5 * scale;
     ctx.setLineDash([12 * scale, 10 * scale]);
@@ -196,7 +329,7 @@ export class MapSystem {
     }
     ctx.setLineDash([]);
 
-    // Draw actual building collision footprints from WorldBuilder (exact sync with 3D world)
+    // Building collision footprints
     const collisions = this.app && this.app.worldBuilder ? this.app.worldBuilder.getBuildingCollision() : [];
     ctx.fillStyle = 'rgba(220,185,165,.22)';
     for (const b of collisions) {
@@ -208,69 +341,56 @@ export class MapSystem {
       ctx.fillRect(sx - sw / 2, sy - sh / 2, sw, sh);
     }
 
-    // Draw boat launch slips
+    // Boat launch slips
     ctx.fillStyle = '#5eead4';
     for (const lz of CITY_LAYOUT.boatLaunches) {
-      const sx = toScreenX(lz.x);
-      const sy = toScreenY(lz.z);
-      ctx.fillRect(sx - 5 * scale, sy - 4 * scale, 10 * scale, 8 * scale);
+      ctx.fillRect(toScreenX(lz.x) - 5 * scale, toScreenY(lz.z) - 4 * scale, 10 * scale, 8 * scale);
     }
 
-    // Draw 7 district labels
-    ctx.fillStyle = 'rgba(255,224,198,.48)';
-    ctx.font = `700 ${Math.max(8, Math.round(9 * scale))}px 'DM Mono',monospace`;
-    ctx.textAlign = 'center';
+    // District boundaries & labels
     for (const d of Object.values(CITY_LAYOUT.districts)) {
-      const cx = (d.bounds.minX + d.bounds.maxX) * 0.5;
-      const cz = (d.bounds.minZ + d.bounds.maxZ) * 0.5;
-      ctx.fillText(d.name, toScreenX(cx), toScreenY(cz));
+      const x1 = toScreenX(d.bounds.minX);
+      const y1 = toScreenY(d.bounds.minZ);
+      const x2 = toScreenX(d.bounds.maxX);
+      const y2 = toScreenY(d.bounds.maxZ);
+      ctx.strokeStyle = 'rgba(255,205,158,.18)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = 'rgba(255,224,198,.58)';
+      ctx.font = `700 ${Math.max(8, Math.round(9 * scale))}px 'DM Mono',monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(d.name, (x1 + x2) * 0.5, (y1 + y2) * 0.5);
     }
 
-    // Draw safehouses
-    const safehouses = [
-      { id: 'safehouse.marina-loft', pos: [-110, 30], name: 'Marina Loft' },
-      { id: 'safehouse.town-apartment', pos: [60, -80], name: 'Town Apartment' },
-      { id: 'safehouse.heights-penthouse', pos: [110, 60], name: 'Heights Penthouse' },
-    ];
-    for (const sh of safehouses) {
-      const owned = this.app.economy && this.app.economy.ownsSafehouse(sh.id);
-      const [sx, sy] = [toScreenX(sh.pos[0]), toScreenY(sh.pos[1])];
-      ctx.fillStyle = owned ? '#4ade80' : '#ffbd91';
-      ctx.beginPath(); ctx.arc(sx, sy, 5 * scale, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1 * scale; ctx.stroke();
-      if (this.discoveredLocations.has(sh.id) || owned) {
-        ctx.fillStyle = '#fff';
-        ctx.font = `10px 'DM Mono',monospace`;
-        ctx.textAlign = 'center';
-        ctx.fillText(sh.name, sx, sy - 10 * scale);
-      }
+    // Discoverable locations, safehouses, garage & airstrip
+    for (const loc of DISCOVERABLE_LOCATIONS) {
+      const discovered = this.discoveredLocations.has(loc.id)
+        || (loc.kind === 'safehouse' && this.app.economy && this.app.economy.ownsSafehouse(loc.id));
+      const sx = toScreenX(loc.x);
+      const sy = toScreenY(loc.z);
+      ctx.fillStyle = loc.kind === 'safehouse'
+        ? (discovered ? '#4ade80' : 'rgba(255,189,145,.55)')
+        : loc.kind === 'garage'
+          ? '#ffd2a4'
+          : loc.kind === 'airstrip'
+            ? '#7dd3fc'
+            : (discovered ? '#ffe0c6' : 'rgba(255,255,255,.35)');
+      ctx.beginPath();
+      ctx.arc(sx, sy, (discovered ? 5.5 : 4) * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1 * scale;
+      ctx.stroke();
+      ctx.fillStyle = discovered ? '#fff' : 'rgba(255,255,255,.5)';
+      ctx.font = `10px 'DM Mono',monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(discovered ? loc.name : 'Undiscovered', sx, sy - 10 * scale);
     }
 
-    // Draw garage
-    const [gx, gy] = [toScreenX(-45), toScreenY(2)];
-    ctx.fillStyle = '#ffd2a4';
-    ctx.beginPath(); ctx.arc(gx, gy, 6 * scale, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1 * scale; ctx.stroke();
-    ctx.fillStyle = '#fff';
-    ctx.font = `10px 'DM Mono',monospace`;
-    ctx.textAlign = 'center';
-    ctx.fillText('Garage', gx, gy - 10 * scale);
-
-    // Draw Sunfield runway tarmac & seaplane marker
-    ctx.fillStyle = 'rgba(40,48,59,0.85)';
-    ctx.fillRect(toScreenX(63), toScreenY(84), 58 * scale, 20 * scale);
-    ctx.strokeStyle = 'rgba(255,228,184,0.6)';
-    ctx.lineWidth = 1.5 * scale;
-    ctx.strokeRect(toScreenX(63), toScreenY(84), 58 * scale, 20 * scale);
-    if (this.app && this.app.planeMesh) {
-      const [ax, ay] = [toScreenX(this.app.planeMesh.position.x), toScreenY(this.app.planeMesh.position.z)];
-      ctx.fillStyle = '#7dd3fc';
-      ctx.beginPath(); ctx.arc(ax, ay, 5 * scale, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.fillText('Airstrip', ax, ay - 9 * scale);
-    }
-
-    // Draw mission contact
+    // Mission contact
     const contact = this.app.mission.getContactPosition();
     if (contact && !this.app.mission.isActive()) {
       const [cx, cy] = [toScreenX(contact[0]), toScreenY(contact[1])];
@@ -283,20 +403,42 @@ export class MapSystem {
       ctx.fillText('Contact', cx, cy - 10 * scale);
     }
 
-    // Draw active mission objective line + marker
+    const focus = this.app.getFocusPosition();
+    const [fx, fy] = [toScreenX(focus.x), toScreenY(focus.z)];
+
+    // User-selected GPS route
+    if (this.gpsRoute) {
+      const [gx, gy] = [toScreenX(this.gpsRoute.x), toScreenY(this.gpsRoute.z)];
+      ctx.strokeStyle = 'rgba(94,234,212,.85)';
+      ctx.lineWidth = 2.5 * scale;
+      ctx.setLineDash([7 * scale, 5 * scale]);
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(gx, fy);
+      ctx.lineTo(gx, gy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#5eead4';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 6 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5 * scale;
+      ctx.stroke();
+      ctx.fillStyle = '#5eead4';
+      ctx.fillText('GPS', gx, gy - 10 * scale);
+    }
+
+    // Active mission objective line + marker
     if (this.app.mission.isActive()) {
       const obj = this.app.mission.getCurrentObjective();
       if (obj) {
         const [ox2, oy2] = [toScreenX(obj.position.x), toScreenY(obj.position.z)];
-        const focus = this.app.getFocusPosition();
-        const [fx, fy] = [toScreenX(focus.x), toScreenY(focus.z)];
-        // GPS line
-        ctx.strokeStyle = 'rgba(183,160,255,.5)';
+        ctx.strokeStyle = 'rgba(183,160,255,.55)';
         ctx.lineWidth = 2 * scale;
         ctx.setLineDash([10 * scale, 8 * scale]);
         ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(ox2, oy2); ctx.stroke();
         ctx.setLineDash([]);
-        // Objective marker
         ctx.fillStyle = '#b7a0ff';
         ctx.beginPath(); ctx.arc(ox2, oy2, 7 * scale, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * scale; ctx.stroke();
@@ -307,26 +449,31 @@ export class MapSystem {
       }
     }
 
-    // Draw player
-    const focus = this.app.getFocusPosition();
+    // Keyboard navigation reticle
+    const [curX, curY] = [toScreenX(this.cursor.x), toScreenY(this.cursor.z)];
+    ctx.strokeStyle = 'rgba(255,224,198,.75)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(curX - 7, curY); ctx.lineTo(curX + 7, curY);
+    ctx.moveTo(curX, curY - 7); ctx.lineTo(curX, curY + 7);
+    ctx.stroke();
+
+    // Player chevron
     const yaw = this.app.playerState.inVehicle ? this.app.carState.yaw : this.app.playerState.yaw;
-    const [px, py] = [toScreenX(focus.x), toScreenY(focus.z)];
     ctx.fillStyle = '#ffe0c6';
     ctx.beginPath();
-    ctx.moveTo(px - 4 * scale, py + 4 * scale);
-    ctx.lineTo(px + 4 * scale, py + 4 * scale);
-    ctx.lineTo(px, py - 6 * scale);
+    ctx.moveTo(fx - 4 * scale, fy + 4 * scale);
+    ctx.lineTo(fx + 4 * scale, fy + 4 * scale);
+    ctx.lineTo(fx, fy - 6 * scale);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * scale; ctx.stroke();
-    // Direction indicator
     const dirLen = 14 * scale;
     ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(px + Math.sin(yaw) * dirLen, py - Math.cos(yaw) * dirLen);
+    ctx.moveTo(fx, fy);
+    ctx.lineTo(fx + Math.sin(yaw) * dirLen, fy - Math.cos(yaw) * dirLen);
     ctx.strokeStyle = '#ffe0c6'; ctx.lineWidth = 2 * scale; ctx.stroke();
 
-    // Border
     ctx.strokeStyle = 'rgba(255,255,255,.25)';
     ctx.lineWidth = 2;
     ctx.strokeRect(0, 0, w, h);
@@ -336,6 +483,8 @@ export class MapSystem {
     const focus = this.app.getFocusPosition();
     this.offsetX = focus.x;
     this.offsetY = focus.z;
+    this.cursor.x = focus.x;
+    this.cursor.z = focus.z;
     this.draw();
   }
 }

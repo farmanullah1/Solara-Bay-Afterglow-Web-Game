@@ -1,22 +1,37 @@
-const ctx = new (window.AudioContext || window.webkitAudioContext)();
+const AudioCtx = typeof window !== 'undefined'
+  ? (window.AudioContext || window.webkitAudioContext)
+  : null;
+const ctx = AudioCtx ? new AudioCtx() : null;
 let started = false;
 
 function ensureStarted() {
-  if (!started && typeof ctx.resume === 'function') {
-    ctx.resume();
-    started = true;
+  if (!ctx || !started) return false;
+  if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+    ctx.resume().catch(() => {});
   }
+  return true;
 }
 
 export class AudioSystem {
   constructor() {
     this.enabled = true;
-    this.vehicleBus = typeof ctx.createGain === 'function' ? ctx.createGain() : null;
+    this.paused = false;
+    this.vehicleBus = ctx && typeof ctx.createGain === 'function' ? ctx.createGain() : null;
+    this.sfxBus = ctx && typeof ctx.createGain === 'function' ? ctx.createGain() : null;
+    this.uiBus = ctx && typeof ctx.createGain === 'function' ? ctx.createGain() : null;
     this.vehicleVolume = 1.0;
     this.vehicleMuted = false;
-    if (this.vehicleBus) {
+    if (this.vehicleBus && ctx) {
       this.vehicleBus.gain.value = 1.0;
       this.vehicleBus.connect(ctx.destination);
+    }
+    if (this.sfxBus && ctx) {
+      this.sfxBus.gain.value = 1.0;
+      this.sfxBus.connect(ctx.destination);
+    }
+    if (this.uiBus && ctx) {
+      this.uiBus.gain.value = 1.0;
+      this.uiBus.connect(ctx.destination);
     }
 
     this.engineOsc = null;
@@ -33,17 +48,47 @@ export class AudioSystem {
   }
 
   start() {
-    ensureStarted();
+    started = true;
+    if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      ctx.resume().catch(() => {});
+    }
+  }
+
+  setMasterOutput(vehicleGain = null, sfxGain = null, uiGain = null) {
+    if (!ctx) return;
+    if (this.vehicleBus && vehicleGain) {
+      try { this.vehicleBus.disconnect(); this.vehicleBus.connect(vehicleGain); } catch {}
+    }
+    if (this.sfxBus && sfxGain) {
+      try { this.sfxBus.disconnect(); this.sfxBus.connect(sfxGain); } catch {}
+    }
+    if (this.uiBus && uiGain) {
+      try { this.uiBus.disconnect(); this.uiBus.connect(uiGain); } catch {}
+    }
+  }
+
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    this._syncVehicleBus();
+    if (this.paused) {
+      this.stopEngine();
+      this.setSiren(false);
+      this.setTireScreech(false);
+    }
   }
 
   _getVehicleOut() {
-    return this.vehicleBus || ctx.destination;
+    return this.vehicleBus || (ctx ? ctx.destination : null);
+  }
+
+  _getUiOut() {
+    return this.uiBus || (ctx ? ctx.destination : null);
   }
 
   _syncVehicleBus() {
     if (!this.vehicleBus) return;
-    const effective = this.enabled && !this.vehicleMuted ? this.vehicleVolume : 0;
-    if (typeof this.vehicleBus.gain.setTargetAtTime === 'function') {
+    const effective = this.enabled && !this.paused && !this.vehicleMuted ? this.vehicleVolume : 0;
+    if (ctx && typeof this.vehicleBus.gain.setTargetAtTime === 'function') {
       this.vehicleBus.gain.setTargetAtTime(effective, ctx.currentTime || 0, 0.04);
     }
     this.vehicleBus.gain.value = effective;
@@ -70,8 +115,7 @@ export class AudioSystem {
 
   // Engine sound: pitch scales with normalized RPM and vehicle class pitchScale
   setEngine(speed, active, rpm = null, pitchScale = 1.0) {
-    if (!this.enabled) return;
-    ensureStarted();
+    if (!this.enabled || this.paused || !ctx || !ensureStarted()) return;
 
     if (!this.engineOsc) {
       this.engineOsc = ctx.createOscillator();
@@ -95,26 +139,26 @@ export class AudioSystem {
       const base = 68 * (pitchScale || 1.0);
       const pitch = base + normRpm * 175 * (pitchScale || 1.0) + Math.abs(speed) * 1.4;
       this.lastEnginePitch = pitch;
-      this.engineOsc.frequency.setTargetAtTime(pitch, ctx.currentTime, 0.05);
-      this.engineSubOsc.frequency.setTargetAtTime(pitch * 0.5, ctx.currentTime, 0.05);
+      this.engineOsc.frequency.setTargetAtTime(pitch, ctx.currentTime || 0, 0.05);
+      this.engineSubOsc.frequency.setTargetAtTime(pitch * 0.5, ctx.currentTime || 0, 0.05);
       const targetGain = 0.028 + normRpm * 0.11;
-      this.engineGain.gain.setTargetAtTime(Math.min(0.16, targetGain), ctx.currentTime, 0.05);
+      this.engineGain.gain.setTargetAtTime(Math.min(0.16, targetGain), ctx.currentTime || 0, 0.05);
     } else {
       this.lastEnginePitch = 0;
-      this.engineGain.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
+      this.engineGain.gain.setTargetAtTime(0, ctx.currentTime || 0, 0.1);
     }
   }
 
   stopEngine() {
-    if (this.engineGain) {
-      this.engineGain.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
+    if (this.engineGain && ctx) {
+      this.engineGain.gain.setTargetAtTime(0, ctx.currentTime || 0, 0.1);
     }
   }
 
   // Siren sound: alternating high/low tones
   setSiren(active) {
-    if (!this.enabled) return;
-    ensureStarted();
+    if (!this.enabled || !ctx) return;
+    if (active && (this.paused || !ensureStarted())) return;
 
     if (active) {
       if (!this.sirenOsc1) {
@@ -130,17 +174,17 @@ export class AudioSystem {
         this.sirenOsc1.start();
         this.sirenOsc2.start();
       }
-      this.sirenGain.gain.setTargetAtTime(0.075, ctx.currentTime, 0.05);
+      this.sirenGain.gain.setTargetAtTime(0.075, ctx.currentTime || 0, 0.05);
     } else if (this.sirenGain) {
-      this.sirenGain.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
+      this.sirenGain.gain.setTargetAtTime(0, ctx.currentTime || 0, 0.1);
     }
   }
 
   updateSiren(dt) {
-    if (!this.enabled || !this.sirenOsc1 || !this.sirenGain) return;
+    if (!this.enabled || this.paused || !ctx || !this.sirenOsc1 || !this.sirenGain) return;
     if (this.sirenGain.gain.value < 0.01) return;
 
-    const now = ctx.currentTime;
+    const now = ctx.currentTime || 0;
     this.sirenTone += dt;
     if (this.sirenTone > 0.35) {
       this.sirenTone = 0;
@@ -153,8 +197,7 @@ export class AudioSystem {
 
   // Collision sound: noise burst via buffer (routed via vehicleBus)
   playImpact() {
-    if (!this.enabled || typeof ctx.createBuffer !== 'function') return;
-    ensureStarted();
+    if (!this.enabled || this.paused || !ctx || typeof ctx.createBuffer !== 'function' || !ensureStarted()) return;
     const bufferSize = Math.max(1, Math.floor((ctx.sampleRate || 44100) * 0.1));
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate || 44100);
     const data = buffer.getChannelData(0);
@@ -168,26 +211,25 @@ export class AudioSystem {
     noise.start();
   }
 
-  // UI feedback beep
+  // UI feedback beep (routed via uiBus)
   playBeep(freq = 800, type = 'sine', duration = 0.1) {
-    if (!this.enabled) return;
-    ensureStarted();
+    if (!this.enabled || !ctx || !ensureStarted()) return;
+    const now = ctx.currentTime || 0;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    gain.gain.setValueAtTime(0.05, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.05, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this._getUiOut());
     osc.start();
-    osc.stop(ctx.currentTime + duration);
+    osc.stop(now + duration);
   }
 
   playHorn() {
-    if (!this.enabled) return;
-    ensureStarted();
-    const now = ctx.currentTime;
+    if (!this.enabled || this.paused || !ctx || !ensureStarted()) return;
+    const now = ctx.currentTime || 0;
     for (const freq of [392, 493.88]) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -203,9 +245,10 @@ export class AudioSystem {
   }
 
   setTireScreech(active, intensity = 1.0) {
-    if (!this.enabled) return;
-    ensureStarted();
+    if (!this.enabled || !ctx) return;
+    if (active && (this.paused || !ensureStarted())) return;
     if (!this.screechOsc) {
+      if (!active) return;
       this.screechOsc = ctx.createOscillator();
       this.screechOsc.type = 'sawtooth';
       this.screechOsc.frequency.value = 920;
@@ -225,13 +268,13 @@ export class AudioSystem {
       this.screechOsc.start();
     }
     const lvl = active ? 0.045 * Math.max(0.25, Math.min(1.4, intensity)) : 0;
-    this.screechGain.gain.setTargetAtTime(lvl, ctx.currentTime, 0.04);
+    this.screechGain.gain.setTargetAtTime(lvl, ctx.currentTime || 0, 0.04);
   }
 
   setEnabled(enabled) {
-    this.enabled = enabled;
+    this.enabled = Boolean(enabled);
     this._syncVehicleBus();
-    if (!enabled) {
+    if (!this.enabled) {
       this.stopEngine();
       this.setSiren(false);
       this.setTireScreech(false);

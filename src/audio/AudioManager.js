@@ -1,20 +1,44 @@
 import { audio } from './AudioSystem.js';
 import {
-  getMusic, getRadio, getAmbience, getBus, getPreset,
+  getMusic, getRadio, getAmbience, getPreset, getFootstepProfile, getReverbZone,
   audioCatalog,
 } from '../data/audio/audio-catalog.js';
 
-const ctx = new (window.AudioContext || window.webkitAudioContext)();
+const AudioCtx = typeof window !== 'undefined'
+  ? (window.AudioContext || window.webkitAudioContext)
+  : null;
+const ctx = AudioCtx ? new AudioCtx() : null;
 
 let started = false;
-function ensureStarted() {
-  if (!started) {
-    ctx.resume();
+let gestureInstalled = false;
+
+function installGestureUnlock() {
+  if (gestureInstalled || typeof window === 'undefined' || !ctx) return;
+  gestureInstalled = true;
+  const unlock = () => {
     started = true;
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      ctx.resume().catch(() => {});
+    }
+  };
+  window.addEventListener('pointerdown', unlock, { once: true, passive: true });
+  window.addEventListener('keydown', unlock, { once: true, passive: true });
+  window.addEventListener('touchstart', unlock, { once: true, passive: true });
+}
+installGestureUnlock();
+
+function ensureStarted() {
+  if (!ctx) return false;
+  if (!started) {
+    // Respect browser autoplay gating: only resume on explicit start() or after user gesture
+    return false;
   }
+  if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+    ctx.resume().catch(() => {});
+  }
+  return true;
 }
 
-// Original procedural melody generator: returns an array of {freq, duration, startTime}
 function generateMelody(baseNote, style, length = 16) {
   const notes = [];
   const patterns = {
@@ -22,6 +46,8 @@ function generateMelody(baseNote, style, length = 16) {
     'synth-pop': { scale: [0, 2, 4, 7, 9, 12, 9, 7], dur: 0.34, motif: [0, 3, 2, 4, 5, 3, 6, 2] },
     'ambient': { scale: [0, 2, 5, 7, 9, 12], dur: 0.95, motif: [0, 2, 1, 4, 3, 5, 2, 0] },
     'rock': { scale: [0, 3, 5, 6, 7, 10, 12], dur: 0.28, motif: [0, 0, 2, 4, 3, 2, 5, 4] },
+    'pursuit-pulse': { scale: [0, 3, 5, 6, 7, 10, 12], dur: 0.22, motif: [0, 4, 3, 5, 2, 6, 4, 1] },
+    'synth-wave': { scale: [0, 3, 5, 7, 10, 12, 10, 7], dur: 0.42, motif: [0, 2, 3, 5, 4, 2, 6, 3] },
   };
   const cfg = patterns[style] || patterns['synth-pop'];
   let time = 0;
@@ -36,93 +62,241 @@ function generateMelody(baseNote, style, length = 16) {
   return notes;
 }
 
+function buildImpulseResponse(audioCtx, duration = 0.65, decay = 2.0) {
+  if (!audioCtx || typeof audioCtx.createBuffer !== 'function') return null;
+  const sr = audioCtx.sampleRate || 44100;
+  const length = Math.max(1, Math.floor(sr * duration));
+  const buffer = audioCtx.createBuffer(2, length, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+    }
+  }
+  return buffer;
+}
+
+const CANONICAL_BUS = (id) => (id === 'sfx' ? 'worldSfx' : id);
+
 export class AudioManager {
   constructor() {
     this.enabled = true;
+    this.paused = false;
+    this.tabHidden = false;
     this.buses = {};
     this.masterGain = null;
+    this.limiter = null;
+    this.reverbConvolver = null;
+    this.reverbWetGain = null;
+    this.currentReverbZone = 'outdoor';
+
     this.musicSource = null;
     this.musicGain = null;
     this.musicOsc = null;
+    this.musicTimer = null;
     this.musicMelody = [];
     this.musicNoteIndex = 0;
     this.musicNoteTime = 0;
+    this.musicIntensity = 0; // 0 = calm, 0.5 = mission, 1.0 = pursuit
+
     this.radioSource = null;
     this.radioGain = null;
     this.radioOsc = null;
+    this.radioTimer = null;
     this.radioMelody = [];
     this.radioNoteIndex = 0;
     this.radioNoteTime = 0;
-    this.ambienceSources = {}; // zoneId -> {osc, gain, panner, def}
-    this.listenerPos = { x: 0, z: 0 };
-    this.mix = { music: 1.0, radio: 0.75, ambience: 1.0, sfx: 1.0, vehicle: 1.0, ui: 1.0 };
-    this.duckTargets = {}; // busId -> {target, start, duration, elapsed}
+    this._radioCueTimer = 0;
+    this._radioCueIndex = 0;
+
+    this.ambienceSources = {}; // zoneId -> { osc, gain, panner, def, targetGain }
+    this.listenerPos = { x: 0, y: 1.5, z: 0 };
+    this.mix = {
+      master: 1.0,
+      music: 1.0,
+      radio: 0.75,
+      ambience: 1.0,
+      worldSfx: 1.0,
+      vehicle: 1.0,
+      voice: 1.0,
+      ui: 1.0,
+    };
+    this.mutedBuses = {
+      master: false,
+      music: false,
+      radio: false,
+      ambience: false,
+      worldSfx: false,
+      vehicle: false,
+      voice: false,
+      ui: false,
+    };
+    this.duckTargets = {};
     this.currentMusic = null;
     this.currentRadio = null;
+    this._gullCooldown = 2.5;
+    this._sirenCooldown = 7.0;
+    this._onSubtitleCue = null;
 
-    // Initialize buses
-    for (const [id, def] of Object.entries(audioCatalog.buses)) {
-      const gain = ctx.createGain();
-      gain.gain.value = def.defaultVolume;
-      gain.connect(ctx.destination);
-      this.buses[id] = { gain, def, volume: def.defaultVolume, muted: def.muted };
-    }
+    if (ctx && typeof ctx.createGain === 'function') {
+      this.masterGain = ctx.createGain();
+      this.masterGain.gain.value = 1.0;
 
-    this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = 1.0;
-    this.masterGain.connect(ctx.destination);
+      if (typeof ctx.createDynamicsCompressor === 'function') {
+        this.limiter = ctx.createDynamicsCompressor();
+        this.limiter.threshold.value = -6;
+        this.limiter.knee.value = 10;
+        this.limiter.ratio.value = 10;
+        this.limiter.attack.value = 0.003;
+        this.limiter.release.value = 0.14;
+        this.masterGain.connect(this.limiter);
+        this.limiter.connect(ctx.destination);
+      } else {
+        this.masterGain.connect(ctx.destination);
+      }
 
-    // Re-route all bus gains through master
-    for (const bus of Object.values(this.buses)) {
-      bus.gain.disconnect();
-      bus.gain.connect(this.masterGain);
+      // Reverb bus for interiors and tunnels
+      if (typeof ctx.createConvolver === 'function') {
+        try {
+          this.reverbConvolver = ctx.createConvolver();
+          this.reverbWetGain = ctx.createGain();
+          this.reverbWetGain.gain.value = getReverbZone('outdoor').wetGain;
+          const ir = buildImpulseResponse(ctx, 0.75, 2.1);
+          if (ir) this.reverbConvolver.buffer = ir;
+          this.reverbConvolver.connect(this.reverbWetGain);
+          this.reverbWetGain.connect(this.masterGain);
+        } catch {
+          this.reverbConvolver = null;
+          this.reverbWetGain = null;
+        }
+      }
+
+      for (const [id, def] of Object.entries(audioCatalog.buses)) {
+        const gain = ctx.createGain();
+        gain.gain.value = id === 'master' ? 1.0 : def.defaultVolume;
+        if (id !== 'master') {
+          gain.connect(this.masterGain);
+        }
+        this.buses[id] = { gain, def, volume: def.defaultVolume, muted: Boolean(def.muted) };
+      }
+      // Back-compat alias for 'sfx'
+      this.buses.sfx = this.buses.worldSfx;
+      audio.setMasterOutput(this.buses.vehicle?.gain || null, this.buses.worldSfx?.gain || null, this.buses.ui?.gain || null);
     }
 
     this._loadMix();
   }
 
   start() {
-    ensureStarted();
+    started = true;
+    if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      ctx.resume().catch(() => {});
+    }
+  }
+
+  isUserGestureUnlocked() {
+    return started;
+  }
+
+  setSubtitleListener(cb) {
+    this._onSubtitleCue = typeof cb === 'function' ? cb : null;
+  }
+
+  _syncMasterPlaybackState() {
+    const active = this.enabled && !this.paused && !this.tabHidden;
+    if (ctx) {
+      if (!active && ctx.state === 'running' && typeof ctx.suspend === 'function') {
+        ctx.suspend().catch(() => {});
+      } else if (active && started && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        ctx.resume().catch(() => {});
+      }
+    }
+    if (this.masterGain && ctx) {
+      const target = active && !this.mutedBuses.master ? this.mix.master : 0;
+      if (typeof this.masterGain.gain.setTargetAtTime === 'function') {
+        this.masterGain.gain.setTargetAtTime(target, ctx.currentTime || 0, 0.05);
+      } else {
+        this.masterGain.gain.value = target;
+      }
+    }
+    audio.setPaused(this.paused || this.tabHidden || !this.enabled);
+  }
+
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    this._syncMasterPlaybackState();
+  }
+
+  setTabHidden(hidden) {
+    this.tabHidden = Boolean(hidden);
+    this._syncMasterPlaybackState();
   }
 
   setEnabled(enabled) {
-    this.enabled = enabled;
-    this.masterGain.gain.setTargetAtTime(enabled ? 1 : 0, ctx.currentTime, 0.1);
-    if (!enabled) {
+    this.enabled = Boolean(enabled);
+    this._syncMasterPlaybackState();
+    if (!this.enabled) {
       this.stopMusic();
       this.stopRadio();
       this.stopAllAmbience();
     }
   }
 
-  // ---- Bus controls ----
+  // ---- Bus controls (8 independent buses) ----
   setBusVolume(busId, volume) {
-    const bus = this.buses[busId];
-    if (!bus) return;
-    bus.volume = Math.max(0, Math.min(1, volume));
-    bus.gain.gain.setTargetAtTime(bus.volume * (bus.muted ? 0 : 1), ctx.currentTime, 0.05);
-    this.mix[busId] = bus.volume;
-    if (busId === 'vehicle') audio.setVehicleVolume(bus.volume);
+    const id = CANONICAL_BUS(busId);
+    const vol = Math.max(0, Math.min(1, Number.isFinite(Number(volume)) ? Number(volume) : 1));
+    this.mix[id] = vol;
+    if (id === 'master') {
+      this._syncMasterPlaybackState();
+      this._saveMix();
+      return;
+    }
+    const bus = this.buses[id];
+    if (bus && ctx) {
+      bus.volume = vol;
+      const effective = vol * (bus.muted ? 0 : 1);
+      if (typeof bus.gain.gain.setTargetAtTime === 'function') {
+        bus.gain.gain.setTargetAtTime(effective, ctx.currentTime || 0, 0.05);
+      } else {
+        bus.gain.gain.value = effective;
+      }
+    }
+    if (id === 'vehicle') audio.setVehicleVolume(vol);
     this._saveMix();
   }
 
   setBusMute(busId, muted) {
-    const bus = this.buses[busId];
-    if (!bus) return;
-    bus.muted = muted;
-    bus.gain.gain.setTargetAtTime(bus.volume * (muted ? 0 : 1), ctx.currentTime, 0.05);
-    if (busId === 'vehicle') audio.setVehicleMuted(muted);
+    const id = CANONICAL_BUS(busId);
+    const isMuted = Boolean(muted);
+    this.mutedBuses[id] = isMuted;
+    if (id === 'master') {
+      this._syncMasterPlaybackState();
+      this._saveMix();
+      return;
+    }
+    const bus = this.buses[id];
+    if (bus && ctx) {
+      bus.muted = isMuted;
+      const effective = bus.volume * (isMuted ? 0 : 1);
+      if (typeof bus.gain.gain.setTargetAtTime === 'function') {
+        bus.gain.gain.setTargetAtTime(effective, ctx.currentTime || 0, 0.05);
+      } else {
+        bus.gain.gain.value = effective;
+      }
+    }
+    if (id === 'vehicle') audio.setVehicleMuted(isMuted);
     this._saveMix();
   }
 
   getBusVolume(busId) {
-    const bus = this.buses[busId];
-    return bus ? bus.volume : 1;
+    const id = CANONICAL_BUS(busId);
+    return id in this.mix ? this.mix[id] : 1;
   }
 
   isBusMuted(busId) {
-    const bus = this.buses[busId];
-    return bus ? bus.muted : false;
+    const id = CANONICAL_BUS(busId);
+    return Boolean(this.mutedBuses[id]);
   }
 
   applyPreset(presetId) {
@@ -134,28 +308,212 @@ export class AudioManager {
     this._saveMix();
   }
 
+  // ---- Reverb zones (outdoor / interior / tunnel) ----
+  setReverbZone(zoneId = 'outdoor') {
+    const def = getReverbZone(zoneId);
+    this.currentReverbZone = def.id;
+    if (this.reverbWetGain && ctx) {
+      if (typeof this.reverbWetGain.gain.setTargetAtTime === 'function') {
+        this.reverbWetGain.gain.setTargetAtTime(def.wetGain, ctx.currentTime || 0, 0.12);
+      } else {
+        this.reverbWetGain.gain.value = def.wetGain;
+      }
+    }
+  }
+
   // ---- Ducking ----
   duck(busId, target, duration) {
-    const bus = this.buses[busId];
+    const id = CANONICAL_BUS(busId);
+    const bus = this.buses[id];
     if (!bus) return;
     const start = bus.gain.gain.value;
-    this.duckTargets[busId] = { target, start, duration, elapsed: 0 };
+    this.duckTargets[id] = { target: Math.max(0, Math.min(1, target)) * bus.volume, start, duration: Math.max(0.05, duration || 0.4), elapsed: 0 };
+  }
+
+  duckForVoice(duration = 3.2) {
+    this.duck('music', 0.35, 0.35);
+    this.duck('radio', 0.32, 0.35);
+    this.duck('ambience', 0.55, 0.35);
+    if (duration > 0.6) {
+      this._voiceRestoreTimer = duration;
+    }
+  }
+
+  duckForSfx() {
+    this.duck('music', 0.4, 0.5);
+    this.duck('radio', 0.5, 0.5);
+    this.duck('ambience', 0.7, 0.5);
   }
 
   updateDucking(dt) {
+    if (this._voiceRestoreTimer > 0) {
+      this._voiceRestoreTimer -= dt;
+      if (this._voiceRestoreTimer <= 0) {
+        this.duck('music', 1.0, 0.65);
+        this.duck('radio', 1.0, 0.65);
+        this.duck('ambience', 1.0, 0.65);
+      }
+    }
     for (const [busId, dtk] of Object.entries(this.duckTargets)) {
       dtk.elapsed += dt;
       const t = Math.min(dtk.elapsed / dtk.duration, 1);
-      // Smooth step
       const smooth = t * t * (3 - 2 * t);
       const val = dtk.start + (dtk.target - dtk.start) * smooth;
       const bus = this.buses[busId];
-      if (bus) bus.gain.gain.setValueAtTime(val, ctx.currentTime);
+      if (bus && ctx) bus.gain.gain.setValueAtTime(val, ctx.currentTime || 0);
       if (t >= 1) delete this.duckTargets[busId];
     }
   }
 
-  // ---- Music ----
+  // ---- Positional 3D audio helper ----
+  playSpatial3D(busId, position, {
+    freq = 220,
+    endFreq = null,
+    type = 'triangle',
+    duration = 0.14,
+    volume = 0.12,
+    noise = false,
+    refDistance = 6,
+    maxDistance = 58,
+    sendReverb = true,
+  } = {}) {
+    if (!this.enabled || this.paused || this.tabHidden || !ensureStarted()) return false;
+    const id = CANONICAL_BUS(busId);
+    const bus = this.buses[id];
+    if (!bus || bus.muted || bus.volume <= 0.001) return false;
+
+    const px = position?.x ?? position?.[0] ?? this.listenerPos.x;
+    const py = position?.y ?? position?.[1] ?? 1.2;
+    const pz = position?.z ?? position?.[2] ?? this.listenerPos.z;
+    const dx = px - this.listenerPos.x;
+    const dz = pz - this.listenerPos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > maxDistance) return false;
+
+    const now = ctx.currentTime || 0;
+    const gainNode = ctx.createGain();
+    const atten = Math.max(0.05, 1 - Math.max(0, dist - refDistance) / Math.max(1, maxDistance - refDistance));
+    const finalVol = Math.min(0.32, volume * atten);
+    gainNode.gain.setValueAtTime(Math.max(0.001, finalVol), now);
+    gainNode.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+
+    let outNode = gainNode;
+    if (typeof window !== 'undefined' && typeof window.PannerNode !== 'undefined') {
+      try {
+        const panner = new window.PannerNode(ctx, {
+          panningModel: 'equalpower',
+          distanceModel: 'inverse',
+          refDistance,
+          maxDistance,
+          rolloffFactor: 1.0,
+        });
+        panner.positionX.setValueAtTime(dx, now);
+        panner.positionY.setValueAtTime(py - (this.listenerPos.y || 1.5), now);
+        panner.positionZ.setValueAtTime(dz, now);
+        gainNode.connect(panner);
+        outNode = panner;
+      } catch {
+        outNode = gainNode;
+      }
+    }
+
+    outNode.connect(bus.gain);
+    if (sendReverb && this.reverbConvolver && this.currentReverbZone !== 'outdoor') {
+      outNode.connect(this.reverbConvolver);
+    }
+
+    if (noise && typeof ctx.createBuffer === 'function') {
+      const len = Math.max(1, Math.floor((ctx.sampleRate || 44100) * duration));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate || 44100);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(gainNode);
+      src.start(now);
+    } else {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), now + duration);
+      osc.connect(gainNode);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    }
+    return true;
+  }
+
+  // ---- Surface-aware footsteps ----
+  playFootstep(surface = 'concrete', position = null, speedNorm = 0.6) {
+    const profile = getFootstepProfile(surface);
+    const scale = 0.55 + Math.min(1.0, Math.max(0.2, speedNorm)) * 0.55;
+    const jitter = 0.92 + Math.random() * 0.16;
+    const pos = position || this.listenerPos;
+    this.playSpatial3D('worldSfx', pos, {
+      freq: profile.baseFreq * jitter,
+      endFreq: profile.baseFreq * 0.55,
+      type: 'triangle',
+      duration: profile.decay,
+      volume: profile.toneGain * scale,
+      noise: false,
+      refDistance: 4,
+      maxDistance: 24,
+    });
+    this.playSpatial3D('worldSfx', pos, {
+      freq: profile.clickFreq,
+      duration: profile.decay * 0.9,
+      volume: profile.noiseGain * scale,
+      noise: true,
+      refDistance: 4,
+      maxDistance: 24,
+    });
+  }
+
+  // ---- Gunshots & Crowd voices ----
+  playGunshot3D(weaponId, position) {
+    const heavy = weaponId === 'weapon.marksman-rifle';
+    const rapid = weaponId === 'weapon.compact-smg';
+    this.playSpatial3D('worldSfx', position, {
+      freq: heavy ? 130 : (rapid ? 220 : 175),
+      endFreq: 48,
+      type: 'sawtooth',
+      duration: heavy ? 0.22 : 0.12,
+      volume: heavy ? 0.22 : 0.16,
+      noise: true,
+      refDistance: 10,
+      maxDistance: 95,
+    });
+  }
+
+  playVoiceCue(speaker, text, duration = 3.2, position = null) {
+    this.duckForVoice(duration);
+    if (this._onSubtitleCue && text) {
+      this._onSubtitleCue({ speaker: speaker || 'CONTACT', text, duration, source: 'voice' });
+    }
+    return this.playSpatial3D('voice', position || this.listenerPos, {
+      freq: 290,
+      endFreq: 340,
+      type: 'sine',
+      duration: 0.11,
+      volume: 0.08,
+      refDistance: 8,
+      maxDistance: 36,
+    });
+  }
+
+  // ---- Music + Dynamic Chase/Mission Adaptation ----
+  updateDynamicMusic(heatLevel = 0, missionActive = false) {
+    const targetIntensity = heatLevel >= 2 ? 1.0 : (missionActive || heatLevel === 1 ? 0.55 : 0.0);
+    this.musicIntensity = targetIntensity;
+    if (!this.enabled || !started) return;
+
+    if (heatLevel >= 2 && (!this.currentMusic || this.currentMusic.id !== 'music.afterglow-pursuit')) {
+      this.playMusic('music.afterglow-pursuit');
+    } else if (heatLevel === 0 && this.currentMusic && this.currentMusic.id === 'music.afterglow-pursuit') {
+      this.playMusic(missionActive ? 'music.solara-main' : 'music.night-drive');
+    }
+  }
+
   playMusic(trackId) {
     if (!this.enabled) return;
     const def = getMusic(trackId);
@@ -165,10 +523,16 @@ export class AudioManager {
     this.musicMelody = generateMelody(def.baseNote, def.style);
     this.musicNoteIndex = 0;
     this.musicNoteTime = 0;
-    this._startMusicOsc();
+    if (ensureStarted()) {
+      this._startMusicOsc();
+    }
   }
 
   stopMusic() {
+    if (this.musicTimer) {
+      clearTimeout(this.musicTimer);
+      this.musicTimer = null;
+    }
     if (this.musicOsc) {
       try { this.musicOsc.stop(); } catch {}
       this.musicOsc = null;
@@ -185,43 +549,49 @@ export class AudioManager {
   }
 
   _startMusicOsc() {
-    if (!this.enabled || !this.currentMusic) return;
-    ensureStarted();
+    if (!this.enabled || !this.currentMusic || !ctx || !ensureStarted()) return;
     this.musicOsc = ctx.createOscillator();
-    this.musicOsc.type = this.currentMusic.style === 'chill-wave' ? 'sine' : 'triangle';
+    this.musicOsc.type = this.currentMusic.style === 'chill-wave' ? 'sine' : (this.currentMusic.style === 'pursuit-pulse' ? 'sawtooth' : 'triangle');
     this.musicGain = ctx.createGain();
-    const busVol = this.buses.music.volume * (this.buses.music.muted ? 0 : 1);
+    const bus = this.buses.music;
+    const busVol = bus ? bus.volume * (bus.muted ? 0 : 1) : 1;
     this.musicGain.gain.value = this.currentMusic.volume * busVol;
     this.musicOsc.connect(this.musicGain);
-    this.musicGain.connect(this.buses.music.gain);
+    if (bus) this.musicGain.connect(bus.gain);
     this.musicOsc.start();
     this._scheduleMusicNote();
   }
 
   _scheduleMusicNote() {
-    if (!this.musicOsc || !this.enabled) return;
-    const now = ctx.currentTime;
+    if (!this.musicOsc || !this.enabled || !ctx) return;
+    if (this.paused || this.tabHidden) {
+      this.musicTimer = setTimeout(() => this._scheduleMusicNote(), 180);
+      return;
+    }
+    const now = ctx.currentTime || 0;
     if (this.musicNoteIndex >= this.musicMelody.length) {
-      this.musicNoteIndex = 0; // loop
+      this.musicNoteIndex = 0;
     }
     const note = this.musicMelody[this.musicNoteIndex];
     if (!note) return;
+    const tempoBoost = 1 + this.musicIntensity * 0.14;
+    const dur = note.duration / tempoBoost;
     const start = Math.max(now, note.startTime);
+    const busVol = this.buses.music ? this.buses.music.volume : 1;
     this.musicOsc.frequency.setValueAtTime(note.freq, start);
-    this.musicOsc.frequency.setValueAtTime(note.freq, start + note.duration * 0.9);
-    this.musicGain.gain.setValueAtTime(Math.max(0.002, this.currentMusic.volume * this.buses.music.volume), start);
-    this.musicGain.gain.exponentialRampToValueAtTime(0.001, start + note.duration);
+    this.musicOsc.frequency.setValueAtTime(note.freq, start + dur * 0.9);
+    this.musicGain.gain.setValueAtTime(Math.max(0.002, this.currentMusic.volume * busVol), start);
+    this.musicGain.gain.exponentialRampToValueAtTime(0.001, start + dur);
     this.musicNoteIndex++;
-    this.musicNoteTime = start + note.duration;
-    // Schedule next
-    setTimeout(() => this._scheduleMusicNote(), Math.max(60, (note.duration - 0.08) * 1000));
+    this.musicNoteTime = start + dur;
+    this.musicTimer = setTimeout(() => this._scheduleMusicNote(), Math.max(60, (dur - 0.08) * 1000));
   }
 
   setMusicVolume(volume) {
     this.setBusVolume('music', volume);
   }
 
-  // ---- Radio ----
+  // ---- Radio + Subtitled DJ Cues ----
   playRadio(stationId) {
     if (!this.enabled) return;
     const def = getRadio(stationId);
@@ -231,10 +601,17 @@ export class AudioManager {
     this.radioMelody = generateMelody(def.baseNote, def.genre, 16);
     this.radioNoteIndex = 0;
     this.radioNoteTime = 0;
-    this._startRadioOsc();
+    this._radioCueTimer = 1.2;
+    if (ensureStarted()) {
+      this._startRadioOsc();
+    }
   }
 
   stopRadio() {
+    if (this.radioTimer) {
+      clearTimeout(this.radioTimer);
+      this.radioTimer = null;
+    }
     if (this.radioOsc) {
       try { this.radioOsc.stop(); } catch {}
       this.radioOsc = null;
@@ -251,34 +628,39 @@ export class AudioManager {
   }
 
   _startRadioOsc() {
-    if (!this.enabled || !this.currentRadio) return;
-    ensureStarted();
+    if (!this.enabled || !this.currentRadio || !ctx || !ensureStarted()) return;
     this.radioOsc = ctx.createOscillator();
     this.radioOsc.type = this.currentRadio.genre === 'ambient' ? 'sine' : (this.currentRadio.genre === 'rock' ? 'sawtooth' : 'triangle');
     this.radioGain = ctx.createGain();
-    const busVol = this.buses.radio.volume * (this.buses.radio.muted ? 0 : 1);
+    const bus = this.buses.radio;
+    const busVol = bus ? bus.volume * (bus.muted ? 0 : 1) : 1;
     this.radioGain.gain.value = this.currentRadio.volume * busVol;
     this.radioOsc.connect(this.radioGain);
-    this.radioGain.connect(this.buses.radio.gain);
+    if (bus) this.radioGain.connect(bus.gain);
     this.radioOsc.start();
     this._scheduleRadioNote();
   }
 
   _scheduleRadioNote() {
-    if (!this.radioOsc || !this.enabled) return;
-    const now = ctx.currentTime;
+    if (!this.radioOsc || !this.enabled || !ctx) return;
+    if (this.paused || this.tabHidden) {
+      this.radioTimer = setTimeout(() => this._scheduleRadioNote(), 180);
+      return;
+    }
+    const now = ctx.currentTime || 0;
     if (this.radioNoteIndex >= this.radioMelody.length) {
       this.radioNoteIndex = 0;
     }
     const note = this.radioMelody[this.radioNoteIndex];
     if (!note) return;
     const start = Math.max(now, note.startTime);
+    const busVol = this.buses.radio ? this.buses.radio.volume : 1;
     this.radioOsc.frequency.setValueAtTime(note.freq, start);
     this.radioOsc.frequency.setValueAtTime(note.freq, start + note.duration * 0.85);
-    this.radioGain.gain.setValueAtTime(Math.max(0.002, this.currentRadio.volume * this.buses.radio.volume), start);
+    this.radioGain.gain.setValueAtTime(Math.max(0.002, this.currentRadio.volume * busVol), start);
     this.radioGain.gain.exponentialRampToValueAtTime(0.001, start + note.duration);
     this.radioNoteIndex++;
-    setTimeout(() => this._scheduleRadioNote(), Math.max(60, (note.duration - 0.06) * 1000));
+    this.radioTimer = setTimeout(() => this._scheduleRadioNote(), Math.max(60, (note.duration - 0.06) * 1000));
   }
 
   setRadioVolume(volume) {
@@ -294,37 +676,41 @@ export class AudioManager {
     this.playRadio(stationId);
   }
 
-  // ---- Ambience ----
+  // ---- Ambience (district + time of day + waterfront gulls/distant sirens) ----
   playAmbience(zoneId) {
-    if (!this.enabled) return;
+    if (!this.enabled || !ctx || !ensureStarted()) return;
     const def = getAmbience(zoneId);
-    if (!def) return;
-    this.stopAmbience(zoneId);
-    ensureStarted();
+    if (!def || this.ambienceSources[zoneId]) return;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
+    osc.frequency.value = def.freq || 92;
     const gain = ctx.createGain();
-    const hasPanner = typeof window.PannerNode !== 'undefined';
+    const hasPanner = typeof window !== 'undefined' && typeof window.PannerNode !== 'undefined';
     let panner = null;
     if (hasPanner) {
-      panner = new window.PannerNode(ctx);
-      panner.positionX.setValueAtTime(def.position[0], ctx.currentTime);
-      panner.positionY.setValueAtTime(0, ctx.currentTime);
-      panner.positionZ.setValueAtTime(def.position[2], ctx.currentTime);
-      panner.panningModel = 'equalpower';
-      panner.distanceModel = 'inverse';
-      panner.refDistance = def.radius * 0.3;
-      panner.maxDistance = def.radius;
-      panner.rolloffFactor = 1;
+      try {
+        panner = new window.PannerNode(ctx);
+        panner.positionX.setValueAtTime(def.position[0], ctx.currentTime || 0);
+        panner.positionY.setValueAtTime(0, ctx.currentTime || 0);
+        panner.positionZ.setValueAtTime(def.position[2], ctx.currentTime || 0);
+        panner.panningModel = 'equalpower';
+        panner.distanceModel = 'inverse';
+        panner.refDistance = def.radius * 0.3;
+        panner.maxDistance = def.radius;
+        panner.rolloffFactor = 1;
+      } catch {
+        panner = null;
+      }
     }
-    const busVol = this.buses.ambience.volume * (this.buses.ambience.muted ? 0 : 1);
-    gain.gain.value = def.volume * busVol;
+    const bus = this.buses.ambience;
+    const busVol = bus ? bus.volume * (bus.muted ? 0 : 1) : 1;
+    gain.gain.value = def.volume * busVol * 0.35;
     osc.connect(gain);
-    if (panner) {
+    if (panner && bus) {
       gain.connect(panner);
-      panner.connect(this.buses.ambience.gain);
-    } else {
-      gain.connect(this.buses.ambience.gain);
+      panner.connect(bus.gain);
+    } else if (bus) {
+      gain.connect(bus.gain);
     }
     osc.start();
     this.ambienceSources[zoneId] = { osc, gain, panner, def, active: true };
@@ -351,34 +737,107 @@ export class AudioManager {
     this.setBusVolume('ambience', volume);
   }
 
-  // ---- Spatial listener ----
-  setListenerPosition(x, z) {
-    this.listenerPos = { x, z };
-    // Update ambience panner positions relative to listener
-    for (const [zoneId, src] of Object.entries(this.ambienceSources)) {
-      if (!src.panner) continue;
-      const dx = src.def.position[0] - x;
-      const dz = src.def.position[2] - z;
-      const dist = Math.sqrt(dx * dx + dz * dz);
-      // Attenuate gain by distance
-      const att = Math.max(0, 1 - dist / src.def.radius);
-      src.gain.gain.setTargetAtTime(src.def.volume * att * this.buses.ambience.volume, ctx.currentTime, 0.1);
-      src.panner.positionX.setValueAtTime(dx, ctx.currentTime);
-      src.panner.positionZ.setValueAtTime(dz, ctx.currentTime);
+  updateAmbientEnvironment(districtName = '', dayTime = 0.5, dt = 0.016) {
+    if (!this.enabled || this.paused || this.tabHidden || !started) return;
+    const nearCoast = this.listenerPos.x < -75 || /MARINA|CORAL/i.test(districtName);
+    const isNight = dayTime < 0.25 || dayTime > 0.78;
+
+    if (!this.ambienceSources['ambience.traffic-hum']) {
+      this.playAmbience('ambience.traffic-hum');
+    }
+    if (nearCoast && !this.ambienceSources['ambience.marina-night']) {
+      this.playAmbience('ambience.marina-night');
+    } else if (!nearCoast && this.ambienceSources['ambience.marina-night']) {
+      this.stopAmbience('ambience.marina-night');
+    }
+
+    // Periodic seagull cries along coast/waterfront during daytime
+    if (nearCoast && !isNight) {
+      this._gullCooldown -= dt;
+      if (this._gullCooldown <= 0) {
+        this._gullCooldown = 7 + Math.random() * 8;
+        this.playSpatial3D('ambience', { x: -136, y: 12, z: this.listenerPos.z + (Math.random() - 0.5) * 35 }, {
+          freq: 1280 + Math.random() * 180,
+          endFreq: 960,
+          type: 'triangle',
+          duration: 0.26,
+          volume: 0.032,
+          refDistance: 12,
+          maxDistance: 95,
+        });
+      }
+    }
+
+    // Periodic distant city sirens at dusk/night
+    if (isNight || /DOWNTOWN|HEIGHTS/i.test(districtName)) {
+      this._sirenCooldown -= dt;
+      if (this._sirenCooldown <= 0) {
+        this._sirenCooldown = 14 + Math.random() * 14;
+        this.playSpatial3D('ambience', { x: 65, y: 3, z: -55 }, {
+          freq: 640,
+          endFreq: 490,
+          type: 'sine',
+          duration: 0.9,
+          volume: 0.025,
+          refDistance: 25,
+          maxDistance: 170,
+        });
+      }
+    }
+
+    // Periodic timed radio DJ subtitle cues aligned to station audio
+    if (this.currentRadio && Array.isArray(this.currentRadio.cues) && this.currentRadio.cues.length > 0 && this._onSubtitleCue) {
+      this._radioCueTimer -= dt;
+      if (this._radioCueTimer <= 0) {
+        const cue = this.currentRadio.cues[this._radioCueIndex % this.currentRadio.cues.length];
+        this._radioCueIndex++;
+        this._radioCueTimer = 18;
+        this._onSubtitleCue({ speaker: cue.speaker, text: cue.text, duration: cue.duration, source: 'radio' });
+      }
     }
   }
 
-  // ---- SFX ducking helper ----
-  duckForSfx() {
-    this.duck('music', 0.4, 0.5);
-    this.duck('radio', 0.5, 0.5);
-    this.duck('ambience', 0.7, 0.5);
+  // ---- Spatial listener ----
+  setListenerPosition(x, z, y = 1.5) {
+    this.listenerPos = { x, y, z };
+    for (const src of Object.values(this.ambienceSources)) {
+      if (!src.panner || !ctx) continue;
+      const dx = src.def.position[0] - x;
+      const dz = src.def.position[2] - z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      const att = Math.max(0, 1 - dist / src.def.radius);
+      const busVol = this.buses.ambience ? this.buses.ambience.volume * (this.buses.ambience.muted ? 0 : 1) : 1;
+      src.gain.gain.setTargetAtTime(src.def.volume * att * busVol, ctx.currentTime || 0, 0.1);
+      src.panner.positionX.setValueAtTime(dx, ctx.currentTime || 0);
+      src.panner.positionZ.setValueAtTime(dz, ctx.currentTime || 0);
+    }
   }
 
   // ---- Save/Load ----
+  exportMixState() {
+    return {
+      mix: { ...this.mix },
+      muted: { ...this.mutedBuses },
+    };
+  }
+
+  applySavedMixState(saved) {
+    if (!saved || typeof saved !== 'object') return;
+    if (saved.mix && typeof saved.mix === 'object') {
+      for (const [k, v] of Object.entries(saved.mix)) {
+        this.setBusVolume(k, v);
+      }
+    }
+    if (saved.muted && typeof saved.muted === 'object') {
+      for (const [k, m] of Object.entries(saved.muted)) {
+        this.setBusMute(k, Boolean(m));
+      }
+    }
+  }
+
   _saveMix() {
     try {
-      localStorage.setItem('solara-bay-audio-mix-v1', JSON.stringify(this.mix));
+      localStorage.setItem('solara-bay-audio-mix-v1', JSON.stringify(this.exportMixState()));
     } catch {}
   }
 
@@ -387,9 +846,12 @@ export class AudioManager {
       const raw = localStorage.getItem('solara-bay-audio-mix-v1');
       if (raw) {
         const parsed = JSON.parse(raw);
-        this.mix = { ...this.mix, ...parsed };
-        for (const [busId, vol] of Object.entries(this.mix)) {
-          this.setBusVolume(busId, vol);
+        if (parsed && parsed.mix) {
+          this.applySavedMixState(parsed);
+        } else if (parsed && typeof parsed === 'object') {
+          for (const [busId, vol] of Object.entries(parsed)) {
+            this.setBusVolume(busId, vol);
+          }
         }
       }
     } catch {}

@@ -335,18 +335,22 @@ export class WantedSystem {
     }
     const reasonTag = this.lastHeatReason ? `${this.lastHeatReason} · ` : '';
     if (this.isHiding) {
-      return { active: true, alert: false, text: `${reasonTag}NEUTRALIZING IN COVER · HEAT DECAYING` };
+      const spotName = this.activeHideSpot?.name ? this.activeHideSpot.name.toUpperCase() : 'COVER';
+      return { active: true, alert: false, text: `${reasonTag}HIDING IN ${spotName} · HEAT DROPPING` };
     }
     if (this.status === 'cooldown') {
-      return { active: true, alert: false, text: `${reasonTag}EVADING · HEAT DECAYING` };
+      return { active: true, alert: false, text: `${reasonTag}EVADING · HEAT DROPPING` };
     }
     if (this.status === 'searching' && !this.hasPoliceLOS) {
-      return { active: true, alert: true, text: `${reasonTag}LAST KNOWN POSITION · SEARCHING` };
+      if (this.vehicleChangedOutOfSight) {
+        return { active: true, alert: false, text: `${reasonTag}VEHICLE SWAPPED · SEARCH SHRINKING` };
+      }
+      return { active: true, alert: true, text: `${reasonTag}OUT OF SIGHT · LEAVE ${Math.round(this.searchRadius || 40)}M TO ESCAPE` };
     }
     if (this.status === 'searching' && this.hasPoliceLOS) {
-      return { active: true, alert: true, text: `${reasonTag}SEEN · PURSUIT RISING` };
+      return { active: true, alert: true, text: `${reasonTag}SEEN · BREAK LINE OF SIGHT` };
     }
-    return { active: true, alert: true, text: `${reasonTag}PURSUIT ACTIVE` };
+    return { active: true, alert: true, text: `${reasonTag}IN SIGHT · PURSUIT ACTIVE` };
   }
 
   getLevelName() {

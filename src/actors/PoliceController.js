@@ -100,6 +100,7 @@ export class PoliceUnit {
     this.hasLOS = false;
     this.suppression = 0;
     this.suppressionTimer = 0;
+    this.mesh.userData.health = 100;
   }
 
   evaluatePerception(playerPos, worldBuilder = null) {
@@ -246,6 +247,7 @@ export class PoliceUnit {
     this.pursuitAggression = 1.0;
     this.suppression = 0;
     this.suppressionTimer = 0;
+    this.mesh.userData.health = 100;
     const [red, blue] = this.mesh.userData.siren || [];
     if (red) red.visible = false;
     if (blue) blue.visible = false;
@@ -336,9 +338,18 @@ export class PoliceController {
     const realPos = actualPlayerPos || lastKnownOrTargetPos;
     const searchPos = lastKnownOrTargetPos || realPos;
 
+    // Sync active roadblock count in case units transitioned or deactivated
+    this.roadblockUnits = this.units.filter((u) => u.state === 'roadblock').length;
+
     if (heatLevel === 0) {
       let cooldownRemaining = 0;
       for (const unit of this.units) {
+        if (unit.state === 'patrol') {
+          unit.patrol(dt, worldBuilder);
+          unit.evaluatePerception(realPos, worldBuilder);
+          unit.updateSiren(dt);
+          continue;
+        }
         if (unit.state === 'investigate') {
           unit.evaluatePerception(realPos, worldBuilder);
           unit.investigate(dt, worldBuilder);

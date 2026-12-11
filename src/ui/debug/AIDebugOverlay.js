@@ -110,21 +110,22 @@ export class AIDebugOverlay {
       ? `(${wanted.lastKnownPos.x.toFixed(0)}, ${wanted.lastKnownPos.z.toFixed(0)}) r=${Math.round(wanted.searchRadius || 0)}m`
       : 'NONE';
 
+    const witnessCount = wanted?.evidenceReports?.length || 0;
     const lines = [
       `AI DEBUG [F5]`,
-      `HEAT  : ${wanted ? `${wanted.level}★ [${String(wanted.status).toUpperCase()}]` : '0★'} | LOS=${wanted?.hasPoliceLOS ? 'YES' : 'NO'} | HIDE=${wanted?.isHiding ? 'YES' : 'NO'}`,
+      `HEAT  : ${wanted ? `${wanted.level}★ [${String(wanted.status).toUpperCase()}]` : '0★'} | LOS=${wanted?.hasPoliceLOS ? 'YES' : 'NO'} | HIDE=${wanted?.isHiding ? 'YES' : 'NO'} | WIT=${witnessCount}`,
       `REASON: ${wanted?.lastHeatReason || 'CLEAR'}`,
       `LKP   : ${lkp}`,
       `POLICE: ${activeUnits.length}/${units.length} active (tier=${tier}, roadblocks=${police?.roadblockUnits || 0})`,
     ];
 
-    for (const u of activeUnits.slice(0, 4)) {
-      lines.push(`  - ${u.id}: ${u.state.toUpperCase()} (${u.aiState}) LOS=${u.hasLOS ? '1' : '0'}`);
+    for (const u of activeUnits.slice(0, 6)) {
+      lines.push(`  - ${u.id}: ${u.state.toUpperCase()} (${u.aiState}) LOS=${u.hasLOS ? '1' : '0'} sup=${u.suppression ?? 0}`);
     }
 
     if (ped) {
       const c = ped.counts;
-      lines.push(`PEDS  : idle=${c.idle} pat=${c.patrol} inv=${c.investigate} flee=${c.flee} crit=${c.critical}`);
+      lines.push(`PEDS  : idle=${c.idle} pat=${c.patrol} inv=${c.investigate} flee=${c.flee} chase=${c.chase || 0} crit=${c.critical}`);
       lines.push(`PEDLOD: near=${ped.lod.near} mid=${ped.lod.mid} far=${ped.lod.far} skip=${ped.lod.skippedUpdates}`);
     }
     if (traf) {

@@ -5,11 +5,26 @@ import * as THREE from 'three';
 globalThis.window = globalThis.window || {
   performance: globalThis.performance,
   crypto: globalThis.crypto,
+  innerWidth: 1280,
+  innerHeight: 720,
+  devicePixelRatio: 1,
+  addEventListener() {},
+  removeEventListener() {},
   AudioContext: class {
-    constructor() { this.currentTime = 0; this.destination = {}; }
-    resume() {}
+    constructor() { this.currentTime = 0; this.sampleRate = 44100; this.state = 'suspended'; this.destination = {}; }
+    resume() { this.state = 'running'; return Promise.resolve(); }
+    suspend() { this.state = 'suspended'; return Promise.resolve(); }
     createGain() {
-      return { gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} };
+      return { gain: { value: 1, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} };
+    }
+    createDynamicsCompressor() {
+      return {
+        threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 },
+        attack: { value: 0 }, release: { value: 0 }, connect() {}, disconnect() {},
+      };
+    }
+    createConvolver() {
+      return { buffer: null, connect() {}, disconnect() {} };
     }
     createOscillator() {
       return { type: 'sine', frequency: { value: 0, setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, disconnect() {}, start() {}, stop() {} };
@@ -1102,6 +1117,7 @@ test('TrafficLawSystem gates infractions and vehicle theft strictly on nearby wi
 test('AudioSystem vehicleBus volume/mute and RPM + pitchScale engine pitch scaling', async () => {
   const { AudioSystem } = await import('../src/audio/AudioSystem.js');
   const sys = new AudioSystem();
+  sys.start();
   sys.setVehicleVolume(0.45);
   assert.equal(sys.getVehicleVolume(), 0.45);
   assert.ok(Math.abs(sys.vehicleBus.gain.value - 0.45) < 0.01);
@@ -1238,6 +1254,13 @@ test('PedestrianAI handles connected sidewalk schedules, simulation LOD, bounded
   assert.notEqual(npcs[1].state, STATE_FLEE, 'pedestrians beyond bounded panic radius must stay calm');
   assert.notEqual(npcs[2].state, STATE_FLEE, 'mission-critical NPCs must ignore ambient panic');
 
+  // Ambient gather must also leave mission-critical NPCs untouched
+  npcs[4].position.set(2, 0, 2);
+  pedAI.rebuildGrid();
+  const gathered = pedAI.triggerAmbientGather(new THREE.Vector3(0, 0, 0), 16, 4.0);
+  assert.ok(gathered >= 1);
+  assert.notEqual(npcs[2].state, 'investigate', 'mission-critical NPCs must ignore ambient gather');
+
   // Simulation LOD tiers: near (<45m), far (>=95m)
   const focus = new THREE.Vector3(0, 0, 0);
   pedAI.update(1 / 60, 12 * 3600, focus, 0);
@@ -1352,12 +1375,40 @@ test('WantedSystem & PoliceController enforce witness delay, LOS search sweeps, 
   wanted.hasPoliceLOS = false;
   const swapped = wanted.notifyVehicleChanged('vehicle.sedan', true);
   assert.equal(swapped, true);
+  wanted.status = 'searching';
+  assert.ok(wanted.getHudSummary().text.includes('VEHICLE SWAPPED'));
 
   // Authored hide spot accelerates evasion when out of sight
   const hidePos = new THREE.Vector3(-45, 0, 2); // Marina Auto Bay hide spot
   wanted.update(0.1, hidePos, true, 0, police, { hasPoliceLOS: false });
   assert.equal(wanted.isHiding, true);
-      assert.ok(wanted.getHudSummary().text.includes('NEUTRALIZING IN COVER'));
+  assert.ok(wanted.getHudSummary().text.includes('HIDING IN MARINA AUTO BAY'));
+
+  // Patrol at Heat 0 stays patrolling & Heat 5 deploys 6 units + roadblocks in full tier
+  const patrolPolice = new PoliceController({ difficulty: { policeAggressionMultiplier: 1, policeSpeedMultiplier: 1 } });
+  for (let i = 0; i < 6; i++) {
+    const m = new THREE.Group();
+    m.userData = { siren: [new THREE.Mesh(), new THREE.Mesh()] };
+    patrolPolice.addUnit(m);
+  }
+  patrolPolice.units[0].spawnNear(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 1), 'patrol');
+  patrolPolice.update(0.1, new THREE.Vector3(0, 0, 0), 0, false, 0, new THREE.Vector3(80, 0, 80), null, { isSoftwareGl: false });
+  assert.equal(patrolPolice.units[0].state, 'patrol', 'patrol unit must remain patrolling at heat 0');
+
+  for (let i = 0; i < 16; i++) {
+    patrolPolice.update(1.0, new THREE.Vector3(0, 0, 0), 5, true, 12, new THREE.Vector3(0, 0, 0), null, { qualityPreset: 'high', avgFps: 60, isSoftwareGl: false });
+  }
+  const activeAtHeat5 = patrolPolice.units.filter((u) => u.state !== 'idle' && u.state !== 'cooldown').length;
+  assert.equal(activeAtHeat5, 6, 'Heat 5 full tier must deploy all 6 police units');
+  assert.ok(patrolPolice.roadblockUnits >= 1, 'Heat 5 full tier must deploy roadblocks');
+
+  // Dev AIDebugOverlay snapshot formatting
+  const { AIDebugOverlay } = await import('../src/ui/debug/AIDebugOverlay.js');
+  const aiOverlay = new AIDebugOverlay(null);
+  const snap = aiOverlay.formatSnapshot({ wanted, police: patrolPolice });
+  assert.ok(snap.includes('AI DEBUG [F5]'));
+  assert.ok(snap.includes('POLICE: 6/6 active'));
+  aiOverlay.dispose();
 });
 
 test('Weapons catalog, ranged ammo/reload/spread, muzzle flash pooling, and CameraController recoil work deterministically', async () => {
@@ -1369,8 +1420,8 @@ test('Weapons catalog, ranged ammo/reload/spread, muzzle flash pooling, and Came
 
   assert.ok(equipmentCatalog.weapons['weapon.bare-hands']);
   assert.ok(equipmentCatalog.weapons['weapon.service-pistol']);
-  assert.ok(equipmentCatalog.weapons['weapon.bayline-sub9']);
-  assert.ok(equipmentCatalog.weapons['weapon.marina-carbine']);
+  assert.ok(equipmentCatalog.weapons['weapon.compact-smg']);
+  assert.ok(equipmentCatalog.weapons['weapon.marksman-rifle']);
 
   const initAmmo = createInitialAmmoState();
   assert.equal(initAmmo['weapon.service-pistol'].mag, getWeapon('weapon.service-pistol').magazineSize);
@@ -1472,6 +1523,36 @@ test('Weapons catalog, ranged ammo/reload/spread, muzzle flash pooling, and Came
   assert.equal(combat.isReloading, false);
   assert.equal(rec.mag, startMag);
   assert.equal(rec.reserve, startRes - 1);
+
+  // 3) Combat save/load round-trip preserves owned weapons, equipped weapon, and exact ammo counts
+  rec.mag = 9;
+  rec.reserve = 27;
+  const savedCombat = combat.toSaveData();
+  const combat2 = new CombatSystem(mockApp);
+  combat2.fromSaveData(savedCombat);
+  assert.equal(combat2.getWeaponId(), 'weapon.service-pistol');
+  assert.equal(combat2.getAmmoRecord('weapon.service-pistol').mag, 9);
+  assert.equal(combat2.getAmmoRecord('weapon.service-pistol').reserve, 27);
+  combat2.uninstall();
+
+  // 4) NPC melee follow-up hits fleeing target without double-hitting & syncs HUD wanted immediately
+  let hudWantedSynced = -1;
+  let hudLawSynced = '';
+  mockApp.hud.setWanted = (lvl) => { hudWantedSynced = lvl; };
+  mockApp.hud.setLawStatus = (st) => { hudLawSynced = st?.text || ''; };
+  const testNpc = { position: new THREE.Vector3(0, 0, 1.2), health: 60, state: 'idle', dead: false, missionCritical: false };
+  mockApp.pedestrianAI = { getNPCs: () => [testNpc], triggerPanic() {} };
+  combat.setWeapon('weapon.bare-hands');
+  assert.equal(combat.attemptAttack(), true);
+  assert.equal(testNpc.health, 40);
+  assert.equal(testNpc.state, 'flee');
+  assert.ok(hudWantedSynced >= 1);
+  assert.ok(hudLawSynced.includes('ASSAULT'));
+  combat.update(0.8);
+  mockPlayer.position.z += 1.2; // step in after knockback
+  assert.equal(combat.attemptAttack(), true, 'follow-up combo hit must connect on fleeing NPC');
+  assert.ok(testNpc.health < 40);
+
   combat.uninstall();
 });
 
@@ -1534,6 +1615,280 @@ test('CoverSystem snaps to walls/props, filters movement, boosts blind-fire spre
   assert.equal(validated.weaponAmmo['weapon.service-pistol'].mag, 7);
   assert.equal(validated.weaponAmmo['weapon.service-pistol'].reserve, 40);
 });
+
+test('AudioManager supports 8 independent buses, reverb zones, dynamic music intensity, gesture gating, and SubtitleOverlay queuing', async () => {
+  const { AudioManager } = await import('../src/audio/AudioManager.js');
+  const { audioCatalog } = await import('../src/data/audio/audio-catalog.js');
+  const { SubtitleOverlay } = await import('../src/ui/SubtitleOverlay.js');
+
+  assert.equal(Object.keys(audioCatalog.buses).length, 8);
+  const am = new AudioManager();
+
+  // Autoplay gesture gating starts locked until start() is invoked
+  assert.equal(am.isUserGestureUnlocked(), false);
+  assert.equal(am.playSpatial3D('worldSfx', { x: 0, y: 1, z: 0 }), false);
+
+  am.start();
+  assert.equal(am.isUserGestureUnlocked(), true);
+  assert.equal(am.playSpatial3D('worldSfx', { x: 0, y: 1, z: 0 }), true);
+
+  // 8 independent buses + mute + save round-trip
+  am.setBusVolume('voice', 0.65);
+  am.setBusVolume('ui', 0.4);
+  am.setBusMute('radio', true);
+  assert.equal(am.getBusVolume('voice'), 0.65);
+  assert.equal(am.getBusVolume('ui'), 0.4);
+  assert.equal(am.isBusMuted('radio'), true);
+
+  const savedMix = am.exportMixState();
+  const am2 = new AudioManager();
+  am2.applySavedMixState(savedMix);
+  assert.equal(am2.getBusVolume('voice'), 0.65);
+  assert.equal(am2.isBusMuted('radio'), true);
+
+  // Reverb zones & dynamic music heat escalation
+  am.setReverbZone('interior');
+  assert.equal(am.currentReverbZone, 'interior');
+  am.setReverbZone('tunnel');
+  assert.equal(am.currentReverbZone, 'tunnel');
+  am.updateDynamicMusic(3, false);
+  assert.equal(am.musicIntensity, 1.0);
+  assert.equal(am.getCurrentMusic()?.id, 'music.afterglow-pursuit');
+  am.updateDynamicMusic(0, false);
+  assert.equal(am.musicIntensity, 0.0);
+  assert.equal(am.getCurrentMusic()?.id, 'music.night-drive');
+  am.stopMusic();
+
+  // SubtitleOverlay queue, timing, speaker label toggle, and opacity/size config
+  const makeMockEl = () => ({
+    textContent: '',
+    dataset: {},
+    style: { props: {}, setProperty(k, v) { this.props[k] = v; } },
+    classes: new Set(['hidden']),
+    classList: {
+      add(c) { this._owner.classes.add(c); },
+      remove(c) { this._owner.classes.delete(c); },
+      toggle(c, force) {
+        if (force === undefined) {
+          if (this._owner.classes.has(c)) this._owner.classes.delete(c);
+          else this._owner.classes.add(c);
+        } else if (force) this._owner.classes.add(c);
+        else this._owner.classes.delete(c);
+      },
+    },
+  });
+  const box = makeMockEl(); box.classList._owner = box;
+  const speakerEl = makeMockEl(); speakerEl.classList._owner = speakerEl;
+  const textEl = makeMockEl(); textEl.classList._owner = textEl;
+
+  const subs = new SubtitleOverlay({ subtitleBox: box, subtitleSpeaker: speakerEl, subtitleText: textEl });
+  subs.configure({ enabled: true, showSpeaker: true, size: 'large', bgOpacity: 0.85 });
+  assert.equal(subs.pushCue({ speaker: 'VAL', text: 'Meet me at the pier.', duration: 2.0 }), true);
+  assert.equal(box.classes.has('hidden'), false);
+  assert.equal(speakerEl.textContent, 'VAL');
+  assert.equal(textEl.textContent, 'Meet me at the pier.');
+  assert.equal(box.dataset.size, 'large');
+  assert.equal(box.style.props['--subtitle-bg-alpha'], '0.85');
+  subs.update(2.2);
+  assert.equal(box.classes.has('hidden'), true);
+});
+
+test('WorldBuilder builds 3-tier THREE.LOD hero structures and resolves all 5 footstep surfaces', async () => {
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      width: 64,
+      height: 64,
+      getContext: () => ({
+        createLinearGradient: () => ({ addColorStop() {} }),
+        fillRect() {},
+        strokeRect() {},
+        fillText() {},
+        beginPath() {},
+        moveTo() {},
+        lineTo() {},
+        stroke() {},
+        fillStyle: '',
+        strokeStyle: '',
+        font: '',
+        textAlign: '',
+        lineWidth: 1,
+      }),
+    }),
+  };
+
+  try {
+    const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+    const wg = new THREE.Group();
+    const sc = new THREE.Scene();
+    const wb = new WorldBuilder(wg, sc);
+    wb.build();
+
+    assert.ok(Array.isArray(wg.userData.heroLods));
+    assert.equal(wg.userData.heroLods.length, 3);
+    for (const lod of wg.userData.heroLods) {
+      assert.equal(lod.isLOD, true);
+      assert.equal(lod.levels.length, 3);
+      assert.deepEqual(lod.levels.map((l) => l.distance), [0, 55, 115]);
+    }
+
+    assert.equal(wb.getFootstepSurfaceAt(0, 0, true), 'wood');
+    assert.equal(wb.getFootstepSurfaceAt(-128, 0, false), 'wood');
+    assert.equal(wb.getFootstepSurfaceAt(-130, 80, false), 'sand');
+    assert.equal(wb.getFootstepSurfaceAt(86, 96, false), 'metal');
+    assert.equal(wb.getFootstepSurfaceAt(12, 12, false), 'grass');
+    assert.equal(wb.getFootstepSurfaceAt(30, 30, false), 'concrete');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('Minimap cycles zoom levels and MapSystem handles 7 districts, discovery, and GPS route selection', async () => {
+  const { Minimap } = await import('../src/ui/Minimap.js');
+  const { MapSystem, DISCOVERABLE_LOCATIONS } = await import('../src/ui/map/MapSystem.js');
+  const { CITY_LAYOUT } = await import('../src/world/RoadNetwork.js');
+
+  const noopCtx = {
+    clearRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, clip() {},
+    fillRect() {}, strokeRect() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {},
+    ellipse() {}, translate() {}, rotate() {}, setLineDash() {}, fillText() {}, closePath() {},
+    fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: '', font: '', textAlign: '', textBaseline: '',
+    shadowColor: '', shadowBlur: 0,
+  };
+  const mmCanvas = { width: 200, height: 200, getContext: () => noopCtx };
+  const mm = new Minimap(mmCanvas, 252, 30);
+  assert.equal(mm.zoom, 1.0);
+  assert.equal(mm.cycleZoom(), 1.5);
+  assert.equal(mm.cycleZoom(), 0.72);
+  assert.equal(mm.cycleZoom(), 1.0);
+
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    getElementById: () => null,
+    activeElement: null,
+  };
+  try {
+    const mapCanvas = {
+      width: 640,
+      height: 640,
+      getContext: () => noopCtx,
+      closest: () => null,
+      addEventListener() {},
+      removeEventListener() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 640 }),
+    };
+    const mockApp = {
+      worldBuilder: { getBuildingCollision: () => [] },
+      economy: { ownsSafehouse: () => false },
+      mission: { getContactPosition: () => null, isActive: () => false },
+      getFocusPosition: () => ({ x: 0, z: 0 }),
+      playerState: { inVehicle: false, yaw: 0 },
+      carState: { yaw: 0 },
+    };
+    const ms = new MapSystem(mapCanvas, mockApp);
+    assert.equal(Object.keys(CITY_LAYOUT.districts).length, 7);
+    assert.ok(DISCOVERABLE_LOCATIONS.length >= 8);
+
+    // Check proximity discovery for an undiscovered landmark
+    const discovered = ms.checkDiscoveryNear(-128, -20, 16);
+    assert.ok(discovered.some((d) => d.id === 'landmark.marina-pier'));
+    assert.equal(ms.discoveredLocations.has('landmark.marina-pier'), true);
+
+    // GPS waypoint clamping & clearing
+    const route = ms.setGpsDestination(220, -220, 'Test Target');
+    assert.deepEqual(route, { x: 165, z: -165, label: 'Test Target' });
+    assert.equal(ms.getGpsRoute().label, 'Test Target');
+    ms.clearGpsDestination();
+    assert.equal(ms.getGpsRoute(), null);
+    ms.uninstall();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('SettingsSystem Ultra preset, SaveManager armor/audioMix persistence, and PerformanceTelemetry/Renderer adaptive scaling work cleanly', async () => {
+  const { QUALITY_PRESETS, SettingsSystem } = await import('../src/ui/settings/SettingsSystem.js');
+  const { PerformanceTelemetry } = await import('../src/engine/PerformanceTelemetry.js');
+  const { Renderer } = await import('../src/engine/Renderer.js');
+
+  // Ultra preset does not force expensive motionBlur or dof on by default
+  assert.ok(QUALITY_PRESETS.ultra);
+  assert.equal(QUALITY_PRESETS.ultra.motionBlurEnabled, false);
+  assert.equal(QUALITY_PRESETS.ultra.dofEnabled, false);
+  assert.equal(QUALITY_PRESETS.ultra.shadowDistance, 220);
+
+  // SaveManager armor + audioMix validation
+  const saved = validateSaveData({
+    cash: 500,
+    health: 80,
+    armor: 140,
+    audioMix: { mix: { master: 0.9, voice: 0.7 }, muted: { radio: true } },
+  });
+  assert.equal(saved.armor, 100);
+  assert.equal(saved.audioMix.mix.voice, 0.7);
+  assert.equal(saved.audioMix.muted.radio, true);
+
+  // PerformanceTelemetry low1PctFps & renderStats
+  const tel = new PerformanceTelemetry(120);
+  for (let i = 0; i < 101; i++) tel.recordFrame(i >= 99 ? 33.3 : 16.0);
+  tel.recordRenderInfo({ render: { calls: 42, triangles: 12400 }, memory: { geometries: 18, textures: 9 } });
+  const pct = tel.getPercentiles();
+  assert.ok(pct.avgFps >= 55);
+  assert.equal(pct.low1PctFps, Math.round(1000 / 33.3));
+  assert.equal(tel.renderStats.drawCalls, 42);
+  assert.equal(tel.renderStats.triangles, 12400);
+  assert.equal(tel.getRecentSeries(5).length, 5);
+
+  // Renderer.updateAdaptiveResolution scales down when p95Ms > 24 and scales back up when p95Ms < 14.5
+  const fakeRenderer = Object.create(Renderer.prototype);
+  fakeRenderer.contextLost = false;
+  fakeRenderer.isSoftwareGl = false;
+  fakeRenderer.renderScale = 1.0;
+  fakeRenderer.cappedDpr = 2;
+  fakeRenderer.adaptiveScale = 2;
+  fakeRenderer.postProcessor = null;
+  fakeRenderer.renderer = { setPixelRatio() {} };
+  fakeRenderer.telemetry = new PerformanceTelemetry(60);
+  for (let i = 0; i < 50; i++) fakeRenderer.telemetry.recordFrame(30);
+  assert.equal(fakeRenderer.updateAdaptiveResolution(true, 5000), true);
+  assert.equal(fakeRenderer.renderScale, 0.95);
+
+  // SettingsSystem.exportDiagnostics includes recentErrors, telemetry, and saveSchemaVersion
+  const prevDoc = globalThis.document;
+  const prevBlob = globalThis.Blob;
+  const prevUrl = globalThis.URL;
+  globalThis.document = {
+    body: { classList: { toggle() {} }, appendChild() {} },
+    documentElement: { style: { setProperty() {} } },
+    createElement: () => ({ href: '', download: '', click() {}, remove() {} }),
+  };
+  globalThis.Blob = class { constructor(parts) { this.parts = parts; } };
+  globalThis.URL = { createObjectURL: () => 'blob:mock', revokeObjectURL() {} };
+  const prevStorage = globalThis.localStorage;
+  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  window.__solaraErrorLog = [{ type: 'test', message: 'sample' }];
+  try {
+    fakeRenderer.telemetry.setGpuInfo('TestGPU', false);
+    const ss = new SettingsSystem(
+      { settingsScreen: { classList: { add() {}, remove() {}, contains: () => true } } },
+      null,
+      { telemetry: fakeRenderer.telemetry, cappedDpr: 1, renderScale: 1, adaptiveScale: 1, gpuRenderer: 'TestGPU', setRenderScale() {}, setPixelRatio() {}, resize() {} },
+      { lastFps: 60 },
+    );
+    const diag = ss.exportDiagnostics();
+    assert.equal(diag.saveSchemaVersion, 2);
+    assert.equal(diag.fps, 60);
+    assert.equal(diag.recentErrors.length, 1);
+    assert.equal(diag.telemetry.hardware.gpuRenderer, 'TestGPU');
+  } finally {
+    delete window.__solaraErrorLog;
+    globalThis.localStorage = prevStorage;
+    globalThis.document = prevDoc;
+    globalThis.Blob = prevBlob;
+    globalThis.URL = prevUrl;
+  }
+});
+
 
 
 
