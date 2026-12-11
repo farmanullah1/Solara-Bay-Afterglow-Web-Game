@@ -157,10 +157,10 @@ export class GameApp {
     this.movementDebug = null;
     this.aiDebug = null;
     if (import.meta.env.DEV) {
-      import('../ui/MovementDebugOverlay.js').then(({ MovementDebugOverlay }) => {
+      import('../ui/debug/MovementDebugOverlay.js').then(({ MovementDebugOverlay }) => {
         if (!this._disposed) this.movementDebug = new MovementDebugOverlay();
       }).catch(() => {});
-      import('../ui/AIDebugOverlay.js').then(({ AIDebugOverlay }) => {
+      import('../ui/debug/AIDebugOverlay.js').then(({ AIDebugOverlay }) => {
         if (!this._disposed) this.aiDebug = new AIDebugOverlay(this.renderer.scene);
       }).catch(() => {});
     }
@@ -460,6 +460,7 @@ export class GameApp {
       this.safehouseSystem.init(this.renderer.scene);
       this.collectibles.init();
       this.combat = new CombatSystem(this);
+      this.character.setCoverSystem(this.combat.coverSystem);
       this.combat.install();
       this.audioManager = new AudioManager();
       this.loadGame();
@@ -970,6 +971,10 @@ export class GameApp {
     if (owned) this.economy.setActiveVehicle(defId);
 
     this.playerState.inVehicle = true;
+    if (this.combat) {
+      this.combat.interruptAttack({ cancelReload: true });
+      this.combat.coverSystem.exitCover();
+    }
     this.player.visible = false;
     if (typeof this.vehicle.triggerDoor === 'function') {
       this.vehicle.triggerDoor(0.55, 'driver');
@@ -1068,6 +1073,10 @@ export class GameApp {
       }
       this.cameraController.setAiming(false);
       this.playerState.inVehicle = true;
+      if (this.combat) {
+        this.combat.interruptAttack({ cancelReload: true });
+        this.combat.coverSystem.exitCover();
+      }
       this.player.visible = false;
       this.playerCar.userData.playerInCar = true;
       this.carState.velocity = 0;
@@ -1087,6 +1096,10 @@ export class GameApp {
     } else if (this.planeMesh && this.player.position.distanceTo(this.planeMesh.position) < 6.0) {
       this.cameraController.setAiming(false);
       this.playerState.inPlane = true;
+      if (this.combat) {
+        this.combat.interruptAttack({ cancelReload: true });
+        this.combat.coverSystem.exitCover();
+      }
       this.player.visible = false;
       this.aircraft.setActive(true);
       this.cameraController.setInVehicle(true);
@@ -1094,6 +1107,10 @@ export class GameApp {
     } else if (this.player.position.distanceTo(this.boatMesh.position) < MOVEMENT_CONFIG.vehicle.boatEnterRange) {
       this.cameraController.setAiming(false);
       this.playerState.inBoat = true;
+      if (this.combat) {
+        this.combat.interruptAttack({ cancelReload: true });
+        this.combat.coverSystem.exitCover();
+      }
       this.player.visible = false;
       this.boat.state.active = true;
       this.boat.state.velocity = 0;
@@ -1310,7 +1327,11 @@ export class GameApp {
       const equipped = this.combat && this.combat.getWeaponId() === w.id;
       const row = document.createElement('div');
       row.className = 'shop-item';
-      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${w.name}</span><span class="shop-item-desc">${w.description}</span></div>`;
+      const ammoRec = (w.type === 'ranged' && this.combat) ? this.combat.getAmmoRecord(w.id) : null;
+      const ammoDesc = ammoRec ? ` · Ammo ${ammoRec.mag}/${ammoRec.reserve}` : '';
+      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${w.name}</span><span class="shop-item-desc">${w.description}${ammoDesc}</span></div>`;
+      const actions = document.createElement('div');
+      actions.className = 'shop-actions-col';
       const btn = document.createElement('button');
       btn.className = 'shop-btn';
       if (w.owned) {
@@ -1322,6 +1343,27 @@ export class GameApp {
           this.saveGame();
           this._renderShop();
         });
+        actions.appendChild(btn);
+
+        if (w.type === 'ranged' && this.combat) {
+          const maxRes = w.maxReserveAmmo || 96;
+          const packCost = w.ammoPackCost || 90;
+          const packAmt = w.ammoPackAmount || 24;
+          const ammoBtn = document.createElement('button');
+          ammoBtn.className = 'shop-btn';
+          ammoBtn.textContent = ammoRec.reserve >= maxRes ? 'AMMO FULL' : `+${packAmt} AMMO $${packCost}`;
+          ammoBtn.disabled = ammoRec.reserve >= maxRes || cash < packCost;
+          ammoBtn.addEventListener('click', () => {
+            const res = this.combat.buyAmmo(w.id);
+            if (res.success) {
+              this.hud.toast(`RESUPPLIED · +${res.added} ROUNDS`);
+              this.updateHUD();
+              this.saveGame();
+              this._renderShop();
+            }
+          });
+          actions.appendChild(ammoBtn);
+        }
       } else {
         btn.textContent = `BUY $${w.cost}`;
         btn.disabled = cash < w.cost;
@@ -1336,8 +1378,9 @@ export class GameApp {
             this._renderShop();
           }
         });
+        actions.appendChild(btn);
       }
-      row.appendChild(btn);
+      row.appendChild(actions);
       ui.shopItems.appendChild(row);
     }
 
@@ -1668,6 +1711,10 @@ export class GameApp {
     if (!this.interiorManager || this.playerState.inVehicle || this.playerState.inBoat) return false;
     const res = this.interiorManager.enter(interiorId);
     if (!res) return false;
+    if (this.combat) {
+      this.combat.interruptAttack({ cancelReload: false });
+      this.combat.coverSystem.exitCover();
+    }
     this._flashInteriorFade();
     this._setExteriorActorsVisible(false);
     this.player.position.set(res.spawn[0], res.spawn[1], res.spawn[2]);
@@ -1680,6 +1727,10 @@ export class GameApp {
 
   exitInterior() {
     if (!this.interiorManager || !this.interiorManager.isInside()) return false;
+    if (this.combat) {
+      this.combat.interruptAttack({ cancelReload: false });
+      this.combat.coverSystem.exitCover();
+    }
     const out = this.interiorManager.exit();
     this._flashInteriorFade();
     this.character.clearInteriorCollision();
@@ -1884,14 +1935,14 @@ export class GameApp {
     // Show completion dialogue
     const speaker = def.contactId === 'character.tessa-ward' ? 'Tessa Ward' : 'Rhea Solis';
     this.dialogue.say(speaker, `Nice work. Here's your $${result.reward.toLocaleString('en-US')}.`);
+    if (this.combat) this.combat.coverSystem.exitCover();
     this.saveManager.save({
       cash: this.playerState.cash, health: this.playerState.health,
       x: this.getFocusPosition().x, z: this.getFocusPosition().z,
       yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw,
       completed: this.mission.state.completed,
       completedMissions: this._completedMissions,
-      ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
-      equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
+      ...(this.combat ? this.combat.toSaveData() : { ownedWeapons: ['weapon.bare-hands'], equippedWeapon: 'weapon.bare-hands' }),
       playerOutfit: this.playerOutfit || 'outfit.default',
       ...this.cameraSettings.toSaveData(),
       ...this.collectibles.toSaveData(),
@@ -1948,7 +1999,7 @@ export class GameApp {
       this._completedMissions = [];
     }
     if (this.combat) {
-      this.combat.restoreOwnedWeapons(data.ownedWeapons, data.equippedWeapon);
+      this.combat.fromSaveData(data);
     }
     if (this.collectibles) {
       this.collectibles.fromSaveData(data);
@@ -2007,8 +2058,7 @@ export class GameApp {
       yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw,
       completed: this.mission.state.completed,
       completedMissions: this._completedMissions,
-      ownedWeapons: this.combat ? this.combat.getOwnedWeaponIds() : ['weapon.bare-hands'],
-      equippedWeapon: this.combat ? this.combat.getWeaponId() : 'weapon.bare-hands',
+      ...(this.combat ? this.combat.toSaveData() : { ownedWeapons: ['weapon.bare-hands'], equippedWeapon: 'weapon.bare-hands' }),
       playerOutfit: this.playerOutfit || 'outfit.default',
       radioStation: this.radioStation || 'none',
       ...this.cameraSettings.toSaveData(),
@@ -2259,7 +2309,17 @@ export class GameApp {
 
   updatePrompt() {
     const { ui } = this;
-    if (!this.running || this.paused || !ui.complete.classList.contains('hidden')) { ui.prompt.classList.add('hidden'); return; }
+    const modalOpen = Boolean(
+      this.mapSystem?.isVisible?.()
+      || this.settings?.isVisible?.()
+      || this.dialogue?.isActive?.()
+      || (ui.shopScreen && !ui.shopScreen.classList.contains('hidden'))
+      || (ui.complete && !ui.complete.classList.contains('hidden')),
+    );
+    if (!this.running || this.paused || modalOpen) {
+      this.hud.hidePrompt();
+      return;
+    }
     const pos = this.getFocusPosition();
     let label = '';
     let key = 'E';
@@ -2274,15 +2334,14 @@ export class GameApp {
       return;
     }
 
-    const entrance = (!this.playerState.inVehicle && !this.playerState.inBoat && this.interiorManager)
+    const entrance = (!this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane && this.interiorManager)
       ? this.interiorManager.findNearbyEntrance(pos)
       : null;
 
-    const aff = (!this.playerState.inVehicle && !this.playerState.inBoat && this.character)
+    const aff = (!this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane && this.character)
       ? this.character.findNearbyAffordance()
       : null;
 
-    // Safehouse
     const nearestSafe = this.safehouseSystem ? this.safehouseSystem.getNearestSafehouse(pos, 7.5) : null;
     if (entrance) {
       label = `ENTER ${entrance.name.toUpperCase()}`;
@@ -2291,33 +2350,98 @@ export class GameApp {
       const def = nearestSafe.def;
       if (nearestSafe.owned || this.economy.hasPerk('save.anywhere')) {
         label = 'SAVE & WARDROBE';
-      } else {
+      } else if (this.economy.getCash() >= def.cost) {
         label = `BUY SAFEHOUSE · $${def.cost}`;
+      } else {
+        label = `SAFEHOUSE · NEED $${def.cost} (UNAVAILABLE)`;
       }
       key = 'E';
-    }
-    // Garage / shop
-    else if (this.playerState.inPlane) {
-      label = 'EXIT SUNBIRD PLANE';
+    } else if (this.playerState.inPlane) {
+      label = (this.planeMesh && this.planeMesh.position.y > 4.0)
+        ? 'LAND BELOW 4M TO EXIT PLANE'
+        : 'EXIT SUNBIRD PLANE';
       key = 'F';
     } else if (this.playerState.inBoat) {
       label = 'EXIT SPEEDBOAT';
       key = 'F';
     } else if (this.playerState.inVehicle) {
-      if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) { label = 'REPAIR / GARAGE'; key = 'E'; }
-      else { label = 'EXIT VEHICLE'; key = 'F'; }
-    } else if (this.planeMesh && pos.distanceTo(this.planeMesh.position) < 6.0) { label = 'BOARD SUNBIRD PLANE'; key = 'F'; }
-    else if (pos.distanceTo(this.boatMesh.position) < MOVEMENT_CONFIG.vehicle.boatEnterRange) { label = 'BOARD SPEEDBOAT'; key = 'F'; }
-    else if (pos.distanceTo(this.playerCar.position) < MOVEMENT_CONFIG.vehicle.enterRange) { label = 'ENTER VEHICLE'; key = 'F'; }
-    else if (Array.isArray(this.parkedVehicles) && this.parkedVehicles.some(p => pos.distanceTo(p.position) < MOVEMENT_CONFIG.vehicle.enterRange)) { label = 'ENTER PARKED VEHICLE'; key = 'F'; }
-    else if (this._findNearbyTrafficIndex(pos) >= 0) { label = 'HIJACK VEHICLE'; key = 'F'; }
-    else if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) { label = 'GARAGE & SHOP'; key = 'E'; }
-    else if (aff) { label = aff.label; key = aff.type === 'door' ? 'E' : 'SPACE / E'; }
-    else if (!this.mission.isActive() && pos.distanceTo(this.mission.getContact().position) < 7.5) { label = 'START MARINA RELAY'; key = 'E'; }
+      if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) {
+        label = 'REPAIR / GARAGE';
+        key = 'E';
+      } else {
+        label = 'EXIT VEHICLE';
+        key = 'F';
+      }
+    } else if (this.planeMesh && pos.distanceTo(this.planeMesh.position) < 6.0) {
+      label = 'BOARD SUNBIRD PLANE';
+      key = 'F';
+    } else if (pos.distanceTo(this.boatMesh.position) < MOVEMENT_CONFIG.vehicle.boatEnterRange) {
+      label = 'BOARD SPEEDBOAT';
+      key = 'F';
+    } else if (pos.distanceTo(this.playerCar.position) < MOVEMENT_CONFIG.vehicle.enterRange) {
+      const defId = this.playerCar.userData?.defId || 'vehicle.coupe';
+      if (this.economy.ownsVehicle(defId) && this.economy.isVehicleImpounded(defId)) {
+        label = `IMPOUNDED · RELEASE AT GARAGE ($${IMPOUND_RELEASE_FEE})`;
+      } else if (this.carState.health <= 0) {
+        label = 'WRECKED · REPAIR OR RELEASE AT GARAGE';
+      } else {
+        label = 'ENTER VEHICLE';
+      }
+      key = 'F';
+    } else if (Array.isArray(this.parkedVehicles)) {
+      const parked = this.parkedVehicles.find(p => pos.distanceTo(p.position) < MOVEMENT_CONFIG.vehicle.enterRange);
+      if (parked) {
+        const owned = this.economy.ownsVehicle(parked.defId);
+        if (owned && this.economy.isVehicleImpounded(parked.defId)) {
+          label = `IMPOUNDED · RELEASE AT GARAGE ($${IMPOUND_RELEASE_FEE})`;
+        } else if (!owned) {
+          const price = getVehiclePrice(parked.defId);
+          const def = getVehicleDef(parked.defId);
+          const district = this.districtFor(parked.position);
+          label = district === 'MARINA CRESCENT'
+            ? `BUY ${def.name.toUpperCase()} ($${price}) AT SHOP`
+            : `BORROW ${def.name.toUpperCase()} (RESTRICTED)`;
+        } else {
+          label = 'ENTER PARKED VEHICLE';
+        }
+        key = 'F';
+      }
+    }
+
+    if (!label && this._findNearbyTrafficIndex(pos) >= 0) {
+      label = 'HIJACK VEHICLE';
+      key = 'F';
+    } else if (!label && this.garagePos && pos.distanceTo(this.garagePos) < 7.5) {
+      label = 'GARAGE & ARMORY';
+      key = 'E';
+    } else if (!label && aff) {
+      label = aff.label;
+      key = aff.type === 'door' ? 'E' : 'SPACE / E';
+    } else if (!label && !this.mission.isActive() && pos.distanceTo(this.mission.getContact().position) < 7.5) {
+      label = 'START MARINA RELAY';
+      key = 'E';
+    } else if (!label && this.combat?.coverSystem) {
+      if (this.combat.coverSystem.active) {
+        label = this.combat.coverSystem.peeking ? 'PEEKING · EXIT COVER' : 'EXIT COVER';
+        key = 'G';
+      } else if (!this.playerState.swimming && !this.playerState.prone && this.character?.grounded) {
+        const coverSpot = this.combat.coverSystem.findNearestCover(pos, {
+          worldBuilder: this.worldBuilder,
+          props: this.physics?.props || [],
+          vehicles: [this.playerCar, ...(Array.isArray(this.parkedVehicles) ? this.parkedVehicles : [])].filter(Boolean),
+        });
+        if (coverSpot) {
+          label = 'TAKE COVER';
+          key = 'G';
+        }
+      }
+    }
 
     if (label) {
       this.hud.showPrompt(label, key);
-    } else this.hud.hidePrompt();
+    } else {
+      this.hud.hidePrompt();
+    }
   }
 
   updateCamera(dt) {
@@ -2603,6 +2727,8 @@ export class GameApp {
         x: target.x, z: target.z,
         yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw,
         completed: this.mission.state.completed,
+        completedMissions: this._completedMissions,
+        ...(this.combat ? this.combat.toSaveData() : { ownedWeapons: ['weapon.bare-hands'], equippedWeapon: 'weapon.bare-hands' }),
         playerOutfit: this.playerOutfit || 'outfit.default',
         ...this.cameraSettings.toSaveData(),
         ...this.economy.toSaveData(),
@@ -2649,7 +2775,7 @@ export class GameApp {
    * Update the HUD with current game state.
    */
   updateHUD() {
-    const weaponName = this.combat ? this.combat.getWeapon().name : null;
+    const weaponName = this.combat ? this.combat.getWeaponHudDisplay() : null;
     const activeState = this.playerState.inPlane
       ? { velocity: this.aircraft.state.velocity, health: 100, altitude: this.aircraft.state.altitude, defName: this.aircraft.state.defName }
       : (this.playerState.inBoat ? { velocity: this.boat.state.velocity, health: 100, defName: 'MARINA SPEEDBOAT' } : this.carState);
@@ -2661,8 +2787,15 @@ export class GameApp {
       this.carState.drift = this.vehicle.getDrift();
       this.carState.maxSpeed = this.vehicle.getMaxSpeed();
     }
+    this.playerState.wanted = wantedSystem.getLevel();
     this.hud.update(this.playerState, activeState, this.mission, this.districtFor(this.getFocusPosition()), weaponName);
     this.hud.setWanted(this.playerState.wanted);
+    const wantedHud = wantedSystem.getHudSummary();
+    if (wantedHud && wantedHud.active) {
+      this.hud.setLawStatus(wantedHud);
+    } else if (this.trafficLaw) {
+      this.hud.setLawStatus(this.trafficLaw.getHudLabel());
+    }
   }
 
   /**
@@ -2899,6 +3032,9 @@ export class GameApp {
             this._flashInteriorFade();
             this.hud.toast('RECOVERED TO SAFE GROUND');
           }
+          if (this.character && !this.character.grounded && this.combat?.isAttacking && this.combat.getWeapon().type === 'melee') {
+            this.combat.interruptAttack({ cancelReload: false });
+          }
           if (this.characterAnimator) {
             const speed = Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
             const grounded = this.character ? this.character.grounded : true;
@@ -2922,6 +3058,8 @@ export class GameApp {
                 turnRate: Number(this.playerState.turnRate || 0),
                 sliding: Boolean(this.playerState.sliding),
                 traversalType: this.playerState.traversalType || null,
+                cover: Boolean(this.playerState.inCover),
+                peeking: Boolean(this.playerState.peeking),
               },
             );
           }

@@ -17,6 +17,11 @@ export const CLIP = {
   exitVehicle: 'exit_vehicle',
   aim: 'aim',
   hitReaction: 'hit_reaction',
+  melee1: 'melee_1',
+  melee2: 'melee_2',
+  melee3: 'melee_3',
+  coverIdle: 'cover_idle',
+  coverPeek: 'cover_peek',
 };
 
 export const UPPER_BODY_BONES = [
@@ -47,6 +52,8 @@ export const LOCOMOTION = {
   [CLIP.stumble]:{ min: 0,    max: 12,   cycleRate: 10, swingAmp: 0.6,  transition: 0.14 },
   [CLIP.enterVehicle]: { min: 0, max: 10, cycleRate: 0, swingAmp: 0,   transition: 0.20 },
   [CLIP.exitVehicle]:  { min: 0, max: 10, cycleRate: 0, swingAmp: 0,   transition: 0.20 },
+  [CLIP.coverIdle]:    { min: 0, max: 10, cycleRate: 4, swingAmp: 0.18,transition: 0.18 },
+  [CLIP.coverPeek]:    { min: 0, max: 10, cycleRate: 4, swingAmp: 0.16,transition: 0.14 },
 };
 
 const _e = new THREE.Euler();
@@ -201,6 +208,38 @@ export function buildProceduralAnimationClips() {
       qTrack('Chest', [0, 0.12, 0.35], [[0, 0, 0], [-0.22, 0.12, 0], [0, 0, 0]]),
       qTrack('Head', [0, 0.12, 0.35], [[0, 0, 0], [-0.24, -0.15, 0], [0, 0, 0]]),
     ]),
+    // Upper-body 3-hit melee combo overlays
+    [CLIP.melee1]: new THREE.AnimationClip(CLIP.melee1, 0.34, [
+      qTrack('Chest', [0, 0.1, 0.24, 0.34], [[0, 0.18, 0], [0.12, -0.45, 0], [0.06, -0.25, 0], [0, 0, 0]]),
+      qTrack('UpperArm_R', [0, 0.1, 0.24, 0.34], [[0.2, 0, -0.1], [-1.55, 0.12, -0.18], [-1.1, 0.05, -0.1], [0.04, 0, -0.06]]),
+      qTrack('LowerArm_R', [0, 0.1, 0.24, 0.34], [[-0.85, 0, 0], [-0.15, 0, 0], [-0.45, 0, 0], [-0.14, 0, 0]]),
+    ]),
+    [CLIP.melee2]: new THREE.AnimationClip(CLIP.melee2, 0.36, [
+      qTrack('Chest', [0, 0.11, 0.25, 0.36], [[0, -0.22, 0], [0.14, 0.52, 0], [0.08, 0.24, 0], [0, 0, 0]]),
+      qTrack('UpperArm_L', [0, 0.11, 0.25, 0.36], [[0.18, 0, 0.1], [-1.48, -0.2, 0.25], [-0.95, -0.1, 0.14], [0.04, 0, 0.06]]),
+      qTrack('LowerArm_L', [0, 0.11, 0.25, 0.36], [[-0.9, 0, 0], [-0.22, 0, 0], [-0.5, 0, 0], [-0.14, 0, 0]]),
+    ]),
+    [CLIP.melee3]: new THREE.AnimationClip(CLIP.melee3, 0.44, [
+      qTrack('Chest', [0, 0.14, 0.30, 0.44], [[-0.1, 0.42, 0], [0.34, -0.58, 0], [0.22, -0.22, 0], [0, 0, 0]]),
+      qTrack('UpperArm_R', [0, 0.14, 0.30, 0.44], [[-2.1, -0.35, -0.28], [-1.25, 0.35, 0.15], [-0.75, 0.18, 0], [0.04, 0, -0.06]]),
+      qTrack('LowerArm_R', [0, 0.14, 0.30, 0.44], [[-0.55, 0, 0], [-0.1, 0, 0], [-0.35, 0, 0], [-0.14, 0, 0]]),
+    ]),
+    [CLIP.coverIdle]: new THREE.AnimationClip(CLIP.coverIdle, 0.9, [
+      posTrack('Hips', [0, 0.45, 0.9], [[0, 0.52, 0], [0, 0.50, 0], [0, 0.52, 0]]),
+      qTrack('Spine', [0, 0.45, 0.9], [[0.36, 0, 0], [0.38, 0, 0], [0.36, 0, 0]]),
+      qTrack('UpperLeg_L', [0, 0.45, 0.9], [[-1.08, 0, 0], [-1.04, 0, 0], [-1.08, 0, 0]]),
+      qTrack('LowerLeg_L', [0, 0.45, 0.9], [[1.48, 0, 0], [1.44, 0, 0], [1.48, 0, 0]]),
+      qTrack('UpperLeg_R', [0, 0.45, 0.9], [[-0.98, 0, 0], [-1.02, 0, 0], [-0.98, 0, 0]]),
+      qTrack('LowerLeg_R', [0, 0.45, 0.9], [[1.38, 0, 0], [1.42, 0, 0], [1.38, 0, 0]]),
+    ]),
+    [CLIP.coverPeek]: new THREE.AnimationClip(CLIP.coverPeek, 0.45, [
+      posTrack('Hips', [0, 0.45], [[0, 0.68, 0], [0, 0.68, 0]]),
+      qTrack('Spine', [0, 0.45], [[0.14, -0.15, 0.1], [0.14, -0.15, 0.1]]),
+      qTrack('UpperLeg_L', [0, 0.45], [[-0.65, 0, 0], [-0.65, 0, 0]]),
+      qTrack('LowerLeg_L', [0, 0.45], [[0.92, 0, 0], [0.92, 0, 0]]),
+      qTrack('UpperLeg_R', [0, 0.45], [[-0.55, 0, 0], [-0.55, 0, 0]]),
+      qTrack('LowerLeg_R', [0, 0.45], [[0.82, 0, 0], [0.82, 0, 0]]),
+    ]),
   };
 }
 
@@ -217,13 +256,14 @@ export function locomotionClipForState(
   grounded,
   crouch,
   jump,
-  { prone = false, stumble = false, turnRate = 0, enterExit = null } = {},
+  { prone = false, stumble = false, turnRate = 0, enterExit = null, cover = false, peeking = false } = {},
 ) {
   if (enterExit === 'enter') return CLIP.enterVehicle;
   if (enterExit === 'exit') return CLIP.exitVehicle;
   if (stumble) return CLIP.stumble;
   if (!grounded || jump) return CLIP.jump;
   if (prone) return CLIP.prone;
+  if (cover) return peeking ? CLIP.coverPeek : CLIP.coverIdle;
   if (crouch) return CLIP.crouch;
   if (speed > 0.35) {
     if (sprint) return CLIP.sprint;

@@ -20,13 +20,43 @@ function raySphereIntersect(origin, dir, center, radius, maxRange) {
   return null;
 }
 
+function makeMuzzleFlashTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 64, 64);
+  const grad = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255, 255, 240, 1)');
+  grad.addColorStop(0.28, 'rgba(255, 215, 130, 0.92)');
+  grad.addColorStop(0.65, 'rgba(255, 145, 70, 0.4)');
+  grad.addColorStop(1, 'rgba(255, 120, 40, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(32, 32, 30, 0, Math.PI * 2);
+  ctx.fill();
+  // Four subtle directional flare spikes
+  ctx.fillStyle = 'rgba(255, 248, 220, 0.85)';
+  ctx.beginPath();
+  ctx.ellipse(32, 32, 28, 3.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(32, 32, 3.2, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const MUZZLE_TEXTURE = makeMuzzleFlashTexture();
+
 /**
- * Pooled bullet raycast + instanced tracer streak system.
+ * Pooled bullet raycast, muzzle flash sprite, and instanced tracer streak system.
  * Fires raycasts against Rapier static/prop colliders, vehicles, pedestrians, and police,
- * spawning pooled tracers, impact decals, and sparks.
+ * spawning pooled tracers, pooled muzzle flash sprites, impact decals, and sparks.
  */
 export class BulletSystem {
-  constructor(scene, physics = null, decals = null, particles = null, maxTracers = 32) {
+  constructor(scene, physics = null, decals = null, particles = null, maxTracers = 32, maxFlashes = 12) {
     this.scene = scene;
     this.physics = physics;
     this.decals = decals;
@@ -34,6 +64,7 @@ export class BulletSystem {
     this.max = Math.max(1, maxTracers);
     this.tracers = [];
     this.cursor = 0;
+    this.visualIntensity = 1.0;
 
     const geo = new THREE.CylinderGeometry(0.025, 0.025, 1, 5);
     const mat = new THREE.MeshBasicMaterial({
@@ -53,6 +84,49 @@ export class BulletSystem {
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     this._tmpObj = new THREE.Object3D();
+
+    // Pooled THREE.Sprite muzzle flash ring buffer
+    this.maxFlashes = Math.max(2, maxFlashes);
+    this.flashes = [];
+    this.flashCursor = 0;
+    for (let i = 0; i < this.maxFlashes; i++) {
+      const sMat = new THREE.SpriteMaterial({
+        map: MUZZLE_TEXTURE,
+        color: 0xffd27d,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(sMat);
+      sprite.visible = false;
+      sprite.scale.set(0.65, 0.65, 0.65);
+      if (this.scene) this.scene.add(sprite);
+      this.flashes.push({ active: false, life: 0, maxLife: 0.065, baseScale: 0.65, sprite });
+    }
+  }
+
+  setVisualIntensity(intensity = 1.0) {
+    const n = Number(intensity);
+    this.visualIntensity = Number.isFinite(n) ? Math.max(0.1, Math.min(1.5, n)) : 1.0;
+  }
+
+  spawnMuzzleFlash(pos, { scale = 1.0, color = 0xffd27d, reducedMotion = false } = {}) {
+    if (!pos || this.flashes.length === 0) return null;
+    const item = this.flashes[this.flashCursor];
+    this.flashCursor = (this.flashCursor + 1) % this.maxFlashes;
+    const intensityScale = reducedMotion ? Math.min(0.45, this.visualIntensity * 0.45) : this.visualIntensity;
+    item.active = true;
+    item.maxLife = reducedMotion ? 0.04 : 0.065;
+    item.life = item.maxLife;
+    item.baseScale = Math.max(0.28, 0.68 * scale * intensityScale);
+    item.sprite.position.copy(pos);
+    item.sprite.material.color.setHex(color);
+    item.sprite.material.opacity = Math.min(1, 0.92 * intensityScale);
+    item.sprite.material.rotation = Math.random() * Math.PI * 2;
+    item.sprite.scale.set(item.baseScale, item.baseScale, 1);
+    item.sprite.visible = true;
+    return item;
   }
 
   _spawnTracer(start, end) {
@@ -78,7 +152,7 @@ export class BulletSystem {
     _dir.divideScalar(len);
     _mid.addVectors(tr.start, tr.end).multiplyScalar(0.5);
     _quat.setFromUnitVectors(UP, _dir);
-    const thickness = Math.max(0.15, tr.life / tr.maxLife);
+    const thickness = Math.max(0.15, (tr.life / tr.maxLife) * Math.min(1.25, this.visualIntensity));
     this._tmpObj.position.copy(_mid);
     this._tmpObj.quaternion.copy(_quat);
     this._tmpObj.scale.set(thickness, len, thickness);
@@ -87,9 +161,23 @@ export class BulletSystem {
   }
 
   /**
-   * Cast a bullet ray, spawn a tracer, place impact decals & sparks, and apply physical impulse.
+   * Cast a bullet ray, spawn a tracer + optional muzzle flash, place impact decals & sparks, and apply physical impulse.
    */
-  fire({ origin, direction, maxRange = 65, npcs = [], policeUnits = [], vehicles = [], worldBuilder = null, damage = 25, impulse = 7.5 }) {
+  fire({
+    origin,
+    direction,
+    maxRange = 65,
+    npcs = [],
+    policeUnits = [],
+    vehicles = [],
+    worldBuilder = null,
+    damage = 25,
+    impulse = 7.5,
+    muzzleScale = 1.0,
+    muzzleColor = 0xffd27d,
+    reducedMotion = false,
+    spawnFlash = true,
+  }) {
     const dir = direction.clone().normalize();
     let bestHit = {
       type: 'none',
@@ -100,7 +188,7 @@ export class BulletSystem {
     };
 
     // 1. Rapier raycast against static world & destructible props
-    if (this.physics && this.physics.isWasmReady()) {
+    if (this.physics && typeof this.physics.isWasmReady === 'function' && this.physics.isWasmReady()) {
       const rHit = this.physics.castRay(
         origin,
         dir,
@@ -191,6 +279,9 @@ export class BulletSystem {
       }
     }
 
+    if (spawnFlash) {
+      this.spawnMuzzleFlash(origin, { scale: muzzleScale, color: muzzleColor, reducedMotion });
+    }
     this._spawnTracer(origin, bestHit.point);
 
     if (bestHit.type !== 'none') {
@@ -198,7 +289,7 @@ export class BulletSystem {
         this.decals.addPoint(bestHit.point.x, bestHit.point.y, bestHit.point.z, bestHit.normal);
       }
       if (this.particles && (bestHit.type === 'world' || bestHit.type === 'vehicle' || bestHit.type === 'police' || bestHit.type === 'prop')) {
-        this.particles.emitSparks(bestHit.point);
+        this.particles.emitSparks(bestHit.point, this.visualIntensity);
       }
       if (bestHit.type === 'prop' && bestHit.target && this.physics) {
         this.physics.applyImpulseToProp(bestHit.target, dir.clone().multiplyScalar(impulse), damage);
@@ -225,6 +316,22 @@ export class BulletSystem {
       }
     }
     if (dirty) this.mesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < this.flashes.length; i++) {
+      const f = this.flashes[i];
+      if (!f.active) continue;
+      f.life -= safeDt;
+      if (f.life <= 0) {
+        f.active = false;
+        f.sprite.visible = false;
+        f.sprite.material.opacity = 0;
+      } else {
+        const u = f.life / f.maxLife;
+        const s = f.baseScale * (0.7 + 0.5 * u);
+        f.sprite.scale.set(s, s, 1);
+        f.sprite.material.opacity = u * 0.9;
+      }
+    }
   }
 
   dispose() {
@@ -234,6 +341,14 @@ export class BulletSystem {
       this.mesh.material.dispose();
       this.mesh = null;
     }
+    for (let i = 0; i < this.flashes.length; i++) {
+      const f = this.flashes[i];
+      if (f.sprite) {
+        if (this.scene) this.scene.remove(f.sprite);
+        f.sprite.material.dispose();
+      }
+    }
+    this.flashes = [];
     this.tracers = [];
   }
 }

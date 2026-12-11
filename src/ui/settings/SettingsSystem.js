@@ -94,9 +94,11 @@ export class SettingsSystem {
       difficulty: 'normal',
       neonIntensity: 100,
       cameraSensitivity: 100,
+      aimSensitivity: 75,
       cameraInvertY: false,
       cameraShake: 100,
       cameraVehicleDistance: 100,
+      visualIntensity: 100,
     };
 
     this._bindUI();
@@ -397,6 +399,13 @@ export class SettingsSystem {
       this.save();
     });
 
+    on(this.ui.sliderAimSensitivity, 'input', (e) => {
+      this.settings.aimSensitivity = parseInt(e.target.value, 10);
+      if (this.ui.settingAimSensitivity) this.ui.settingAimSensitivity.textContent = `${this.settings.aimSensitivity}%`;
+      this._applyCameraSettings();
+      this.save();
+    });
+
     on(this.ui.toggleCamInvertY, 'change', (e) => {
       this.settings.cameraInvertY = e.target.checked;
       this._applyCameraSettings();
@@ -414,6 +423,13 @@ export class SettingsSystem {
       this.settings.cameraVehicleDistance = parseInt(e.target.value, 10);
       if (this.ui.settingCamVehicleDist) this.ui.settingCamVehicleDist.textContent = `${this.settings.cameraVehicleDistance}%`;
       this._applyCameraSettings();
+      this.save();
+    });
+
+    on(this.ui.sliderVisualIntensity, 'input', (e) => {
+      this.settings.visualIntensity = parseInt(e.target.value, 10);
+      if (this.ui.settingVisualIntensity) this.ui.settingVisualIntensity.textContent = `${this.settings.visualIntensity}%`;
+      this._applyVisualIntensity();
       this.save();
     });
 
@@ -471,11 +487,15 @@ export class SettingsSystem {
     if (this.ui.selectDifficulty) this.ui.selectDifficulty.value = s.difficulty;
     if (this.ui.sliderCamSensitivity) this.ui.sliderCamSensitivity.value = String(s.cameraSensitivity ?? 100);
     if (this.ui.settingCamSensitivity) this.ui.settingCamSensitivity.textContent = `${s.cameraSensitivity ?? 100}%`;
+    if (this.ui.sliderAimSensitivity) this.ui.sliderAimSensitivity.value = String(s.aimSensitivity ?? 75);
+    if (this.ui.settingAimSensitivity) this.ui.settingAimSensitivity.textContent = `${s.aimSensitivity ?? 75}%`;
     if (this.ui.toggleCamInvertY) this.ui.toggleCamInvertY.checked = Boolean(s.cameraInvertY);
     if (this.ui.sliderCamShake) this.ui.sliderCamShake.value = String(s.cameraShake ?? 100);
     if (this.ui.settingCamShake) this.ui.settingCamShake.textContent = `${s.cameraShake ?? 100}%`;
     if (this.ui.sliderCamVehicleDist) this.ui.sliderCamVehicleDist.value = String(s.cameraVehicleDistance ?? 100);
     if (this.ui.settingCamVehicleDist) this.ui.settingCamVehicleDist.textContent = `${s.cameraVehicleDistance ?? 100}%`;
+    if (this.ui.sliderVisualIntensity) this.ui.sliderVisualIntensity.value = String(s.visualIntensity ?? 100);
+    if (this.ui.settingVisualIntensity) this.ui.settingVisualIntensity.textContent = `${s.visualIntensity ?? 100}%`;
   }
 
   _downloadJson(filename, obj) {
@@ -546,15 +566,30 @@ export class SettingsSystem {
     this._applyUiScale();
     this._applyDifficulty();
     this._applyCameraSettings();
+    this._applyVisualIntensity();
   }
 
   _applyCameraSettings() {
     if (!this.app || !this.app.cameraSettings) return;
     const sensScale = (this.settings.cameraSensitivity ?? 100) / 100;
     this.app.cameraSettings.set('sensitivity', 0.0022 * sensScale);
+    this.app.cameraSettings.set('aimSensitivity', (this.settings.aimSensitivity ?? 75) / 100);
     this.app.cameraSettings.set('invertY', Boolean(this.settings.cameraInvertY));
     this.app.cameraSettings.set('shakeIntensity', (this.settings.cameraShake ?? 100) / 100);
     this.app.cameraSettings.set('vehicleDistanceScale', (this.settings.cameraVehicleDistance ?? 100) / 100);
+  }
+
+  _applyVisualIntensity() {
+    const scale = Math.max(0.2, Math.min(1.5, (this.settings.visualIntensity ?? 100) / 100));
+    if (this.app && this.app.cameraSettings) {
+      this.app.cameraSettings.set('visualIntensity', scale);
+    }
+    if (this.app && this.app.particles && this.app.particles.setVisualIntensity) {
+      this.app.particles.setVisualIntensity(scale);
+    }
+    if (this.app && this.app.combat && this.app.combat.bulletSystem && this.app.combat.bulletSystem.setVisualIntensity) {
+      this.app.combat.bulletSystem.setVisualIntensity(scale);
+    }
   }
 
   _applyGraphics() {

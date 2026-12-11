@@ -19,6 +19,8 @@ export class ParticleEffects {
     this.particles = [];
     /** @type {number} Circular buffer cursor for particle reuse */
     this.cursor = 0;
+    this.budgetScale = 1.0;
+    this.visualIntensity = 1.0;
 
     const geo = new THREE.SphereGeometry(0.26, 6, 5);
     const mat = new THREE.MeshBasicMaterial({
@@ -122,20 +124,35 @@ export class ParticleEffects {
     );
   }
 
+  setBudgetScale(scale = 1.0) {
+    const n = Number(scale);
+    this.budgetScale = Number.isFinite(n) ? Math.max(0.25, Math.min(1.0, n)) : 1.0;
+  }
+
+  setVisualIntensity(intensity = 1.0) {
+    const n = Number(intensity);
+    this.visualIntensity = Number.isFinite(n) ? Math.max(0.1, Math.min(1.5, n)) : 1.0;
+  }
+
   /**
-   * Emit spark particles at a position (e.g., collision sparks).
+   * Emit restrained impact spark particles at a position (zero gore).
    * @param {THREE.Vector3} pos - Spark position
+   * @param {number} [intensityOverride] - Optional visual intensity scale
    */
-  emitSparks(pos) {
-    for (let i = 0; i < 6; i++) {
+  emitSparks(pos, intensityOverride = null) {
+    if (!pos) return;
+    const eff = (intensityOverride !== null ? intensityOverride : this.visualIntensity) * this.budgetScale;
+    const count = Math.max(2, Math.min(9, Math.round(6 * eff)));
+    const sparkScale = Math.max(0.14, 0.24 * Math.min(1.25, eff));
+    for (let i = 0; i < count; i++) {
       this.emit(
         pos.x,
-        pos.y + 0.6,
+        pos.y + 0.45,
         pos.z,
-        (Math.random() - 0.5) * 7,
-        2.5 + Math.random() * 4,
-        (Math.random() - 0.5) * 7,
-        { color: 0xffc86b, scale: 0.25, grow: 0.2, life: 0.35 }
+        (Math.random() - 0.5) * 6.5,
+        2.2 + Math.random() * 3.6,
+        (Math.random() - 0.5) * 6.5,
+        { color: 0xffc86b, scale: sparkScale, grow: 0.2, life: 0.32 }
       );
     }
   }

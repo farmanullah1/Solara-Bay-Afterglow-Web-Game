@@ -359,7 +359,12 @@ export class CharacterController {
     this._traversal = null;
     this.lastSafeGroundPos = new THREE.Vector3(0, 0, 53);
     this._wetness = 0;
+    this.coverSystem = null;
     this.anim = new AnimationGraph(this.mesh.userData);
+  }
+
+  setCoverSystem(coverSystem) {
+    this.coverSystem = coverSystem || null;
   }
 
   setConfig(overrides) {
@@ -781,6 +786,19 @@ export class CharacterController {
     if (input.isPressed('KeyA') || input.isPressed('ArrowLeft')) _move.sub(_right);
     this.state.moving = _move.lengthSq() > 0.001;
     if (this.state.moving) _move.normalize();
+
+    if (this.coverSystem && this.coverSystem.active && !isSwimming) {
+      this.prone = false;
+      this.crouchTimer = Math.max(this.crouchTimer, 0.16);
+      const filtered = this.coverSystem.filterMovement(_move);
+      if (filtered && filtered !== _move) {
+        _move.copy(filtered);
+        this.state.moving = _move.lengthSq() > 0.001;
+        if (this.state.moving) _move.normalize();
+      }
+    }
+    this.state.inCover = Boolean(this.coverSystem && this.coverSystem.active);
+    this.state.peeking = Boolean(this.coverSystem && this.coverSystem.peeking);
 
     const walkMode = typeof input.walkHeld === 'function' ? input.walkHeld() : false;
     const wantSprint = typeof input.sprintHeld === 'function' && input.sprintHeld() && this.state.moving && !this.prone && !this.crouch;

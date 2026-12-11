@@ -5,11 +5,11 @@ export class HUD {
     this.ui = ui;
   }
 
-  update(playerState, carState, missionState, district, weaponName = null) {
+  update(playerState, carState, missionState, district, weaponDisplay = null) {
     const { ui } = this;
     ui.cash.textContent = `$${Math.round(playerState.cash).toLocaleString('en-US')}`;
-    if (ui.weaponValue && weaponName) {
-      ui.weaponValue.textContent = weaponName.toUpperCase();
+    if (ui.weaponValue && weaponDisplay) {
+      ui.weaponValue.textContent = String(weaponDisplay).toUpperCase();
     }
     const mounted = Boolean(playerState.inVehicle || playerState.inBoat || playerState.inPlane);
     if (mounted) {
@@ -78,8 +78,30 @@ export class HUD {
   }
 
   setWanted(level) {
+    if (!this.ui.wanted) return;
+    const clamped = Math.max(0, Math.min(5, Math.floor(level || 0)));
+    this.ui.wanted.dataset.wantedLevel = String(clamped);
     const stars = this.ui.wanted.querySelectorAll('.star');
-    stars.forEach((star, i) => star.classList.toggle('active', i < level));
+    stars.forEach((star, i) => {
+      const active = i < clamped;
+      star.classList.toggle('active', active);
+      star.textContent = active ? '★' : '☆';
+    });
+  }
+
+  updateCrosshair({ visible = false, spreadPx = 8, reloading = false, reloadProgress = 0, inCover = false, peeking = false } = {}) {
+    const el = this.ui.crosshair || (typeof document !== 'undefined' ? document.getElementById('crosshair') : null);
+    if (!el) return;
+    el.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    el.style.setProperty('--spread', `${Math.max(4, Math.min(34, spreadPx)).toFixed(1)}px`);
+    el.classList.toggle('reloading', Boolean(reloading));
+    el.classList.toggle('cover', Boolean(inCover));
+    el.classList.toggle('peeking', Boolean(inCover && peeking));
+    const fill = this.ui.crosshairReloadFill || (typeof document !== 'undefined' ? document.getElementById('crosshair-reload-fill') : null);
+    if (fill) {
+      fill.style.width = `${Math.round(Math.max(0, Math.min(1, reloadProgress)) * 100)}%`;
+    }
   }
 
   updateMission(missionState) {

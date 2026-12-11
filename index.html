@@ -52,7 +52,14 @@
       <div id="fps-counter" class="fps-counter">FPS --</div>
 
       <!-- Combat feedback -->
-      <div id="crosshair" class="crosshair hidden"></div>
+      <div id="crosshair" class="crosshair hidden" aria-hidden="true">
+        <span class="crosshair-dot"></span>
+        <span class="crosshair-tick tick-top"></span>
+        <span class="crosshair-tick tick-right"></span>
+        <span class="crosshair-tick tick-bottom"></span>
+        <span class="crosshair-tick tick-left"></span>
+        <span class="crosshair-reload"><i id="crosshair-reload-fill"></i></span>
+      </div>
       <div id="combat-feedback" class="combat-feedback hidden"></div>
       <div id="damage-numbers" class="damage-numbers"></div>
 
@@ -295,6 +302,11 @@
                 <label class="toggle-switch"><input type="checkbox" id="toggle-reduced-motion" /><span class="toggle-slider"></span></label>
               </div>
               <div class="setting-row">
+                <span class="setting-label">Combat visual intensity</span>
+                <div class="setting-value" id="setting-visual-intensity">100%</div>
+                <input type="range" id="slider-visual-intensity" min="20" max="150" step="10" value="100" />
+              </div>
+              <div class="setting-row">
                 <span class="setting-label">UI scale</span>
                 <div class="setting-value" id="setting-ui-scale">100%</div>
                 <input type="range" id="slider-ui-scale" min="75" max="150" step="5" />
@@ -306,6 +318,11 @@
                 <span class="setting-label">Camera sensitivity</span>
                 <div class="setting-value" id="setting-cam-sensitivity">100%</div>
                 <input type="range" id="slider-cam-sensitivity" min="25" max="250" step="5" value="100" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Aim sensitivity</span>
+                <div class="setting-value" id="setting-aim-sensitivity">75%</div>
+                <input type="range" id="slider-aim-sensitivity" min="25" max="200" step="5" value="75" />
               </div>
               <div class="setting-row">
                 <span class="setting-label">Invert camera Y</span>
@@ -329,6 +346,12 @@
               </div>
               <div class="setting-row">
                 <span class="setting-label">Aim / Shoulder Swap</span><span class="setting-value" id="ctrl-aim">RMB / V</span>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Attack / Reload / Swap</span><span class="setting-value" id="ctrl-combat">LMB / R / Q</span>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Take Cover</span><span class="setting-value" id="ctrl-cover">G</span>
               </div>
               <div class="setting-row">
                 <span class="setting-label">Crouch / Prone</span><span class="setting-value" id="ctrl-stance">C / Z</span>

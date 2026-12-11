@@ -49,9 +49,12 @@ export class CharacterAnimator {
     this.aimBlending = 0;
     this.aimLayerSupported = opts.aimLayerSupported !== false;
 
-    // Upper-body hit reaction overlay
+    // Upper-body hit reaction & melee combo overlays
     this.hitAction = null;
     this._hitTimer = 0;
+    this._meleeAction = null;
+    this._meleeTimer = 0;
+    this._meleeDuration = 0.34;
 
     // One-shot transition timer (start / stop / stumble / enter_vehicle / exit_vehicle)
     this._oneShotClip = null;
@@ -111,10 +114,12 @@ export class CharacterAnimator {
     this.clips = clipMap;
     this.actions = {};
     for (const [id, rawClip] of Object.entries(clipMap)) {
-      const clip = id === CLIP.aim ? this._filterUpperBodyClip(rawClip) : rawClip;
+      const isUpper = id === CLIP.aim || id === CLIP.melee1 || id === CLIP.melee2 || id === CLIP.melee3;
+      const clip = isUpper ? this._filterUpperBodyClip(rawClip) : rawClip;
       const action = this.mixer.clipAction(clip);
       if (id === CLIP.jump || id === CLIP.turn || id === CLIP.start || id === CLIP.stop ||
-          id === CLIP.stumble || id === CLIP.enterVehicle || id === CLIP.exitVehicle || id === CLIP.hitReaction) {
+          id === CLIP.stumble || id === CLIP.enterVehicle || id === CLIP.exitVehicle ||
+          id === CLIP.hitReaction || id === CLIP.melee1 || id === CLIP.melee2 || id === CLIP.melee3) {
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
       }
@@ -160,8 +165,32 @@ export class CharacterAnimator {
     }
   }
 
+  triggerMeleeCombo(comboStep = 1, duration = 0.34) {
+    const clipId = comboStep >= 3 ? CLIP.melee3 : (comboStep === 2 ? CLIP.melee2 : CLIP.melee1);
+    if (this._meleeAction && this._supportsRealMixer) {
+      this._meleeAction.setEffectiveWeight(0);
+    }
+    this._meleeDuration = Math.max(0.18, duration);
+    this._meleeTimer = this._meleeDuration;
+    if (this._supportsRealMixer && this.actions[clipId]) {
+      this._meleeAction = this.actions[clipId];
+      this._meleeAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(0.95).fadeIn(0.05).play();
+    }
+    return clipId;
+  }
+
+  interruptCombatAction() {
+    this._meleeTimer = 0;
+    if (this._meleeAction && this._supportsRealMixer) {
+      this._meleeAction.setEffectiveWeight(0);
+      this._meleeAction.stop();
+    }
+    this._meleeAction = null;
+  }
+
   triggerOneShot(clipId, duration = 0.42) {
     if (clipId === CLIP.hitReaction) {
+      this.interruptCombatAction();
       this._hitTimer = Math.max(this._hitTimer, duration);
       if (this.hitAction && this._supportsRealMixer) {
         this.hitAction.reset().setEffectiveWeight(0.9).fadeIn(0.06).play();
@@ -293,6 +322,18 @@ export class CharacterAnimator {
       }
     } else if (this.hitAction && this._supportsRealMixer) {
       this.hitAction.setEffectiveWeight(0);
+    }
+
+    if (this._meleeTimer > 0) {
+      this._meleeTimer = Math.max(0, this._meleeTimer - safeDt);
+      if (this._meleeAction && this._supportsRealMixer) {
+        const weight = this._meleeTimer > 0 ? clamp((this._meleeTimer / this._meleeDuration) * 1.4, 0, 0.95) : 0;
+        this._meleeAction.setEffectiveWeight(weight);
+      }
+      if (this._meleeTimer === 0) this._meleeAction = null;
+    } else if (this._meleeAction && this._supportsRealMixer) {
+      this._meleeAction.setEffectiveWeight(0);
+      this._meleeAction = null;
     }
 
     let desiredLocomotion;

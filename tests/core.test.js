@@ -365,14 +365,14 @@ test('CharacterModel builds Y=0 articulated skeleton, named materials, live outf
   assert.ok(fallback.model.userData.skeleton);
 });
 
-test('CharacterAnimator drives real AnimationMixer across 15 clips with masked upper-body aim and vehicle cleanup', async () => {
+test('CharacterAnimator drives real AnimationMixer across 20 clips with masked upper-body aim and vehicle cleanup', async () => {
   const { makeHumanoid } = await import('../src/actors/CharacterModel.js');
   const { CharacterAnimator } = await import('../src/actors/CharacterAnimator.js');
   const { CLIP, UPPER_BODY_BONES, buildProceduralAnimationClips } = await import('../src/actors/anim-clips.js');
 
   const clips = buildProceduralAnimationClips();
-  assert.equal(Object.keys(CLIP).length, 15);
-  assert.equal(Object.keys(clips).length, 15);
+  assert.equal(Object.keys(CLIP).length, 20);
+  assert.equal(Object.keys(clips).length, 20);
 
   const player = makeHumanoid('outfit.default', 'face.default', true);
   const animator = new CharacterAnimator(player);
@@ -707,7 +707,7 @@ test('Vehicle door animation opens/closes and resolveVehicleExitPosition avoids 
 });
 
 test('MovementDebugOverlay formats telemetry cleanly', async () => {
-  const { MovementDebugOverlay } = await import('../src/ui/MovementDebugOverlay.js');
+  const { MovementDebugOverlay } = await import('../src/ui/debug/MovementDebugOverlay.js');
   const dbg = new MovementDebugOverlay();
   const text = dbg.formatSnapshot(
     {
@@ -1359,5 +1359,181 @@ test('WantedSystem & PoliceController enforce witness delay, LOS search sweeps, 
   assert.equal(wanted.isHiding, true);
       assert.ok(wanted.getHudSummary().text.includes('NEUTRALIZING IN COVER'));
 });
+
+test('Weapons catalog, ranged ammo/reload/spread, muzzle flash pooling, and CameraController recoil work deterministically', async () => {
+  const { equipmentCatalog, getWeapon, createInitialAmmoState } = await import('../src/data/combat/equipment-catalog.js');
+  const { CombatSystem } = await import('../src/gameplay/combat/CombatSystem.js');
+  const { BulletSystem } = await import('../src/engine/BulletSystem.js');
+  const { CameraController } = await import('../src/engine/CameraController.js');
+  const { CameraSettings } = await import('../src/app/CameraSettings.js');
+
+  assert.ok(equipmentCatalog.weapons['weapon.bare-hands']);
+  assert.ok(equipmentCatalog.weapons['weapon.service-pistol']);
+  assert.ok(equipmentCatalog.weapons['weapon.bayline-sub9']);
+  assert.ok(equipmentCatalog.weapons['weapon.marina-carbine']);
+
+  const initAmmo = createInitialAmmoState();
+  assert.equal(initAmmo['weapon.service-pistol'].mag, getWeapon('weapon.service-pistol').magazineSize);
+  assert.ok(initAmmo['weapon.service-pistol'].reserve > 0);
+
+  // CameraSettings aimSensitivity & CameraController recoil kick + recovery
+  const camSettings = new CameraSettings();
+  assert.equal(camSettings.get('aimSensitivity'), 0.75);
+  assert.equal(camSettings.get('visualIntensity'), 1.0);
+  assert.ok(Math.abs(camSettings.yawDelta(100, true)) < Math.abs(camSettings.yawDelta(100, false)));
+
+  const cam = new THREE.PerspectiveCamera(62, 1.5, 0.1, 200);
+  const camCtrl = new CameraController(cam, { cameraYaw: 0, cameraPitch: 0.1, pointerLocked: false }, null, camSettings);
+  camCtrl.addRecoil(0.04, 0.01);
+  assert.ok(camCtrl.recoilPitch > 0.02);
+  const initialPitchKick = camCtrl.recoilPitch;
+  for (let i = 0; i < 20; i++) {
+    camCtrl.update(0.05, new THREE.Vector3(0, 0, 0), 0, 0);
+  }
+  assert.ok(camCtrl.recoilPitch < initialPitchKick * 0.1, 'recoil must smoothly recover toward baseline');
+
+  // Pooled BulletSystem muzzle flash sprites
+  const scene = new THREE.Scene();
+  const bs = new BulletSystem(scene, null, null, null, 8, 4);
+  const flash = bs.spawnMuzzleFlash(new THREE.Vector3(1, 1.4, 2), { scale: 1.1, color: 0xffd27d });
+  assert.equal(flash.active, true);
+  assert.equal(flash.sprite.visible, true);
+  bs.update(0.04);
+  bs.update(0.04);
+  assert.equal(flash.active, false);
+  assert.equal(flash.sprite.visible, false);
+
+  // Mock GameApp for CombatSystem melee combo, interruption, and ranged reload
+  const mockPlayer = new THREE.Group();
+  const mockAnimator = {
+    comboTriggers: [],
+    interrupted: 0,
+    triggerMeleeCombo(step, dur) { this.comboTriggers.push({ step, dur }); },
+    interruptCombatAction() { this.interrupted++; },
+    triggerOneShot() {},
+  };
+  const mockApp = {
+    running: true,
+    paused: false,
+    renderer: { scene },
+    physics: { props: [] },
+    particles: { emitSparks() {} },
+    worldBuilder: { collidesWithBuildings: () => false, getBuildingCollision: () => [] },
+    player: mockPlayer,
+    playerState: { health: 100, stamina: 100, cash: 5000, yaw: 0, velocity: new THREE.Vector3(), inVehicle: false, inBoat: false, inPlane: false },
+    input: { cameraYaw: 0, cameraPitch: 0 },
+    cameraSettings: camSettings,
+    cameraController: camCtrl,
+    characterAnimator: mockAnimator,
+    pedestrianAI: { getNPCs: () => [], triggerPanic() {} },
+    police: { getUnits: () => [], investigateLocation() {} },
+    economy: new EconomySystem(),
+    hud: { update() {}, toast() {}, updateCrosshair() {}, showCombatHit() {}, showDamageNumber() {}, setWanted() {} },
+    difficulty: { damageMultiplier: 1.0 },
+  };
+  mockApp.economy.addCash(5000);
+
+  const combat = new CombatSystem(mockApp);
+  // 1) Melee 3-hit combo progression, stamina cost, and interruption cleanup
+  assert.equal(combat.attemptAttack(), true);
+  assert.equal(combat.comboStep, 1);
+  assert.ok(mockApp.playerState.stamina < 100);
+  combat.update(0.4); // finishes attackTimer, keeps comboWindowTimer active
+  assert.equal(combat.isAttacking, false);
+  assert.equal(combat.attemptAttack(), true);
+  assert.equal(combat.comboStep, 2);
+  combat.update(0.4);
+  assert.equal(combat.attemptAttack(), true);
+  assert.equal(combat.comboStep, 3);
+  combat.interruptAttack();
+  assert.equal(combat.isAttacking, false);
+  assert.equal(combat.comboStep, 0);
+  assert.ok(mockAnimator.interrupted >= 1);
+
+  // 2) Ranged purchase, spread differences, ammo consumption, and timed reload
+  const bought = combat.buyWeapon('weapon.service-pistol');
+  assert.equal(bought.success, true);
+  assert.equal(combat.setWeapon('weapon.service-pistol'), true);
+
+  camCtrl.setAiming(false);
+  const hipSpread = combat.getCurrentSpread();
+  camCtrl.setAiming(true);
+  const aimSpread = combat.getCurrentSpread();
+  assert.ok(aimSpread < hipSpread, 'ADS spread must be tighter than hipfire');
+
+  const rec = combat.getAmmoRecord('weapon.service-pistol');
+  const startMag = rec.mag;
+  const startRes = rec.reserve;
+  assert.equal(combat.attemptAttack(), true);
+  assert.equal(rec.mag, startMag - 1);
+  assert.equal(combat.reload(), true);
+  assert.equal(combat.isReloading, true);
+  combat.update(2.0);
+  assert.equal(combat.isReloading, false);
+  assert.equal(rec.mag, startMag);
+  assert.equal(rec.reserve, startRes - 1);
+  combat.uninstall();
+});
+
+test('CoverSystem snaps to walls/props, filters movement, boosts blind-fire spread, suppresses police, and persists ammo in SaveManager', async () => {
+  const { CoverSystem } = await import('../src/gameplay/combat/CoverSystem.js');
+  const { PoliceController } = await import('../src/actors/PoliceController.js');
+
+  const cover = new CoverSystem({ detectRange: 3.0 });
+  const wb = {
+    getBuildingCollision: () => [{ id: 'wall_1', x: 0, z: 10, hx: 3, hz: 1, topY: 1.3 }],
+  };
+  const playerPos = new THREE.Vector3(0, 0, 8.1);
+  const candidate = cover.findNearestCover(playerPos, { worldBuilder: wb });
+  assert.ok(candidate);
+  assert.equal(candidate.kind, 'wall');
+  assert.equal(cover.enterCover(candidate, playerPos), true);
+  assert.equal(cover.active, true);
+  assert.equal(cover.getDamageMultiplier() < 0.6, true);
+
+  // Sliding parallel along wall stays in cover; moving strongly away exits cover
+  const slide = cover.filterMovement(new THREE.Vector3(1, 0, 0));
+  assert.ok(Math.abs(slide.x) > 0.5 && Math.abs(slide.z) < 0.01);
+  assert.equal(cover.active, true);
+  cover.filterMovement(new THREE.Vector3(0, 0, -1)); // normal is (0,0,-1)
+  assert.equal(cover.active, false);
+
+  // Police suppression reduces pursuit speed & decays over time
+  const police = new PoliceController({ difficulty: { policeAggressionMultiplier: 1, policeSpeedMultiplier: 1 } });
+  const uMesh = new THREE.Group();
+  uMesh.userData = { siren: [new THREE.Mesh(), new THREE.Mesh()] };
+  police.addUnit(uMesh);
+  const unit = police.units[0];
+  unit.spawnNear(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 1), 'pursue');
+  unit.mesh.position.set(0, 0, 12);
+
+  const count = cover.applySuppression({
+    origin: new THREE.Vector3(0, 1.3, 0),
+    hitPoint: new THREE.Vector3(0, 1.3, 25),
+    policeUnits: [unit],
+    radius: 10,
+    amount: 0.9,
+  });
+  assert.equal(count, 1);
+  assert.ok(unit.suppression > 0.7);
+
+  // SaveManager preserves weaponAmmo, cameraAimSensitivity, and combatVisualIntensity
+  const validated = validateSaveData({
+    cash: 1500,
+    health: 95,
+    cameraAimSensitivity: 1.25,
+    combatVisualIntensity: 0.65,
+    equippedWeapon: 'weapon.service-pistol',
+    weaponAmmo: {
+      'weapon.service-pistol': { mag: 7, reserve: 40 },
+    },
+  });
+  assert.equal(validated.cameraAimSensitivity, 1.25);
+  assert.equal(validated.combatVisualIntensity, 0.65);
+  assert.equal(validated.equippedWeapon, 'weapon.service-pistol');
+  assert.equal(validated.weaponAmmo['weapon.service-pistol'].mag, 7);
+  assert.equal(validated.weaponAmmo['weapon.service-pistol'].reserve, 40);
+});
+
 
 

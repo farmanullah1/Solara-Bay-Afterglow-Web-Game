@@ -71,6 +71,8 @@ export class PoliceUnit {
     this.fovDeg = 115;
     this.hasLOS = false;
     this.lastPerceptionDist = Infinity;
+    this.suppression = 0;
+    this.suppressionTimer = 0;
     this.patrolLaneCoord = [-60, -30, 0, 30, 60][index % 5];
     this.patrolDir = index % 2 === 0 ? 1 : -1;
   }
@@ -96,6 +98,8 @@ export class PoliceUnit {
     this.cooldownTimer = 0;
     this.pursuitAggression = 1.0;
     this.hasLOS = false;
+    this.suppression = 0;
+    this.suppressionTimer = 0;
   }
 
   evaluatePerception(playerPos, worldBuilder = null) {
@@ -149,14 +153,17 @@ export class PoliceUnit {
     this.aiState = AI_STATES.CHASE;
     const aggMulti = this.app && this.app.difficulty ? this.app.difficulty.policeAggressionMultiplier : 1.0;
     const speedMulti = this.app && this.app.difficulty ? this.app.difficulty.policeSpeedMultiplier : 1.0;
-    const maxSpeed = (14 + heatLevel * 3.1) * speedMulti;
+    const sup = clamp(this.suppression || 0, 0, 1);
+    const suppressionSpeedScale = 1 - sup * 0.42;
+    const suppressionTurnScale = 1 - sup * 0.35;
+    const maxSpeed = (14 + heatLevel * 3.1) * speedMulti * suppressionSpeedScale;
 
     let aimPos = targetPos.clone();
     if (this.state === 'intercept' && targetVel) {
       aimPos = aimPos.addScaledVector(targetVel, 0.75);
     }
     this.targetPos = aimPos;
-    return this._driveToward(dt, aimPos, maxSpeed, 1.65 * this.pursuitAggression * aggMulti, worldBuilder);
+    return this._driveToward(dt, aimPos, maxSpeed, 1.65 * this.pursuitAggression * aggMulti * suppressionTurnScale, worldBuilder);
   }
 
   investigate(dt, worldBuilder = null) {
@@ -237,6 +244,8 @@ export class PoliceUnit {
     this.hasLOS = false;
     this.lastPerceptionDist = Infinity;
     this.pursuitAggression = 1.0;
+    this.suppression = 0;
+    this.suppressionTimer = 0;
     const [red, blue] = this.mesh.userData.siren || [];
     if (red) red.visible = false;
     if (blue) blue.visible = false;
@@ -385,6 +394,12 @@ export class PoliceController {
     for (const unit of this.units) {
       if (unit.state === 'idle') continue;
 
+      if (unit.suppressionTimer > 0) {
+        unit.suppressionTimer = Math.max(0, unit.suppressionTimer - dt);
+      } else if (unit.suppression > 0) {
+        unit.suppression = Math.max(0, unit.suppression - dt * 0.38);
+      }
+
       const perc = unit.evaluatePerception(realPos, worldBuilder);
       if (perc.visible) anyLOS = true;
 
@@ -477,6 +492,7 @@ export class PoliceController {
       fovDeg: u.fovDeg,
       viewRange: u.viewRange,
       hasLOS: u.hasLOS,
+      suppression: Number((u.suppression || 0).toFixed(2)),
       targetPos: u.targetPos ? u.targetPos.clone() : null,
       lastKnownPos: u.lastKnownPos ? u.lastKnownPos.clone() : null,
     }));

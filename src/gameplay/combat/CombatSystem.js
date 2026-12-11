@@ -1,22 +1,42 @@
 import * as THREE from 'three';
-import { getWeapon, getTargetHealth, equipmentCatalog } from '../../data/combat/equipment-catalog.js';
+import {
+  getWeapon,
+  getTargetHealth,
+  equipmentCatalog,
+  createInitialAmmoState,
+} from '../../data/combat/equipment-catalog.js';
+import { CoverSystem } from './CoverSystem.js';
 import { wantedSystem } from '../WantedSystem.js';
 import { audio } from '../../audio/AudioSystem.js';
 import { BulletDecals } from '../../engine/BulletDecals.js';
 import { BulletSystem } from '../../engine/BulletSystem.js';
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const tempVec = new THREE.Vector3();
-const tempRay = new THREE.Raycaster();
 
 export class CombatSystem {
   constructor(gameApp) {
     this.app = gameApp;
     this.enabled = true;
     this.weaponId = 'weapon.bare-hands';
-    this.lastAttackTime = 0;
+    this.ammo = createInitialAmmoState();
+    this.attackCooldownTimer = 0;
     this.isAttacking = false;
     this.attackTimer = 0;
+    this.comboStep = 0;
+    this.comboWindowTimer = 0;
+    this.meleeStaminaRegenTimer = 0;
+    this.attackId = 0;
+    this._hitTargetsThisAttack = new Set();
+
+    this.isReloading = false;
+    this.reloadTimer = 0;
+    this.reloadDuration = 0;
+    this.reloadWeaponId = null;
+
+    this.bloom = 0;
+    this.recoilVisualBoost = 0;
+    this.coverSystem = new CoverSystem();
+
     this.playerInvulnTimer = 0;
     this.playerRegenDelayTimer = 0;
     this.policeAttackTimer = 0;
@@ -28,14 +48,16 @@ export class CombatSystem {
       this.app.renderer.scene.add(this.muzzleLight);
     }
 
-    // Bullet casing casing pool (instanced mesh for ejected shell casings)
+    // Bullet casing pool (instanced mesh for ejected shell casings)
     const casingGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.5, 6);
     const casingMat = new THREE.MeshStandardMaterial({ color: 0xc8c8c8, roughness: 0.6, metalness: 0.4 });
     this.casingMesh = new THREE.InstancedMesh(casingGeo, casingMat, 32);
     this.casingMesh.frustumCulled = false;
     this.casingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.casingMesh.castShadow = true;
-    this.app.renderer.scene.add(this.casingMesh);
+    if (this.app.renderer && this.app.renderer.scene) {
+      this.app.renderer.scene.add(this.casingMesh);
+    }
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     this.casingInstances = [];
     for (let i = 0; i < 32; i++) {
@@ -51,35 +73,32 @@ export class CombatSystem {
     }
     this.casingMesh.instanceMatrix.needsUpdate = true;
 
-    // Bullet decals & raycast tracer system
-    /** @type {BulletDecals|null} Bullet decal system */
-    this.bulletDecals = new BulletDecals(this.app.renderer.scene, 48);
-    /** @type {BulletSystem|null} Pooled bullet tracer & raycast system */
-    this.bulletSystem = new BulletSystem(
-      this.app.renderer.scene,
-      this.app.physics,
-      this.bulletDecals,
-      this.app.particles,
-      32,
-    );
+    // Bullet decals & raycast tracer + muzzle flash sprite system
+    const scene = this.app.renderer ? this.app.renderer.scene : null;
+    this.bulletDecals = scene ? new BulletDecals(scene, 48) : null;
+    this.bulletSystem = scene
+      ? new BulletSystem(scene, this.app.physics, this.bulletDecals, this.app.particles, 32, 12)
+      : null;
 
-    // Target tracking
-    this.pedestrians = []; // { mesh, health, maxHealth, position, direction, type }
+    this.pedestrians = [];
     this.policeUnits = [];
 
-    // Input
     this._onMouseDown = this._onMouseDown.bind(this);
     this._onKeyDown = this._onKeyDown.bind(this);
   }
 
   install() {
-    window.addEventListener('mousedown', this._onMouseDown);
-    window.addEventListener('keydown', this._onKeyDown);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('mousedown', this._onMouseDown);
+      window.addEventListener('keydown', this._onKeyDown);
+    }
   }
 
   uninstall() {
-    window.removeEventListener('mousedown', this._onMouseDown);
-    window.removeEventListener('keydown', this._onKeyDown);
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('mousedown', this._onMouseDown);
+      window.removeEventListener('keydown', this._onKeyDown);
+    }
     if (this.bulletDecals) {
       this.bulletDecals.dispose();
       this.bulletDecals = null;
@@ -90,84 +109,336 @@ export class CombatSystem {
     }
   }
 
+  _isUiBlocking() {
+    if (!this.app) return true;
+    if (this.app.mapSystem?.isVisible?.() || this.app.settings?.isVisible?.()) return true;
+    if (this.app.dialogue?.isActive?.()) return true;
+    if (this.app.ui?.complete && !this.app.ui.complete.classList.contains('hidden')) return true;
+    if (this.app.ui?.shopScreen && !this.app.ui.shopScreen.classList.contains('hidden')) return true;
+    return false;
+  }
+
   _onMouseDown(e) {
     if (!this.enabled || !this.app.running || this.app.paused) return;
-    if (this.app.playerState.inVehicle) return;
-    if (e.button !== 0) return; // left click only
-    if (this.app.mapSystem.isVisible() || this.app.settings.isVisible()) return;
-    if (this.app.dialogue.isActive()) return;
-    if (this.app.ui.complete && !this.app.ui.complete.classList.contains('hidden')) return;
+    if (this.app.playerState.inVehicle || this.app.playerState.inBoat || this.app.playerState.inPlane) return;
+    if (e.button !== 0) return;
+    if (this._isUiBlocking()) return;
     this.attemptAttack();
   }
 
   _onKeyDown(e) {
     if (!this.enabled || !this.app.running || this.app.paused) return;
-    if (this.app.mapSystem.isVisible() || this.app.settings.isVisible()) return;
-    if (this.app.dialogue.isActive()) return;
+    if (this._isUiBlocking()) return;
     if (e.code === 'KeyQ' && !e.repeat) {
       this.cycleWeapon();
       return;
     }
-    if (this.app.playerState.inVehicle) return;
+    if (this.app.playerState.inVehicle || this.app.playerState.inBoat || this.app.playerState.inPlane) return;
     if (e.code === 'KeyR' && !e.repeat) {
-      // 'R' key also attacks
-      this.attemptAttack();
+      this.reload();
+      return;
     }
+    if (e.code === 'KeyG' && !e.repeat) {
+      this.toggleCover();
+    }
+  }
+
+  getAmmoRecord(weaponId = this.weaponId) {
+    const w = getWeapon(weaponId);
+    if (w.type !== 'ranged') return null;
+    if (!this.ammo[w.id]) {
+      this.ammo[w.id] = {
+        mag: w.magazineSize || 12,
+        reserve: w.startReserveAmmo || 36,
+      };
+    }
+    return this.ammo[w.id];
+  }
+
+  getAmmoHudState(weaponId = this.weaponId) {
+    const w = getWeapon(weaponId);
+    if (w.type !== 'ranged') {
+      return { isRanged: false, mag: 0, reserve: 0, reloading: false, reloadProgress: 0 };
+    }
+    const rec = this.getAmmoRecord(w.id);
+    const reloadProgress = this.isReloading && this.reloadDuration > 0
+      ? 1 - Math.max(0, Math.min(1, this.reloadTimer / this.reloadDuration))
+      : 0;
+    return {
+      isRanged: true,
+      mag: rec.mag,
+      reserve: rec.reserve,
+      magazineSize: w.magazineSize || 12,
+      reloading: this.isReloading,
+      reloadProgress,
+    };
+  }
+
+  getWeaponHudDisplay() {
+    const w = this.getWeapon();
+    const coverTag = this.coverSystem?.getHudLabel?.();
+    let label = w.name.toUpperCase();
+    if (w.type === 'ranged') {
+      const rec = this.getAmmoRecord(w.id);
+      label = this.isReloading
+        ? `${label} · RELOADING`
+        : `${label} · ${rec.mag}/${rec.reserve}`;
+    }
+    if (coverTag) {
+      label = `${label} · ${coverTag}`;
+    }
+    return label;
+  }
+
+  _syncHudWeapon() {
+    if (!this.app?.hud || !this.app?.playerState) return;
+    const focus = typeof this.app.getFocusPosition === 'function' ? this.app.getFocusPosition() : this.app.player?.position;
+    const district = focus && typeof this.app.districtFor === 'function' ? this.app.districtFor(focus) : 'MARINA CRESCENT';
+    this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, district, this.getWeaponHudDisplay());
+  }
+
+  interruptAttack({ cancelReload = false } = {}) {
+    this.isAttacking = false;
+    this.attackTimer = 0;
+    this.attackCooldownTimer = 0;
+    this.comboStep = 0;
+    this.comboWindowTimer = 0;
+    this._hitTargetsThisAttack.clear();
+    if (cancelReload) {
+      this.cancelReload();
+    }
+    if (this.app?.characterAnimator && typeof this.app.characterAnimator.interruptCombatAction === 'function') {
+      this.app.characterAnimator.interruptCombatAction();
+    }
+  }
+
+  cancelReload() {
+    this.isReloading = false;
+    this.reloadTimer = 0;
+    this.reloadDuration = 0;
+    this.reloadWeaponId = null;
   }
 
   cycleWeapon() {
     const weapons = Object.values(equipmentCatalog.weapons).filter(w => w.owned);
     if (weapons.length <= 1) {
-      this.app.hud.toast(`EQUIPPED · ${getWeapon(this.weaponId).name.toUpperCase()}`);
+      this.app?.hud?.toast?.(`EQUIPPED · ${getWeapon(this.weaponId).name.toUpperCase()}`);
       return;
     }
     const idx = weapons.findIndex(w => w.id === this.weaponId);
     const next = weapons[(idx + 1) % weapons.length];
+    this.interruptAttack({ cancelReload: true });
     this.weaponId = next.id;
-    this.app.hud.toast(`WEAPON · ${next.name.toUpperCase()}`);
-    this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, this.app.districtFor(this.app.getFocusPosition()), next.name);
+    this.bloom = 0;
+    this.app?.hud?.toast?.(`WEAPON · ${next.name.toUpperCase()}`);
+    this._syncHudWeapon();
+  }
+
+  toggleCover() {
+    if (!this.app?.player || !this.app?.playerState) return false;
+    if (this.app.playerState.inVehicle || this.app.playerState.inBoat || this.app.playerState.inPlane || this.app.playerState.swimming) {
+      return false;
+    }
+    if (this.coverSystem.active) {
+      this.coverSystem.exitCover();
+      this.app.playerState.inCover = false;
+      this.app.playerState.peeking = false;
+      this.app.hud?.toast?.('EXITED COVER');
+      this._syncHudWeapon();
+      return false;
+    }
+    if (this.app.playerState.prone || this.app.character?.grounded === false) {
+      this.app.hud?.toast?.('STAND OR LAND TO TAKE COVER');
+      return false;
+    }
+
+    const vehicles = [
+      this.app.playerCar,
+      ...(Array.isArray(this.app.parkedVehicles) ? this.app.parkedVehicles : []),
+    ].filter(Boolean);
+    const candidate = this.coverSystem.findNearestCover(this.app.player.position, {
+      worldBuilder: this.app.worldBuilder,
+      props: this.app.physics?.props || [],
+      vehicles,
+    });
+    if (!candidate) {
+      this.app.hud?.toast?.('NO NEARBY COVER');
+      return false;
+    }
+
+    this.interruptAttack({ cancelReload: false });
+    this.coverSystem.enterCover(candidate, this.app.player.position);
+    this.app.playerState.inCover = true;
+    this.app.playerState.crouch = true;
+    this.app.hud?.toast?.('IN COVER · RMB PEEK / LMB BLIND FIRE');
+    this._syncHudWeapon();
+    return true;
+  }
+
+  reload() {
+    const weapon = getWeapon(this.weaponId);
+    if (weapon.type !== 'ranged') return false;
+    if (this.isReloading) return false;
+    if (this.app?.playerState?.inVehicle || this.app?.playerState?.inBoat || this.app?.playerState?.inPlane) return false;
+
+    const rec = this.getAmmoRecord(weapon.id);
+    const magMax = weapon.magazineSize || 12;
+    if (rec.mag >= magMax) {
+      this.app?.hud?.toast?.('MAGAZINE FULL');
+      return false;
+    }
+    if (rec.reserve <= 0) {
+      this.app?.hud?.toast?.('NO RESERVE AMMO · RESUPPLY AT GARAGE');
+      return false;
+    }
+
+    this.interruptAttack({ cancelReload: false });
+    this.isReloading = true;
+    this.reloadWeaponId = weapon.id;
+    this.reloadDuration = Math.max(0.3, weapon.reloadTime || 1.25);
+    this.reloadTimer = this.reloadDuration;
+    audio.playBeep(360, 'triangle', 0.05);
+    this._syncHudWeapon();
+    return true;
+  }
+
+  buyAmmo(weaponId) {
+    const weapon = getWeapon(weaponId);
+    if (!weapon || weapon.type !== 'ranged') return { success: false, reason: 'invalid_weapon' };
+    if (!weapon.owned) return { success: false, reason: 'not_owned' };
+    const rec = this.getAmmoRecord(weapon.id);
+    const maxRes = weapon.maxReserveAmmo || 96;
+    if (rec.reserve >= maxRes) return { success: false, reason: 'ammo_full' };
+    const cost = weapon.ammoPackCost || 90;
+    if (!this.app.economy.spendCash(cost)) return { success: false, reason: 'insufficient_funds' };
+    const addAmt = weapon.ammoPackAmount || 24;
+    rec.reserve = Math.min(maxRes, rec.reserve + addAmt);
+    this.app.playerState.cash = this.app.economy.getCash();
+    this._syncHudWeapon();
+    return { success: true, cost, added: addAmt, reserve: rec.reserve };
+  }
+
+  getCurrentSpread(weapon = getWeapon(this.weaponId)) {
+    if (!weapon || weapon.type !== 'ranged') return 0;
+    const aiming = Boolean(this.app?.cameraController?.aiming);
+    const speed = this.app?.playerState
+      ? Math.hypot(this.app.playerState.velocity.x || 0, this.app.playerState.velocity.z || 0)
+      : 0;
+    const moving = speed > 0.45;
+    let spread = weapon.baseSpread ?? 0.02;
+    if (this.coverSystem.active && !this.coverSystem.peeking) {
+      spread = weapon.blindFireSpread ?? 0.1;
+    } else if (aiming) {
+      spread *= (weapon.aimSpreadMult ?? 0.35);
+    }
+    if (moving) spread += (weapon.moveSpreadBonus ?? 0.02);
+    spread += this.bloom;
+    return Math.min(0.24, Math.max(0.004, spread));
+  }
+
+  _isReducedMotion() {
+    return typeof document !== 'undefined' && Boolean(document.body?.classList?.contains('reduced-motion'));
+  }
+
+  _getVisualIntensity() {
+    const v = this.app?.cameraSettings?.get?.('visualIntensity');
+    return typeof v === 'number' ? Math.max(0.2, Math.min(1.5, v)) : 1.0;
   }
 
   attemptAttack() {
     const weapon = getWeapon(this.weaponId);
-    const now = performance.now() * 0.001;
-    if (now - this.lastAttackTime < weapon.attackSpeed) return;
-    this.lastAttackTime = now;
+    const isRanged = weapon.type === 'ranged';
+    if (isRanged && this.isReloading) return false;
 
+    const canChainCombo = !isRanged && !this.isAttacking && this.comboWindowTimer > 0 && this.comboStep < (weapon.comboMax || 3);
+    if (!canChainCombo && this.attackCooldownTimer > 0) return false;
+    if (!isRanged && this.isAttacking) return false;
+
+    if (isRanged) {
+      const rec = this.getAmmoRecord(weapon.id);
+      if (rec.mag <= 0) {
+        audio.playBeep(520, 'square', 0.03);
+        if (rec.reserve > 0) {
+          this.reload();
+        } else {
+          this.app?.hud?.toast?.('OUT OF AMMO · RESUPPLY AT GARAGE');
+        }
+        return false;
+      }
+      rec.mag -= 1;
+    } else {
+      const staminaCost = weapon.staminaCost || 8;
+      const curStam = this.app?.playerState?.stamina ?? 100;
+      if (curStam < staminaCost * 0.45) {
+        audio.playBeep(145, 'sine', 0.05);
+        this.app?.hud?.toast?.('LOW STAMINA');
+        return false;
+      }
+      if (this.app?.playerState) {
+        this.app.playerState.stamina = Math.max(0, curStam - staminaCost);
+      }
+      this.meleeStaminaRegenTimer = equipmentCatalog.combat.meleeStaminaRegenDelay || 0.35;
+    }
+
+    this.attackCooldownTimer = weapon.attackSpeed || 0.35;
+    this.attackId += 1;
+    this._hitTargetsThisAttack.clear();
+
+    const duration = weapon.attackDuration || (isRanged ? 0.18 : 0.36);
     this.isAttacking = true;
-    this.attackTimer = 0.4; // attack animation duration
+    this.attackTimer = duration;
     this.inCombat = true;
     this.combatTimer = 0;
     this.playerRegenDelayTimer = this.app.playerState.health > 0 ? equipmentCatalog.combat.playerHealthRegenDelay : 0;
 
-    // Play swing / gunshot sound & muzzle flash
-    const isRanged = weapon.type === 'ranged';
-    if (isRanged) {
-      audio.playBeep(160, 'sawtooth', 0.09);
-      this.muzzleFlashTimer = 0.06;
-      this.muzzleLight.intensity = 12;
-      this.muzzleLight.position.set(
-        this.app.player.position.x + Math.sin(this.app.playerState.yaw) * 0.8,
-        1.45,
-        this.app.player.position.z + Math.cos(this.app.playerState.yaw) * 0.8
-      );
-      if (this.app.cameraController) this.app.cameraController.addShake(0.18, 0.14);
+    if (!isRanged) {
+      if (this.comboWindowTimer > 0) {
+        this.comboStep = (this.comboStep % (weapon.comboMax || 3)) + 1;
+      } else {
+        this.comboStep = 1;
+      }
+      this.comboWindowTimer = duration + (weapon.comboWindow || 0.72);
+      if (this.app?.characterAnimator && typeof this.app.characterAnimator.triggerMeleeCombo === 'function') {
+        this.app.characterAnimator.triggerMeleeCombo(this.comboStep, duration);
+      }
+    }
 
-      // Eject shell casing
-      const ejectX = this.app.player.position.x + Math.sin(this.app.playerState.yaw) * 0.6;
-      const ejectZ = this.app.player.position.z + Math.cos(this.app.playerState.yaw) * 0.6;
+    // Play original procedural swing / gunshot sound & restrained visual feedback
+    const sfx = weapon.sound || {};
+    if (isRanged) {
+      audio.playBeep(sfx.freq || 175, sfx.type || 'sawtooth', sfx.duration || 0.085);
+      const vis = this._getVisualIntensity();
+      const reducedMotion = this._isReducedMotion();
+      this.muzzleFlashTimer = reducedMotion ? 0.035 : 0.06;
+      this.muzzleLight.color.setHex(weapon.muzzleColor || 0xffcf7a);
+      this.muzzleLight.intensity = (reducedMotion ? 4.5 : 10.5) * vis;
+
+      const aiming = Boolean(this.app.cameraController?.aiming);
+      const recoilScale = (aiming ? 0.72 : 1.0) * (this.coverSystem.active && !this.coverSystem.peeking ? 1.15 : 1.0);
+      if (this.app.cameraController && typeof this.app.cameraController.addRecoil === 'function') {
+        this.app.cameraController.addRecoil((weapon.recoilPitch || 0.025) * recoilScale, (weapon.recoilYaw || 0.008) * recoilScale);
+      }
+      if (this.app.cameraController) {
+        this.app.cameraController.addShake(0.14 * Math.min(1.2, vis), 0.11);
+      }
+      this.recoilVisualBoost = Math.min(16, this.recoilVisualBoost + 6.5);
+
+      // Eject pooled shell casing
+      const ejectX = this.app.player.position.x + Math.sin(this.app.playerState.yaw) * 0.55;
+      const ejectZ = this.app.player.position.z + Math.cos(this.app.playerState.yaw) * 0.55;
       const casing = this.casingInstances.find(c => !c.active);
       if (casing) {
         casing.active = true;
         casing.life = casing.maxLife;
-        casing.pos.set(ejectX, 1.45, ejectZ);
+        casing.pos.set(ejectX, 1.38, ejectZ);
         casing.vel.set(
-          (Math.sin(this.app.playerState.yaw + Math.PI) * 2 + (Math.random() - 0.5) * 1),
-          4 + Math.random() * 2,
-          (Math.cos(this.app.playerState.yaw + Math.PI) * 2 + (Math.random() - 0.5) * 1)
+          Math.sin(this.app.playerState.yaw + Math.PI * 0.5) * 2.1 + (Math.random() - 0.5) * 0.8,
+          3.4 + Math.random() * 1.4,
+          Math.cos(this.app.playerState.yaw + Math.PI * 0.5) * 2.1 + (Math.random() - 0.5) * 0.8,
         );
         casing.rot.set((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 4);
       }
+
       if (this.app.pedestrianAI && typeof this.app.pedestrianAI.triggerPanic === 'function') {
         this.app.pedestrianAI.triggerPanic(this.app.player.position, {
           radius: 14,
@@ -185,16 +456,16 @@ export class CombatSystem {
         wantedSystem.reportEvent('gunfire', this.app.player.position, 0.22, 1.5, true);
       }
     } else {
-      audio.playBeep(400, 'sine', 0.08);
+      const stepPitch = (sfx.freq || 320) * (this.comboStep === 3 ? 0.84 : (this.comboStep === 2 ? 1.08 : 1.0));
+      audio.playBeep(stepPitch, sfx.type || 'sine', sfx.duration || 0.08);
     }
 
-    // Duck music/radio for attack SFX
     if (this.app.audioManager) this.app.audioManager.duckForSfx();
 
     // Perform hit detection
     const yaw = isRanged ? this.app.input.cameraYaw : this.app.playerState.yaw;
     const hitRange = weapon.range;
-    const hitAngle = isRanged ? Math.PI / 10 : Math.PI / 3;
+    const hitAngle = isRanged ? Math.PI / 10 : Math.PI / 2.6;
 
     const pitch = isRanged ? (this.app.input.cameraPitch || 0) : 0;
     const forward = isRanged
@@ -208,14 +479,32 @@ export class CombatSystem {
     const policeUnits = this.app.police ? this.app.police.getUnits() : [];
 
     if (isRanged && this.bulletSystem) {
-      const origin = playerPos.clone().addScaledVector(forward, 0.55);
+      if (this.coverSystem.active && !this.coverSystem.peeking) {
+        this.coverSystem.notifyBlindFire(0.32);
+      }
+      const spread = this.getCurrentSpread(weapon);
+      this.bloom = Math.min(weapon.maxBloom || 0.07, this.bloom + (weapon.bloomPerShot || 0.012));
+
+      const shotDir = forward.clone();
+      shotDir.x += (Math.random() - 0.5) * 2 * spread;
+      shotDir.y += (Math.random() - 0.5) * 1.4 * spread;
+      shotDir.z += (Math.random() - 0.5) * 2 * spread;
+      shotDir.normalize();
+
+      const muzzleOffset = this.coverSystem.active
+        ? this.coverSystem.getMuzzleOffset(yaw)
+        : forward.clone().multiplyScalar(0.58).add(v3(0, 1.28, 0));
+      const origin = this.app.player.position.clone().add(muzzleOffset);
+
+      this.muzzleLight.position.copy(origin);
+
       const vehicles = [
         this.app.playerCar,
         ...(Array.isArray(this.app.parkedVehicles) ? this.app.parkedVehicles : []),
       ].filter(Boolean);
       const hit = this.bulletSystem.fire({
         origin,
-        direction: forward,
+        direction: shotDir,
         maxRange: hitRange,
         npcs,
         policeUnits,
@@ -223,44 +512,80 @@ export class CombatSystem {
         worldBuilder: this.app.worldBuilder,
         damage: weapon.damage,
         impulse: Math.max(6, (weapon.knockback || 2) * 3.2),
+        muzzleScale: weapon.muzzleScale || 1.0,
+        muzzleColor: weapon.muzzleColor || 0xffd27d,
+        reducedMotion: this._isReducedMotion(),
+        spawnFlash: true,
       });
-      if (hit.type === 'npc' && hit.target) {
-        this.applyDamageToNPC(hit.target, weapon, forward);
+
+      this.coverSystem.applySuppression({
+        origin,
+        hitPoint: hit.point,
+        policeUnits,
+        radius: weapon.suppressionRadius || 12,
+        amount: weapon.suppressionAmount || 0.4,
+      });
+
+      if (hit.type === 'npc' && hit.target && !this._hitTargetsThisAttack.has(hit.target)) {
+        this._hitTargetsThisAttack.add(hit.target);
+        this.applyDamageToNPC(hit.target, weapon, shotDir);
         hitSomething = true;
-      } else if (hit.type === 'police' && hit.target) {
+      } else if (hit.type === 'police' && hit.target && !this._hitTargetsThisAttack.has(hit.target)) {
+        this._hitTargetsThisAttack.add(hit.target);
         this.applyDamageToPolice(hit.target, weapon);
         hitSomething = true;
-      } else if (hit.type === 'prop' || hit.type === 'vehicle' || hit.type === 'world') {
-        hitSomething = hit.type === 'prop';
+      } else if (hit.type === 'prop') {
+        hitSomething = true;
       }
     } else {
+      const mult = (weapon.comboMultipliers && weapon.comboMultipliers[this.comboStep - 1]) || 1.0;
+      const meleeWeapon = {
+        ...weapon,
+        damage: Math.round(weapon.damage * mult),
+        knockback: (weapon.knockback || 1.5) * (this.comboStep === 3 ? 1.45 : 1.0),
+      };
+
       for (const npc of npcs) {
-        if (npc.dead || npc.state === 'flee') continue;
+        if (npc.dead || npc.state === 'flee' || this._hitTargetsThisAttack.has(npc)) continue;
         const toTarget = v3(npc.position.x - playerPos.x, 0, npc.position.z - playerPos.z);
         const dist = toTarget.length();
         if (dist > hitRange) continue;
         toTarget.normalize();
-        const dot = forward.dot(toTarget);
-        if (dot < Math.cos(hitAngle / 2)) continue;
+        if (forward.dot(toTarget) < Math.cos(hitAngle / 2)) continue;
         if (this.app.worldBuilder.collidesWithBuildings(v3((playerPos.x + npc.position.x) / 2, 1, (playerPos.z + npc.position.z) / 2), 0.4)) continue;
 
-        this.applyDamageToNPC(npc, weapon, forward);
+        this._hitTargetsThisAttack.add(npc);
+        this.applyDamageToNPC(npc, meleeWeapon, forward);
         hitSomething = true;
         break;
       }
 
       if (!hitSomething) {
         for (const unit of policeUnits) {
-          if (unit.state === 'idle') continue;
+          if (unit.state === 'idle' || this._hitTargetsThisAttack.has(unit)) continue;
           const toTarget = v3(unit.mesh.position.x - playerPos.x, 0, unit.mesh.position.z - playerPos.z);
           const dist = toTarget.length();
           if (dist > hitRange) continue;
           toTarget.normalize();
-          const dot = forward.dot(toTarget);
-          if (dot < Math.cos(hitAngle / 2)) continue;
+          if (forward.dot(toTarget) < Math.cos(hitAngle / 2)) continue;
           if (this.app.worldBuilder.collidesWithBuildings(v3((playerPos.x + unit.mesh.position.x) / 2, 1, (playerPos.z + unit.mesh.position.z) / 2), 0.4)) continue;
 
-          this.applyDamageToPolice(unit, weapon);
+          this._hitTargetsThisAttack.add(unit);
+          this.applyDamageToPolice(unit, meleeWeapon);
+          hitSomething = true;
+          break;
+        }
+      }
+
+      if (!hitSomething && this.app.physics && Array.isArray(this.app.physics.props)) {
+        for (const p of this.app.physics.props) {
+          if (!p || p.destroyed || this._hitTargetsThisAttack.has(p)) continue;
+          const toProp = v3(p.pos.x - playerPos.x, 0, p.pos.z - playerPos.z);
+          if (toProp.length() > hitRange + 0.5) continue;
+          toProp.normalize();
+          if (forward.dot(toProp) < Math.cos(hitAngle / 2)) continue;
+          this._hitTargetsThisAttack.add(p);
+          this.app.physics.applyImpulseToProp(p, forward.clone().multiplyScalar(meleeWeapon.knockback * 3.5), meleeWeapon.damage);
           hitSomething = true;
           break;
         }
@@ -268,16 +593,18 @@ export class CombatSystem {
     }
 
     if (!hitSomething) {
-      audio.playBeep(200, 'sine', 0.05);
+      audio.playBeep(200, 'sine', 0.045);
     }
 
-    this.app.hud.showCombatHit(hitSomething);
+    this.app.hud?.showCombatHit?.(hitSomething);
+    this._syncHudWeapon();
+    return true;
   }
 
   applyDamageToNPC(npc, weapon, hitDir = null) {
     if (npc.dead) return;
     if (npc.missionCritical) {
-      this.app.hud.toast('PROTECTED MISSION CONTACT');
+      this.app.hud?.toast?.('PROTECTED MISSION CONTACT');
       return;
     }
     const health = npc.health ?? getTargetHealth('pedestrian');
@@ -302,17 +629,16 @@ export class CombatSystem {
         this.app.ragdollPool.spawn(npc.position, imp, 0x476b8b, npc.direction || 0);
       }
       audio.playBeep(150, 'sine', 0.3);
-      this.app.hud.toast('TARGET DOWN');
+      this.app.hud?.toast?.('TARGET NEUTRALIZED');
     } else {
       npc.state = 'flee';
       npc.stateTimer = 3.0;
       npc.fleeFrom = this.app.player.position.clone();
       audio.playBeep(300, 'sine', 0.15);
-      this.app.hud.showDamageNumber(weapon.damage, npc.position);
+      this.app.hud?.showDamageNumber?.(weapon.damage, npc.position);
     }
-    if (this.bulletDecals) {
-      const hitPos = v3(npc.position.x, npc.position.y + 1.0, npc.position.z);
-      this.bulletDecals.addPoint(hitPos.x, hitPos.y, hitPos.z, away.clone().negate());
+    if (this.app.particles) {
+      this.app.particles.emitSparks(v3(npc.position.x, npc.position.y + 0.7, npc.position.z), this._getVisualIntensity() * 0.75);
     }
   }
 
@@ -321,24 +647,28 @@ export class CombatSystem {
     const newHealth = Math.max(0, health - weapon.damage);
     unit.mesh.userData.health = newHealth;
 
-    // Wanted level for attacking police
     wantedSystem.addHeat(equipmentCatalog.combat.wantedOnAssault * 2, unit.mesh.position, 'officer_attacked');
     wantedSystem.setWanted(Math.min(5, wantedSystem.getLevel() + 1), 'officer_attacked');
+    if (this.app?.playerState) {
+      this.app.playerState.wanted = wantedSystem.getLevel();
+      this.app.hud?.setWanted?.(this.app.playerState.wanted);
+      this.app.hud?.setLawStatus?.(wantedSystem.getHudSummary());
+    }
 
-    // Police retaliate
     unit.state = 'pursue';
     unit.arrestTimer = 0;
-    if (this.app.particles) this.app.particles.emitSparks(unit.mesh.position);
+    unit.suppression = Math.min(1, (unit.suppression || 0) + 0.35);
+    unit.suppressionTimer = Math.max(unit.suppressionTimer || 0, 2.5);
+    if (this.app.particles) this.app.particles.emitSparks(unit.mesh.position, this._getVisualIntensity());
 
     if (newHealth <= 0) {
       unit.deactivate();
       audio.playBeep(100, 'sine', 0.4);
-      this.app.hud.toast('OFFICER DOWN');
+      this.app.hud?.toast?.('UNIT DISABLED');
     } else {
       audio.playBeep(250, 'sine', 0.2);
-      this.app.hud.showDamageNumber(weapon.damage, unit.mesh.position);
+      this.app.hud?.showDamageNumber?.(weapon.damage, unit.mesh.position);
     }
-    // Add bullet decal at hit position
     if (this.bulletDecals) {
       const hitPos = v3(unit.mesh.position.x, unit.mesh.position.y + 1.0, unit.mesh.position.z);
       const normal = v3(unit.mesh.position.x - this.app.player.position.x, 0, unit.mesh.position.z - this.app.player.position.z).normalize();
@@ -350,29 +680,31 @@ export class CombatSystem {
     if (this.playerInvulnTimer > 0) return;
     if (!this.app.playerState) return;
 
-    const multipliedAmount = amount * this.app.difficulty.damageMultiplier;
+    // Interruption-safe cleanup so incoming hit-reaction never leaves attack lock
+    this.interruptAttack({ cancelReload: false });
+
+    const coverMult = this.coverSystem ? this.coverSystem.getDamageMultiplier() : 1.0;
+    const multipliedAmount = amount * this.app.difficulty.damageMultiplier * coverMult;
     this.app.playerState.health = Math.max(0, this.app.playerState.health - multipliedAmount);
     this.playerInvulnTimer = equipmentCatalog.combat.playerInvulnerabilityAfterHit;
     this.playerRegenDelayTimer = equipmentCatalog.combat.playerHealthRegenDelay;
     this.inCombat = true;
     this.combatTimer = 0;
 
-    // Wanted for being attacked (if police)
     if (sourcePos) {
       wantedSystem.addHeat(0.05, sourcePos);
     }
 
     audio.playBeep(100, 'sawtooth', 0.2);
-    if (this.app.cameraController) this.app.cameraController.addShake(0.32, 0.24);
+    if (this.app.cameraController) this.app.cameraController.addShake(0.32 * coverMult, 0.24);
     if (this.app.characterAnimator && !this.app.playerState.inVehicle) {
       this.app.characterAnimator.triggerOneShot('hit_reaction', 0.35);
     }
-    this.app.hud.showDamageNumber(amount, this.app.player.position, true);
-    this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, this.app.districtFor(this.app.getFocusPosition()), this.getWeapon().name);
+    this.app.hud?.showDamageNumber?.(multipliedAmount, this.app.player.position, true);
+    this._syncHudWeapon();
 
     if (this.app.playerState.health <= 0) {
-      this.app.hud.toast('DOWNED');
-      // Respawn at safehouse or garage
+      this.app.hud?.toast?.('DOWNED');
       this.respawn();
     }
   }
@@ -387,10 +719,12 @@ export class CombatSystem {
     this.inCombat = false;
     this.combatTimer = 0;
     this.playerRegenDelayTimer = 0;
+    this.interruptAttack({ cancelReload: true });
+    this.coverSystem.exitCover();
 
     wantedSystem.setWanted(0);
     if (this.app.police) this.app.police.deactivateAll();
-    this.app.hud.setWanted(0);
+    this.app.hud?.setWanted?.(0);
 
     if (this.app.playerState.inVehicle) {
       this.app.playerState.inVehicle = false;
@@ -401,30 +735,86 @@ export class CombatSystem {
 
     this.app.player.position.set(-45, 0, 2);
     this.app.playerState.velocity.set(0, 0, 0);
-    this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, this.app.districtFor(this.app.getFocusPosition()), this.getWeapon().name);
-    this.app.hud.toast(fee > 0 ? `MEDICAL RESPAWN · -$${fee}` : 'MEDICAL RESPAWN');
+    this._syncHudWeapon();
+    this.app.hud?.toast?.(fee > 0 ? `MEDICAL RESPAWN · -$${fee}` : 'MEDICAL RESPAWN');
   }
 
   update(dt) {
-    const weapon = getWeapon(this.attackTimer > 0 ? this.weaponId : this.weaponId);
+    const safeDt = Math.max(0, dt || 0);
+    const weapon = getWeapon(this.weaponId);
 
-    // Attack animation timer
+    // Attack cooldown & active swing timer (frame-rate independent)
+    if (this.attackCooldownTimer > 0) {
+      this.attackCooldownTimer = Math.max(0, this.attackCooldownTimer - safeDt);
+    }
     if (this.attackTimer > 0) {
-      this.attackTimer -= dt;
+      this.attackTimer -= safeDt;
       if (this.attackTimer <= 0) {
+        this.attackTimer = 0;
         this.isAttacking = false;
       }
     }
 
-    // Muzzle flash decay
+    // Combo chain window decay
+    if (this.comboWindowTimer > 0) {
+      this.comboWindowTimer = Math.max(0, this.comboWindowTimer - safeDt);
+      if (this.comboWindowTimer === 0) {
+        this.comboStep = 0;
+      }
+    }
+
+    if (this.meleeStaminaRegenTimer > 0) {
+      this.meleeStaminaRegenTimer = Math.max(0, this.meleeStaminaRegenTimer - safeDt);
+    }
+
+    // Reload completion timer
+    if (this.isReloading) {
+      this.reloadTimer -= safeDt;
+      if (this.reloadTimer <= 0) {
+        const rw = getWeapon(this.reloadWeaponId || this.weaponId);
+        const rec = this.getAmmoRecord(rw.id);
+        if (rec) {
+          const needed = Math.max(0, (rw.magazineSize || 12) - rec.mag);
+          const transfer = Math.min(needed, rec.reserve);
+          rec.mag += transfer;
+          rec.reserve -= transfer;
+          this.app.hud?.toast?.(`RELOADED · ${rec.mag}/${rec.reserve}`);
+        }
+        audio.playBeep(520, 'triangle', 0.06);
+        this.cancelReload();
+        this._syncHudWeapon();
+      }
+    }
+
+    // Bloom & visual recoil decay
+    const decayRate = weapon.bloomDecay || 0.065;
+    this.bloom = Math.max(0, this.bloom - decayRate * safeDt);
+    this.recoilVisualBoost = Math.max(0, this.recoilVisualBoost - 38 * safeDt);
+
+    // Muzzle flash light decay
     if (this.muzzleFlashTimer > 0) {
-      this.muzzleFlashTimer -= dt;
+      this.muzzleFlashTimer -= safeDt;
       if (this.muzzleFlashTimer <= 0) {
         this.muzzleLight.intensity = 0;
       }
     }
 
-    // Update casing physics and rendering
+    // Update contextual cover state & peek flag
+    if (this.app?.player) {
+      this.coverSystem.setPeeking(Boolean(this.app.cameraController?.aiming));
+      this.coverSystem.update(safeDt, this.app.player.position, {
+        inVehicle: Boolean(this.app.playerState?.inVehicle),
+        inBoat: Boolean(this.app.playerState?.inBoat),
+        grounded: this.app.character ? this.app.character.grounded : true,
+        prone: Boolean(this.app.playerState?.prone),
+      });
+      if (this.app.playerState) {
+        this.app.playerState.inCover = this.coverSystem.active;
+        this.app.playerState.peeking = this.coverSystem.peeking;
+      }
+    }
+
+    // Update casing physics
     if (this.casingMesh) {
       let dirty = false;
       const tempObj = new THREE.Object3D();
@@ -432,7 +822,7 @@ export class CombatSystem {
         const c = this.casingInstances[i];
         if (!c.active) continue;
         dirty = true;
-        c.life -= dt;
+        c.life -= safeDt;
         if (c.life <= 0) {
           c.active = false;
           tempObj.position.set(0, -50, 0);
@@ -441,38 +831,53 @@ export class CombatSystem {
           this.casingMesh.setMatrixAt(i, tempObj.matrix);
           continue;
         }
-        // Apply gravity and velocity
-        c.pos.addScaledVector(c.vel, dt);
-        c.vel.y -= 9.8 * dt;
-        c.rot.x += c.rot.x * dt;
-        c.rot.y += c.rot.y * dt;
-        c.rot.z += c.rot.z * dt;
+        c.pos.addScaledVector(c.vel, safeDt);
+        c.vel.y -= 9.8 * safeDt;
+        c.rot.x += 6 * safeDt;
+        c.rot.z += 5 * safeDt;
         tempObj.position.copy(c.pos);
         tempObj.rotation.copy(c.rot);
         tempObj.scale.set(1, 1, 1);
         tempObj.updateMatrix();
         this.casingMesh.setMatrixAt(i, tempObj.matrix);
       }
-      if (dirty) {
-        this.casingMesh.instanceMatrix.needsUpdate = true;
-      }
+      if (dirty) this.casingMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // Toggle crosshair visibility when on-foot with ranged weapon
-    const crosshair = document.getElementById('crosshair');
-    if (crosshair) {
-      const showCrosshair = this.app.running && !this.app.paused && !this.app.playerState.inVehicle && !this.app.playerState.inBoat && this.getWeapon().type === 'ranged';
-      crosshair.classList.toggle('hidden', !showCrosshair);
+    // Dynamic crosshair update when on-foot with ranged weapon
+    const showCrosshair = Boolean(
+      this.app.running
+      && !this.app.paused
+      && !this.app.playerState.inVehicle
+      && !this.app.playerState.inBoat
+      && !this.app.playerState.inPlane
+      && weapon.type === 'ranged',
+    );
+    const spreadRad = this.getCurrentSpread(weapon);
+    const spreadPx = 6 + spreadRad * 190 + this.recoilVisualBoost;
+    const ammoHud = this.getAmmoHudState(weapon.id);
+    if (this.app.hud && typeof this.app.hud.updateCrosshair === 'function') {
+      this.app.hud.updateCrosshair({
+        visible: showCrosshair,
+        spreadPx,
+        reloading: ammoHud.reloading,
+        reloadProgress: ammoHud.reloadProgress,
+        inCover: this.coverSystem.active,
+        peeking: this.coverSystem.peeking,
+      });
+    } else if (typeof document !== 'undefined') {
+      const crosshair = document.getElementById('crosshair');
+      if (crosshair) crosshair.classList.toggle('hidden', !showCrosshair);
     }
 
     // Invulnerability timer
     if (this.playerInvulnTimer > 0) {
-      this.playerInvulnTimer -= dt;
+      this.playerInvulnTimer -= safeDt;
     }
 
     // Combat timer (for regen delay)
     if (this.inCombat) {
-      this.combatTimer += dt;
+      this.combatTimer += safeDt;
       if (this.combatTimer > equipmentCatalog.combat.playerHealthRegenDelay) {
         this.inCombat = false;
       }
@@ -481,41 +886,49 @@ export class CombatSystem {
     // Health regeneration
     if (!this.inCombat && this.app.playerState.health < 100 && this.playerRegenDelayTimer <= 0) {
       this.playerRegenDelayTimer = 0;
-      const regenAmount = equipmentCatalog.combat.playerHealthRegenRate * dt;
+      const regenAmount = equipmentCatalog.combat.playerHealthRegenRate * safeDt;
       this.app.playerState.health = Math.min(100, this.app.playerState.health + regenAmount);
-      this.app.hud.update(this.app.playerState, this.app.carState, this.app.mission, this.app.districtFor(this.app.getFocusPosition()), this.getWeapon().name);
+      this._syncHudWeapon();
     } else if (this.playerRegenDelayTimer > 0) {
-      this.playerRegenDelayTimer -= dt;
+      this.playerRegenDelayTimer -= safeDt;
     }
 
-    // Police retaliation against on-foot player
-    if (this.policeAttackTimer > 0) this.policeAttackTimer -= dt;
-    if (!this.app.playerState.inVehicle && this.policeAttackTimer <= 0) {
+    // Police retaliation against on-foot player (affected by suppression & cover)
+    if (this.policeAttackTimer > 0) this.policeAttackTimer -= safeDt;
+    if (!this.app.playerState.inVehicle && !this.app.playerState.inBoat && this.policeAttackTimer <= 0 && this.app.police) {
       const playerPos = this.app.player.position;
       for (const unit of this.app.police.getUnits()) {
-        if (unit.state === 'pursue' && unit.mesh.position.distanceTo(playerPos) < 5.0) {
-          this.policeAttackTimer = 1.2;
-          this.takeDamage(10, unit.mesh.position);
+        if (unit.state === 'pursue' && unit.mesh.position.distanceTo(playerPos) < 5.5) {
+          const sup = Math.max(0, Math.min(1, unit.suppression || 0));
+          this.policeAttackTimer = 1.2 + sup * 1.2;
+          if (sup > 0.25 && Math.random() < sup * 0.55) {
+            // Suppressed shot goes wide
+            if (this.app.particles) this.app.particles.emitSparks(playerPos, this._getVisualIntensity() * 0.6);
+            audio.playBeep(180, 'sine', 0.04);
+          } else {
+            this.takeDamage(10, unit.mesh.position);
+          }
           break;
         }
       }
     }
 
-    // Update NPC health states for rendering
-    const npcs = this.app.pedestrianAI.getNPCs();
-    for (const npc of npcs) {
-      if (npc.health === undefined) npc.health = getTargetHealth('pedestrian');
+    // Update NPC & police health defaults
+    if (this.app.pedestrianAI) {
+      for (const npc of this.app.pedestrianAI.getNPCs()) {
+        if (npc.health === undefined) npc.health = getTargetHealth('pedestrian');
+      }
     }
-
-    // Police health sync
-    for (const unit of this.app.police.getUnits()) {
-      if (unit.mesh.userData.health === undefined) {
-        unit.mesh.userData.health = getTargetHealth('police');
+    if (this.app.police) {
+      for (const unit of this.app.police.getUnits()) {
+        if (unit.mesh.userData.health === undefined) {
+          unit.mesh.userData.health = getTargetHealth('police');
+        }
       }
     }
 
-    if (this.bulletDecals) this.bulletDecals.update(dt);
-    if (this.bulletSystem) this.bulletSystem.update(dt);
+    if (this.bulletDecals) this.bulletDecals.update(safeDt);
+    if (this.bulletSystem) this.bulletSystem.update(safeDt);
   }
 
   getWeapon() { return getWeapon(this.weaponId); }
@@ -523,9 +936,10 @@ export class CombatSystem {
 
   setWeapon(weaponId) {
     const weapon = getWeapon(weaponId);
-    if (!weapon) return false;
-    if (!weapon.owned) return false;
+    if (!weapon || !weapon.owned) return false;
+    this.interruptAttack({ cancelReload: true });
     this.weaponId = weaponId;
+    this.bloom = 0;
     return true;
   }
 
@@ -534,11 +948,17 @@ export class CombatSystem {
     if (!weapon || weapon.owned) return { success: false, reason: 'already_owned' };
     if (!this.app.economy.spendCash(weapon.cost)) return { success: false, reason: 'insufficient_funds' };
     weapon.owned = true;
+    if (weapon.type === 'ranged') {
+      this.ammo[weapon.id] = {
+        mag: weapon.magazineSize || 12,
+        reserve: weapon.startReserveAmmo || 36,
+      };
+    }
     this.app.playerState.cash = this.app.economy.getCash();
     return { success: true, cost: weapon.cost };
   }
 
-  getPlayerHealth() { return this.app.playerState ? this.playerState.health : 100; }
+  getPlayerHealth() { return this.app.playerState ? this.app.playerState.health : 100; }
   isInvulnerable() { return this.playerInvulnTimer > 0; }
 
   getOwnedWeaponIds() {
@@ -549,11 +969,43 @@ export class CombatSystem {
     return Object.values(equipmentCatalog.weapons).find(w => !w.owned) || null;
   }
 
-  restoreOwnedWeapons(ownedIds, equippedId) {
+  toSaveData() {
+    const ammoOut = {};
+    for (const [id, rec] of Object.entries(this.ammo)) {
+      if (rec) {
+        ammoOut[id] = {
+          mag: Math.max(0, Math.floor(rec.mag || 0)),
+          reserve: Math.max(0, Math.floor(rec.reserve || 0)),
+        };
+      }
+    }
+    return {
+      ownedWeapons: this.getOwnedWeaponIds(),
+      equippedWeapon: this.weaponId,
+      weaponAmmo: ammoOut,
+    };
+  }
+
+  fromSaveData(data) {
+    if (!data || typeof data !== 'object') return;
+    this.restoreOwnedWeapons(data.ownedWeapons, data.equippedWeapon, data.weaponAmmo);
+  }
+
+  restoreOwnedWeapons(ownedIds, equippedId, savedAmmo = null) {
     if (Array.isArray(ownedIds)) {
       for (const id of ownedIds) {
         const w = equipmentCatalog.weapons[id];
         if (w) w.owned = true;
+      }
+    }
+    if (savedAmmo && typeof savedAmmo === 'object') {
+      for (const [id, rec] of Object.entries(savedAmmo)) {
+        const w = equipmentCatalog.weapons[id];
+        if (!w || w.type !== 'ranged' || !rec) continue;
+        this.ammo[id] = {
+          mag: Math.max(0, Math.min(w.magazineSize || 24, Math.floor(rec.mag ?? 0))),
+          reserve: Math.max(0, Math.min(w.maxReserveAmmo || 144, Math.floor(rec.reserve ?? 0))),
+        };
       }
     }
     if (equippedId && equipmentCatalog.weapons[equippedId]?.owned) {

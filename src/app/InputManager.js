@@ -29,6 +29,8 @@ export class InputManager {
     this.cameraPitch = 0.18;
     /** @type {number} Seconds since last manual mouse look movement */
     this.mouseIdleTime = 99;
+    /** @type {boolean} Whether player is currently aiming down sights */
+    this.aiming = false;
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onBlur = this._onBlur.bind(this);
@@ -129,14 +131,14 @@ export class InputManager {
       this.mouseIdleTime = 0;
     }
     if (this.cameraSettings && typeof this.cameraSettings.yawDelta === 'function') {
-      this.cameraYaw += this.cameraSettings.yawDelta(e.movementX);
+      this.cameraYaw += this.cameraSettings.yawDelta(e.movementX, this.aiming);
     } else {
-      this.cameraYaw -= e.movementX * 0.0022;
+      this.cameraYaw -= e.movementX * (this.aiming ? 0.00165 : 0.0022);
     }
     if (this.cameraSettings && typeof this.cameraSettings.pitchDelta === 'function') {
-      this.cameraPitch = clamp(this.cameraPitch + this.cameraSettings.pitchDelta(e.movementY), -0.05, 0.58);
+      this.cameraPitch = clamp(this.cameraPitch + this.cameraSettings.pitchDelta(e.movementY, this.aiming), -0.05, 0.58);
     } else {
-      this.cameraPitch = clamp(this.cameraPitch + e.movementY * 0.0015, -0.05, 0.58);
+      this.cameraPitch = clamp(this.cameraPitch + e.movementY * (this.aiming ? 0.0011 : 0.0015), -0.05, 0.58);
     }
   }
 

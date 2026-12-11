@@ -33,6 +33,19 @@ function sanitizeOwnedVehicles(rawMap) {
   return out;
 }
 
+function sanitizeWeaponAmmo(rawAmmo) {
+  const out = {};
+  if (!rawAmmo || typeof rawAmmo !== 'object' || Array.isArray(rawAmmo)) return out;
+  for (const [id, rec] of Object.entries(rawAmmo)) {
+    if (typeof id !== 'string' || id.length > 64 || !rec || typeof rec !== 'object') continue;
+    out[id] = {
+      mag: Math.floor(clampNum(rec.mag, 0, 120, 0)),
+      reserve: Math.floor(clampNum(rec.reserve, 0, 600, 0)),
+    };
+  }
+  return out;
+}
+
 export function migrateSaveData(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const sourceVersion = clampNum(raw.schemaVersion, 1, 10, 1);
@@ -86,7 +99,10 @@ export function validateSaveData(raw) {
     activeVehicleId,
     radioStation: typeof migrated.radioStation === 'string' && migrated.radioStation.length <= 48 ? migrated.radioStation : 'none',
     cameraVehicleDistance: clampNum(migrated.cameraVehicleDistance, 0.75, 1.4, 1.0),
+    cameraAimSensitivity: clampNum(migrated.cameraAimSensitivity, 0.25, 2.0, 0.75),
+    combatVisualIntensity: clampNum(migrated.combatVisualIntensity, 0.2, 1.5, 1.0),
     equippedWeapon: typeof migrated.equippedWeapon === 'string' && migrated.equippedWeapon.length <= 64 ? migrated.equippedWeapon : 'weapon.bare-hands',
+    weaponAmmo: sanitizeWeaponAmmo(migrated.weaponAmmo),
   };
 }
 
