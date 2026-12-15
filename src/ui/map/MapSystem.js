@@ -107,23 +107,25 @@ export class MapSystem {
 
   _onKeyDown(e) {
     if (!this.isVisible()) return;
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const onActionButton = activeEl?.tagName === 'BUTTON';
     const step = 18 / Math.max(0.5, this.zoom);
-    if (e.key === 'ArrowLeft') {
+    if (e.key === 'ArrowLeft' && !onActionButton) {
       e.preventDefault();
       this.cursor.x = Math.max(-160, this.cursor.x - step);
       this.offsetX = this.cursor.x * 0.45;
       this.draw();
-    } else if (e.key === 'ArrowRight') {
+    } else if (e.key === 'ArrowRight' && !onActionButton) {
       e.preventDefault();
       this.cursor.x = Math.min(160, this.cursor.x + step);
       this.offsetX = this.cursor.x * 0.45;
       this.draw();
-    } else if (e.key === 'ArrowUp') {
+    } else if (e.key === 'ArrowUp' && !onActionButton) {
       e.preventDefault();
       this.cursor.z = Math.max(-160, this.cursor.z - step);
       this.offsetY = this.cursor.z * 0.45;
       this.draw();
-    } else if (e.key === 'ArrowDown') {
+    } else if (e.key === 'ArrowDown' && !onActionButton) {
       e.preventDefault();
       this.cursor.z = Math.min(160, this.cursor.z + step);
       this.offsetY = this.cursor.z * 0.45;
@@ -139,7 +141,7 @@ export class MapSystem {
     } else if (e.code === 'KeyC') {
       e.preventDefault();
       this.centerOnPlayer();
-    } else if ((e.code === 'Space' || e.code === 'Enter') && document.activeElement?.id !== 'map-close-button') {
+    } else if ((e.code === 'Space' || e.code === 'Enter') && !onActionButton) {
       e.preventDefault();
       if (this.gpsRoute && Math.hypot(this.gpsRoute.x - this.cursor.x, this.gpsRoute.z - this.cursor.z) < 12) {
         this.clearGpsDestination();

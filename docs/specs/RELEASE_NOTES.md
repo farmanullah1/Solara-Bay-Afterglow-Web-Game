@@ -1,43 +1,28 @@
-# Solara Bay: Afterglow — Release Notes (Build 0.1.0)
+# Solara Bay: Afterglow — Release Notes (Build sb-afterglow-v6-0.1.0)
 
 ## Overview
-Solara Bay: Afterglow is an original, desktop-first, browser-based open-world action-driving game built with Three.js/WebGL 2 and Vite. Build 0.1.0 is a vertical slice demonstrating core gameplay systems.
+Solara Bay: Afterglow is an original, local-first, browser-based 3D open-world action-driving game built with Three.js, Rapier3D WASM physics, procedural Web Audio, and Vite. Build `0.1.0` (`v6`) delivers a complete playable vertical slice with 7 districts, story missions, replayable side activities, combat, land/sea/air vehicles, multi-slot IndexedDB persistence, and automated contract + golden-scenario tests.
 
 ## What's Included
-- **Open-world driving**: Procedural coastal city district with four catalog vehicles (coupe, sedan, compact, van), each with distinct handling
-- **On-foot movement**: Walking, sprinting, third-person camera with damping and shoulder offset
-- **Lane-based traffic**: Traffic-light obedience at junctions, yield rules, obstacle avoidance, crash recovery
-- **Pedestrian AI**: Day/night schedules, reckless-driving flee reactions, crosswalk crossings, group walking
-- **Data-driven missions**: 7 mission templates (Marina Relay, Coastal Courier, Downtown Collect, Harbor Deliver, Escort Protect, City Race, Heat Escape) with prerequisites and unlock gating
-- **Dialogue system**: Speaker identity, typewriter subtitles, mission contact intro/completion
-- **Wanted/police system**: Heat levels 0-5, witness perception, pursuit/search/arrest states, escape detection, roadblocks, backup units
-- **Economy & progression**: Cash wallet, vehicle purchase/ownership, paint colors, performance upgrades, safehouse purchases, reputation factions
-- **Combat**: Melee attacks (bare hands, crowbar, baseball bat), damage/health, health regeneration, invulnerability frames, respawn
-- **Full map**: GPS route guidance, player heading, safehouse/contact/garage markers, zoom/pan
-- **Settings**: Graphics (pixel ratio, shadows, post-processing), audio (master/SFX), accessibility (subtitles, high contrast, reduced motion, UI scale), control display
-- **Post-processing**: Bloom, SSAO, FXAA with quality presets (Low/Medium/High)
-- **Audio**: Procedural engine/siren/impact sounds, audio buses, original music/radio, spatial ambience zones
-- **Local save**: localStorage persistence with versioned save data
+- **7-district procedural city & interiors**: 4×4 spatial chunk streaming (`WorldStreamer`), `near`/`mid`/`far` LOD impostors, and 4 enterable 3D interiors (`Marina Auto Works`, `Marina Loft`, `Boardwalk Armory`, `Club Afterglow`).
+- **On-foot & multi-vehicle locomotion**: walking, sprinting, crouch, prone, swimming, vault/ledge climb, catalog vehicles (`vehicleCatalog`), coastal speedboat (`BoatController`), and Sunbird light plane (`AircraftController`).
+- **Traffic, pedestrians & 0–5★ police pursuit**: lane/signal traffic AI, `SIDEWALK_GRAPH` pedestrian AI with bounded panic, witness-gated `WantedSystem` (hide spots, vehicle swaps, roadblocks), clinic/safehouse death respawn, and precinct arrest + vehicle impound.
+- **Combat**: melee combos (`Bare Hands`, `Crowbar`, `Baseball Bat`), hitscan weapons (`Service Pistol`, `Compact SMG`, `Marksman Rifle`), cover/suppression, pooled ragdolls/decals/muzzle flashes.
+- **Missions, side activities & pickups**: 7 story missions with preconditions, optional objectives, S/A/B/C ranks, and checkpoint retry; 7 replayable side activities; world health/armor/ammo/cash pickups + 10 vinyl collectibles.
+- **Economy & shops**: atomic `ledger` with idempotent `rewardOnce`, vehicles, paints, upgrades, weapons/ammo, food/clinic items, outfits, and safehouses.
+- **HUD, Map, Touch & Gamepad**: rotating circular minimap, interactive GPS map, settings panel (`auto`/`low`/`medium`/`high`/`ultra`/`custom`), remappable desktop keybinds, gamepad deadzone/sensitivity calibration, and responsive touch joystick + `#touch-look-zone`.
+- **8-bus Web Audio & IndexedDB Schema v3**: procedural 8-bus audio mixer, surface footsteps, reverb zones, dialogue ducking, 4 IndexedDB save slots (`autosave`, `slot1`–`slot3`) with rotating backups, and centralized storage in `SaveManager.js`.
+- **System contracts & QA suite**: typed `EventBus` schema checks, `DayNightSystem` single-owner atmosphere invariant, `WantedSystem` heat contracts, semantic `InputManager` intents, and `51 / 51` passing automated tests (`npm test`).
 
 ## Technical Details
-- **Framework**: Three.js r187, Vite, vanilla JavaScript ES modules
-- **Target**: Medium tier — 1600×900 internal resolution, 45–60 FPS stable
-- **Platform**: Desktop browsers with WebGL 2 support
-- **Controls**: WASD + mouse/keyboard (gamepad support not yet implemented)
+- **Framework**: Three.js `0.187.0`, `@dimforge/rapier3d-compat` `^0.21.0`, Vite `8.4.1`, vanilla ES2022 modules
+- **Controls**: Remappable keyboard + mouse, HTML5 Gamepad (`MenuFocusManager`), and mobile touch (`TouchControls`)
+- **Automated Verification**: `npm test` (`51/51`), `npm run build` (`116` modules), `python3 tools/validate_project_assets.py` (11 assets verified)
 
-## Known Issues
-1. **No rigged character model**: Player uses procedural humanoid placeholder. Phase 2 (character GLB) is blocked pending an original rigged asset at `public/assets/characters/eli-navigator.glb`.
-2. **No gamepad support**: Keyboard and mouse only. Gamepad support planned for Phase 12 follow-up.
-3. **No original music tracks**: Music and radio are procedural oscillator-based melodies. Original composed tracks would require external audio assets.
-4. **Single save slot**: localStorage-based save with one slot. No import/export or cloud sync.
-5. **No mobile support**: Designed for desktop. Mobile touch controls not implemented.
-6. **Performance**: Frame rate may drop on lower-end hardware with post-processing set to High. Use Low/Medium presets for better performance.
-
-## Next Steps (Post-0.1.0)
-- Phase 2: Original rigged character model (blocked on asset)
-- Phase 8 follow-up: Ranged combat, equipment inventory expansion
-- Phase 10: Water/boats, aircraft, activities (races, time trials)
-- Phase 14 follow-up: Full browser compatibility testing, PWA/offline support
+## Known Issues & Pending Items
+1. **Procedural character rig & audio assets**: External rigged character GLB (`player_rig.glb`), recorded voice-over (`voice/*.ogg`), and recorded radio stems (`radio/*.ogg`) remain `PENDING` in `ASSET_LICENSES.md` (procedural articulated rigs and Web Audio synthesis are active).
+2. **Hardware GPU & live browser smoke**: Latest container captures (`docs/performance-gate-report.md`) ran under SwiftShader CPU rasterization (`20–23 FPS` composite loop), and post-Section-14–19 browser smoke could not run here because Playwright is not installed. Hardware GPU `60 FPS` benchmarks remain pending.
+3. **Production QA**: Real hardware controller/mobile device passes, screen-reader accessibility audit, and formal legal/age-rating review remain pre-distribution requirements.
 
 ## Legal
-All characters, districts, story, missions, dialogue, logos, vehicle designs, and assets are original. No protected expression from GTA Vice City or other works is used. See AGENT.md rule #1.
+All characters, districts, story, missions, dialogue, logos, vehicle designs, and assets are original. No protected expression from external works is used. See `docs/specs/AGENT.md` and `ASSET_LICENSES.md`.

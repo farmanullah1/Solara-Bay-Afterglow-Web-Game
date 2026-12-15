@@ -144,12 +144,15 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .brief-reward-row strong{color:#ffd2a4;font-size:13px}
 
 .touch-controls{position:absolute;inset:0;z-index:6;pointer-events:none}
-.touch-joystick{position:absolute;left:22px;bottom:86px;width:116px;height:116px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(5,12,24,.45);backdrop-filter:blur(6px);pointer-events:auto;touch-action:none;display:grid;place-items:center}
+.touch-look-zone{position:absolute;inset:0;z-index:0;pointer-events:auto;touch-action:none}
+.touch-joystick{position:absolute;z-index:2;left:22px;bottom:86px;width:116px;height:116px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(5,12,24,.45);backdrop-filter:blur(6px);pointer-events:auto;touch-action:none;display:grid;place-items:center}
 .touch-joystick-knob{width:44px;height:44px;border-radius:50%;background:rgba(255,205,158,.78);border:1px solid #fff;box-shadow:0 4px 16px rgba(0,0,0,.35);pointer-events:none}
-.touch-buttons{position:absolute;right:20px;bottom:88px;display:grid;grid-template-columns:repeat(3,52px);gap:8px;pointer-events:auto}
+.touch-buttons{position:absolute;z-index:2;right:20px;bottom:88px;display:grid;grid-template-columns:repeat(3,52px);gap:8px;pointer-events:auto}
 .touch-btn{height:46px;border-radius:8px;border:1px solid rgba(255,255,255,.32);background:rgba(6,14,27,.62);color:#ffe0c6;font:700 10px 'DM Mono',monospace;letter-spacing:.08em;cursor:pointer;touch-action:manipulation}
 .touch-btn.active,.touch-btn:active{background:rgba(255,180,138,.42);color:#fff}
 .touch-btn-primary{background:rgba(255,160,122,.28);border-color:rgba(255,200,160,.65)}
+.keybindings-list{display:flex;flex-direction:column;gap:4px}
+.rebind-btn.listening{border-color:#5eead4;background:rgba(94,234,212,.22);color:#fff}
 
 @media(max-width:640px){
   .hud-bottom-left{left:12px;right:12px;bottom:10px;gap:10px;justify-content:space-between}

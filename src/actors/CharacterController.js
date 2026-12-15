@@ -22,6 +22,7 @@ const _slopeNormal = new THREE.Vector3(0, 1, 0);
 const _downhill = new THREE.Vector3();
 const _worldNormalMat = new THREE.Matrix3();
 const _downVec = new THREE.Vector3(0, -1, 0);
+const _moveAxes = { forward: 0, right: 0 };
 
 const expBlend = (rate, dt) => 1 - Math.exp(-Math.max(0, rate) * Math.max(0, dt));
 const lerpAngle = (a, b, t) => {
@@ -301,6 +302,54 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
 
 export function makeCar(color = 0xd54d46, police = false, defId = 'vehicle.coupe') {
   return makeVehicleMesh(defId, color, police);
+}
+
+/**
+ * Wraps a vehicle mesh in a 3-tier THREE.LOD (LOD0 full hero, LOD1 2-part body+cabin,
+ * LOD2 unlit impostor box) and mirrors LOD0 userData so paint/door/wheel helpers remain intact.
+ */
+export function makeVehicleLOD(defId = 'vehicle.coupe', color = 0xd54d46, police = false) {
+  const lod = new THREE.LOD();
+  const lod0 = makeVehicleMesh(defId, color, police);
+  const vClass = lod0.userData.vehicleClass || 'sedan';
+  const isMoto = vClass === 'motorcycle';
+  const isSport = vClass === 'sports';
+  const isVan = vClass === 'utility-van';
+  const isCompact = vClass === 'compact';
+
+  const bw = isMoto ? 0.64 : (isVan ? 2.18 : 2.1);
+  const bh = isMoto ? 0.68 : (isVan ? 0.94 : (isSport ? 0.50 : 0.62));
+  const bl = isMoto ? 2.05 : (isSport ? 4.35 : (isCompact ? 3.55 : (isVan ? 4.45 : 4.15)));
+  const by = isMoto ? 0.62 : (isVan ? 0.92 : (isSport ? 0.68 : 0.76));
+
+  // LOD1: simplified 2-box chassis + cabin mesh (45m+)
+  const lod1 = new THREE.Group();
+  const midMat = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.25 });
+  const body1 = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bl), midMat);
+  body1.position.y = by;
+  body1.castShadow = true;
+  lod1.add(body1);
+  if (!isMoto) {
+    const cab1 = new THREE.Mesh(
+      new THREE.BoxGeometry(bw * 0.78, bh * 0.92, bl * 0.52),
+      new THREE.MeshStandardMaterial({ color: police ? 0x2b3540 : 0x5c7680, roughness: 0.4 }),
+    );
+    cab1.position.set(0, by + bh * 0.85, -0.15);
+    lod1.add(cab1);
+  }
+
+  // LOD2: single unlit box impostor (95m+)
+  const lod2 = new THREE.Mesh(
+    new THREE.BoxGeometry(bw, bh * 1.45, bl),
+    new THREE.MeshBasicMaterial({ color }),
+  );
+  lod2.position.y = by + bh * 0.2;
+
+  lod.addLevel(lod0, 0);
+  lod.addLevel(lod1, 45);
+  lod.addLevel(lod2, 95);
+  lod.userData = { ...lod0.userData, lodGroup: lod, lod0 };
+  return lod;
 }
 
 
@@ -757,11 +806,16 @@ export class CharacterController {
     this.crouchTimer = Math.max(0, this.crouchTimer - safeDt);
     this.stumbleTimer = Math.max(0, this.stumbleTimer - safeDt);
 
-    if (typeof input.isPressed === 'function' && input.isPressed('KeyC')) {
+    const crouchHeld = typeof input.crouchHeld === 'function'
+      ? input.crouchHeld()
+      : (typeof input.isPressed === 'function' && input.isPressed('KeyC'));
+    if (crouchHeld) {
       this.crouchTimer = Math.max(this.crouchTimer, 0.25);
       this.prone = false;
     }
-    const proneHeld = typeof input.isPressed === 'function' && input.isPressed('KeyZ');
+    const proneHeld = typeof input.proneHeld === 'function'
+      ? input.proneHeld()
+      : (typeof input.isPressed === 'function' && input.isPressed('KeyZ'));
     if (proneHeld && !this._prevProneHeld) {
       this.prone = !this.prone;
       if (this.prone) this.crouchTimer = 0;
@@ -776,14 +830,20 @@ export class CharacterController {
     this.state.swimming = isSwimming;
     if (this.mesh.userData) this.mesh.userData.swimming = isSwimming;
 
-    // 1. Camera-relative WASD + Arrow movement with normalized diagonal input
+    // 1. Camera-relative semantic movement axes with normalized diagonal input
     _forward.set(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
     _right.set(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
     _move.set(0, 0, 0);
-    if (input.isPressed('KeyW') || input.isPressed('ArrowUp')) _move.add(_forward);
-    if (input.isPressed('KeyS') || input.isPressed('ArrowDown')) _move.sub(_forward);
-    if (input.isPressed('KeyD') || input.isPressed('ArrowRight')) _move.add(_right);
-    if (input.isPressed('KeyA') || input.isPressed('ArrowLeft')) _move.sub(_right);
+    if (typeof input.moveAxes === 'function') {
+      input.moveAxes(_moveAxes);
+      if (_moveAxes.forward !== 0) _move.addScaledVector(_forward, _moveAxes.forward);
+      if (_moveAxes.right !== 0) _move.addScaledVector(_right, _moveAxes.right);
+    } else if (typeof input.isPressed === 'function') {
+      if (input.isPressed('KeyW') || input.isPressed('ArrowUp')) _move.add(_forward);
+      if (input.isPressed('KeyS') || input.isPressed('ArrowDown')) _move.sub(_forward);
+      if (input.isPressed('KeyD') || input.isPressed('ArrowRight')) _move.add(_right);
+      if (input.isPressed('KeyA') || input.isPressed('ArrowLeft')) _move.sub(_right);
+    }
     this.state.moving = _move.lengthSq() > 0.001;
     if (this.state.moving) _move.normalize();
 

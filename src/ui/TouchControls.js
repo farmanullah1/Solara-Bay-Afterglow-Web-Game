@@ -5,8 +5,11 @@ export class TouchControls {
     this.mode = 'auto'; // 'auto' | 'on' | 'off'
     this.stickOuter = rootEl ? rootEl.querySelector('#touch-joystick') : null;
     this.stickKnob = rootEl ? rootEl.querySelector('#touch-joystick-knob') : null;
+    this.lookZone = rootEl ? rootEl.querySelector('#touch-look-zone') : null;
 
     this.axis = { x: 0, y: 0 };
+    this.lookDelta = { x: 0, y: 0 };
+    this._lookConsumeOut = { dx: 0, dy: 0 };
     this.pressed = {
       sprint: false,
       attack: false,
@@ -14,6 +17,8 @@ export class TouchControls {
       brake: false,
     };
     this._stickPointerId = null;
+    this._lookPointerId = null;
+    this._lastLookPos = { x: 0, y: 0 };
     this._stickCenter = { x: 0, y: 0, r: 46 };
     this._bound = [];
     this._install();
@@ -40,6 +45,14 @@ export class TouchControls {
     this.root.classList.toggle('hidden', !shouldShow);
   }
 
+  consumeLookDelta() {
+    this._lookConsumeOut.dx = this.lookDelta.x;
+    this._lookConsumeOut.dy = this.lookDelta.y;
+    this.lookDelta.x = 0;
+    this.lookDelta.y = 0;
+    return this._lookConsumeOut;
+  }
+
   _bind(el, evt, fn, opts) {
     if (!el) return;
     el.addEventListener(evt, fn, opts);
@@ -48,6 +61,33 @@ export class TouchControls {
 
   _install() {
     if (!this.root) return;
+    if (this.lookZone) {
+      this._bind(this.lookZone, 'pointerdown', (e) => {
+        if (this._lookPointerId !== null) return;
+        if (e.target !== this.lookZone) return;
+        e.preventDefault();
+        this._lookPointerId = e.pointerId;
+        this._lastLookPos.x = e.clientX;
+        this._lastLookPos.y = e.clientY;
+        try { this.lookZone.setPointerCapture(e.pointerId); } catch {}
+      });
+      this._bind(this.lookZone, 'pointermove', (e) => {
+        if (e.pointerId !== this._lookPointerId) return;
+        const dx = e.clientX - this._lastLookPos.x;
+        const dy = e.clientY - this._lastLookPos.y;
+        this._lastLookPos.x = e.clientX;
+        this._lastLookPos.y = e.clientY;
+        this.lookDelta.x += dx;
+        this.lookDelta.y += dy;
+      });
+      const releaseLook = (e) => {
+        if (e.pointerId !== this._lookPointerId) return;
+        this._lookPointerId = null;
+      };
+      this._bind(this.lookZone, 'pointerup', releaseLook);
+      this._bind(this.lookZone, 'pointercancel', releaseLook);
+    }
+
     if (this.stickOuter) {
       this._bind(this.stickOuter, 'pointerdown', (e) => {
         e.preventDefault();
@@ -132,8 +172,11 @@ export class TouchControls {
 
   clear() {
     this._stickPointerId = null;
+    this._lookPointerId = null;
     this.axis.x = 0;
     this.axis.y = 0;
+    this.lookDelta.x = 0;
+    this.lookDelta.y = 0;
     this.pressed.sprint = false;
     this.pressed.attack = false;
     this.pressed.aim = false;

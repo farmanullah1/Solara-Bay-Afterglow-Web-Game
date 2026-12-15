@@ -129,14 +129,15 @@ export function lightAllowsLane(junction, lane) {
   return false;
 }
 
-export function stopLinePos(pos, junction, lane, dir) {
+export function stopLinePos(pos, junction, lane, dir, out = null) {
   const stopDist = junction.stopDist;
+  const target = out || new THREE.Vector3();
   if (lane.axis === 'x') {
     const sign = dir > 0 ? 1 : -1;
-    return new THREE.Vector3(junction.x + sign * stopDist, 0, lane.lane);
+    return target.set(junction.x + sign * stopDist, 0, lane.lane);
   } else {
     const sign = dir > 0 ? 1 : -1;
-    return new THREE.Vector3(lane.lane, 0, junction.z + sign * stopDist);
+    return target.set(lane.lane, 0, junction.z + sign * stopDist);
   }
 }
 

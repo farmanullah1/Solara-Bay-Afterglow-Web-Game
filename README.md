@@ -1,6 +1,6 @@
 # Solara Bay: Afterglow
 
-An original, desktop-first, browser-based open-world action-driving game. The current executable build is a vertical slice, not a finished commercial-scale game. V2–V5 documentation define a much larger production target; planned features must not be mistaken for implemented features.
+An original, desktop-first (with gamepad and responsive mobile touch support), browser-based 3D open-world action-driving game built with Three.js, Rapier3D WASM physics, procedural Web Audio, and IndexedDB Schema v3 local persistence. The current executable build (`sb-afterglow-v6-0.1.0`) is a playable vertical-slice MVP; full production voice-over, recorded radio stems, optional external character GLB rigs, and hardware-GPU telemetry captures remain pending.
 
 ## Run locally
 
@@ -11,79 +11,54 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite (normally `http://localhost:5173`). To create a production build:
+Open `http://localhost:3000/` (append `?autostart=1` to jump directly into gameplay or `?safeMode=1` to force the Low preset). To test, validate, and build for production:
 
 ```bash
+for f in $(find src tests -name '*.js'); do node --check "$f" || exit 1; done
+npm test
 npm run build
 npm run preview
+python3 tools/validate_project_assets.py
 ```
 
-Validate the included visual asset manifest (Python 3 standard library only):
-
-```bash
-python tools/validate_project_assets.py
-```
-
-## Controls in build 0.1
+## Controls in build 0.1.0
 
 | Input | Action |
 |---|---|
-| W / A / S / D | Walk or drive |
-| Mouse | Rotate third-person camera after clicking the game view |
-| Shift | Sprint on foot |
-| F | Enter / exit the orange coupe |
-| E | Interact with the mission contact / checkpoint guidance |
-| Space | Brake / handbrake while driving |
-| Esc | Pause / resume |
-| P | Save locally |
-| F3 | Toggle FPS readout |
+| W / A / S / D (or Arrows) | Walk or steer/drive (remappable in Settings) |
+| Mouse / Right-Click | Rotate camera / Aim down sights |
+| Shift / X / C / Z | Sprint (or vehicle boost) / Walk toggle / Crouch (or dive aircraft) / Prone |
+| F / E / G | Enter or exit car, boat, or plane / Interact, talk, shop, start job / Take cover |
+| R / Q / Left-Click | Reload / Swap weapon / Attack or fire |
+| Space | Jump on foot / Handbrake in vehicle |
+| M / / / Esc | Full interactive GPS map / Settings panel / Pause menu |
+| B / L / H / T / P / F3 | Radio / Headlights / Horn / Cycle weather / Quick-save / Toggle telemetry HUD |
 
 ## Current playable slice
 
-- Procedural 3D coastal city block with roads, buildings, boardwalk, piers and palms.
-- Third-person player movement and simple arcade vehicle handling.
-- Generated traffic and wandering pedestrian agents.
-- Day/night lighting cycle and animated stylized water.
-- Marina Relay mission with three checkpoints, a basic police pursuit and a cash reward.
-- Minimap, wanted-level display, health/cash HUD, pause/completion screens.
-- Local browser save using `localStorage`.
-- Adaptive pixel-ratio reduction when observed frame rate remains low.
+- **7-district procedural coastal city** (`252×252m` urban grid + Coral Keys islands) with `WorldStreamer` 4×4 spatial chunks (`near`/`mid`/`far` impostors), 4 enterable 3D interiors (`Marina Auto Works`, `Marina Loft`, `Boardwalk Armory`, `Club Afterglow`), and day/night + dynamic weather cycles.
+- **On-foot & multi-vehicle locomotion**: walking, sprint/stamina, crouch, prone, swimming, vault/ledge climb, catalog cars/motorcycles (`vehicleCatalog`), coastal speedboat (`BoatController`), and Sunbird light aircraft (`AircraftController`).
+- **AI, law enforcement & combat**: `SIDEWALK_GRAPH` pedestrian AI with schedules and bounded panic, traffic AI with junction signals, witness-gated 0–5★ `WantedSystem` pursuit/roadblocks/hide-spots, clinic/safehouse death respawn, precinct arrest + impound loop, melee combos, hitscan weapons, cover, and pooled ragdolls/decals.
+- **Campaign, activities, pickups & economy**: 7 story missions with `preconditions`, ranks, and checkpoint retry; 7 replayable side activities; health/armor/ammo/cash pickups + 10 vinyl collectibles; atomic cash ledger (`rewardOnce`), vehicle/upgrade/paint/weapon/food/outfit/safehouse shops.
+- **Audio, UI, controls & persistence**: 8-bus Web Audio synthesizer (`AudioManager` / `AudioSystem`), rotating circular minimap, full interactive map + GPS routing, keyboard/gamepad focus management (`MenuFocusManager`), remappable desktop keybinds, gamepad calibration, responsive touch joystick + `#touch-look-zone`, and 4-slot IndexedDB (`solara-bay-db`) Schema v3 saves with rotating backups and JSON import/export.
+- **System contracts & automated checks**: typed `EventBus` schema validation (`EVENT_CONTRACTS`), `DayNightSystem` single-owner atmosphere invariant, `WantedSystem` heat suppression contracts, semantic `InputManager` intents, centralized storage in `SaveManager.js`, and 51 passing tests (`npm test`, including 5 seeded golden scenarios).
 
 ## Source-of-truth documents
 
-- [`MASTER_BUILD_PLAN.md`](./MASTER_BUILD_PLAN.md) — complete master bible, V1–V5 specifications, prompt references and source appendices.
-- [`V2_EXPANSION.md`](./V2_EXPANSION.md) — core feature bible for gameplay breadth, city systems, assets and performance.
-- [`NEMOTRON_PROMPT_PACK_V2.md`](./NEMOTRON_PROMPT_PACK_V2.md) — prompts 00–27.
-- [`V3_COVERAGE_AUDIT.md`](./V3_COVERAGE_AUDIT.md) — third-pass production and feature gap audit.
-- [`NEMOTRON_PROMPT_PACK_V3.md`](./NEMOTRON_PROMPT_PACK_V3.md) — prompts 28–42; run one at a time.
-- [`NARRATIVE_AND_MISSION_PIPELINE.md`](./NARRATIVE_AND_MISSION_PIPELINE.md) — story, mission and activity authoring.
-- [`WORLD_SIMULATION_SPEC.md`](./WORLD_SIMULATION_SPEC.md) — NPC routines, traffic, encounters and world-state lifecycle.
-- [`BROWSER_SECURITY_ACCESSIBILITY_SPEC.md`](./BROWSER_SECURITY_ACCESSIBILITY_SPEC.md) — browser, security, privacy, saves, localization and accessibility.
-- [`CONTENT_AUTHORING_KIT.md`](./CONTENT_AUTHORING_KIT.md) — reusable data templates and validation rules.
-- [`TEST_AND_RELEASE_MATRIX_V3.md`](./TEST_AND_RELEASE_MATRIX_V3.md) — repeatable tests and release criteria.
-- [`ACHIEVEMENTS_INPUT_DISPLAY_SPEC.md`](./ACHIEVEMENTS_INPUT_DISPLAY_SPEC.md) — achievements, controller/display compatibility and refresh-rate support.
-- [`CI_AND_CONTENT_VALIDATION.md`](./CI_AND_CONTENT_VALIDATION.md) — CI and content validation plan.
-- [`FINAL_SCOPE_AND_DEFERRED_SYSTEMS.md`](./FINAL_SCOPE_AND_DEFERRED_SYSTEMS.md) — scope boundaries and intentionally deferred systems.
-- [`V4_FEATURE_COVERAGE_AUDIT.md`](./V4_FEATURE_COVERAGE_AUDIT.md) — final feature coverage pass and system-level acceptance scenarios.
-- [`GAMEPLAY_SYSTEM_INTEGRATION_SPEC_V4.md`](./GAMEPLAY_SYSTEM_INTEGRATION_SPEC_V4.md) — shared events, system ownership, core loops and interaction integration.
-- [`PRODUCTION_RUNTIME_RELEASE_SPEC_V4.md`](./PRODUCTION_RUNTIME_RELEASE_SPEC_V4.md) — asset pipeline, streaming, performance, browser deployment, security and release gates.
-- [`V4_CONTENT_BALANCE_PLAYTEST_SPEC.md`](./V4_CONTENT_BALANCE_PLAYTEST_SPEC.md) — content variety, economy balancing and structured playtest process.
-- [`V4_CHANGE_CONTROL_AND_SCOPE_LOCK.md`](./V4_CHANGE_CONTROL_AND_SCOPE_LOCK.md) — scope-freeze, priorities and change control.
-- [`NEMOTRON_PROMPT_PACK_V4.md`](./NEMOTRON_PROMPT_PACK_V4.md) — prompts 43–57; the full project now has prompts 00–72.
-- [`ASSET_PRODUCTION_BIBLE.md`](./ASSET_PRODUCTION_BIBLE.md) — production asset standards.
-- [`AGENT.md`](./AGENT.md) — instructions for future coding agents.
-- [`BUILD_STATUS.md`](./BUILD_STATUS.md) — actual verification status.
-- [`ASSET_LICENSES.md`](./ASSET_LICENSES.md) — asset origin and dependency license record.
+- [`agent.md`](./agent.md) — complete codebase architecture, systems, UI, data schemas, and cheat sheet.
+- [`docs/performance-gate-report.md`](./docs/performance-gate-report.md) — headless Chromium/SwiftShader profiling baseline and hardware-GPU pending notice.
+- [`docs/specs/BUILD_STATUS.md`](./docs/specs/BUILD_STATUS.md) and [`docs/specs/RELEASE_NOTES.md`](./docs/specs/RELEASE_NOTES.md) — implementation and verification ledger.
+- [`ASSET_LICENSES.md`](./ASSET_LICENSES.md) — asset origin, SHA-256 manifest notes, and `PENDING` external audio/rig tracking.
+- [`docs/specs/MASTER_BUILD_PLAN.md`](./docs/specs/MASTER_BUILD_PLAN.md) — V1–V5 specifications and planning prompts (`00`–`72`).
 
 ## Original assets
 
-`public/assets/` contains original generated concept art, logo/wordmark SVGs, UI/gameplay symbol sheets, a city layout diagram, the V3 planned architecture diagram, the V4 production pipeline diagram, the V5 evidence-gates and content-completeness diagrams, and an asset manifest containing file sizes and SHA-256 hashes. Planning diagrams are not runtime geometry. The concept image is not a production 3D scene.
+`public/assets/` contains original concept art, logo/wordmark SVGs, UI/gameplay symbol sheets, architecture/pipeline diagrams, and `asset-manifest.json` verified by `tools/validate_project_assets.py`. Planning diagrams are not runtime geometry, and the concept image is not a production 3D scene.
 
 ## Important limitations
 
-The current prototype does not yet contain achievements, advanced controller/display support, CI automation, the complete campaign, all seven districts, functional interiors, full combat/inventory, six-level law-enforcement behaviours, advanced traffic/NPC schedules, production 3D assets/rigs/animation clips, the complete economy, water/aircraft gameplay, complete radio/audio, multi-slot IndexedDB saves or release QA. V2–V5 describe these as targets, not delivered features.
-
-The art-direction image is original concept art. The live city is procedural geometry and does not yet match that image's fidelity. Performance depends on browser, GPU, drivers, display resolution and background workload; no universal smoothness guarantee is possible.
+- **Audio & character art assets:** Live studio voice-over stems, recorded radio music files, and an authored external GLTF/GLB character rig (`player_rig.glb`) remain `PENDING` in `ASSET_LICENSES.md`; procedural Web Audio synthesis and the procedural articulated character model are active in the build.
+- **Hardware GPU & cross-browser profiling:** Live Chromium performance captures in `docs/performance-gate-report.md` were recorded under SwiftShader software WebGL (`20–23 FPS` composite loop), and headless container runs without Playwright cannot execute live WebGL browser tests; real hardware GPU benchmarks (`60 FPS` mid-range target), multi-browser matrices, and 30–60 minute hardware soak sessions remain pending.
 
 ## V5 planning boundary
 

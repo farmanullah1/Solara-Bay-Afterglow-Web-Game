@@ -79,12 +79,14 @@ export class Chunk {
     this.group.visible = false;
     this.loaded = false;
     this.hydrated = false;
-    this.lodLevel = 'far'; // 'near' | 'mid' | 'far'
+    this.lodLevel = null; // 'near' | 'mid' | 'far'
     this.collisionActive = false;
     this.aiActive = false;
     this.generationId = 0;
     this.nearGroup = null;
     this.midGroup = null;
+    this.farGroup = null;
+    this.rootGroup = null;
   }
 
   contains(x, z) {
@@ -103,11 +105,13 @@ export class Chunk {
 
   show() {
     if (!this.group.visible) this.group.visible = true;
+    if (this.rootGroup && !this.rootGroup.visible) this.rootGroup.visible = true;
     this.loaded = true;
   }
 
   hide() {
     if (this.group.visible) this.group.visible = false;
+    if (this.rootGroup && this.rootGroup.visible) this.rootGroup.visible = false;
   }
 
   setLod(level) {
@@ -115,6 +119,7 @@ export class Chunk {
     this.lodLevel = level;
     if (this.nearGroup) this.nearGroup.visible = level === 'near';
     if (this.midGroup) this.midGroup.visible = level !== 'far';
+    if (this.farGroup) this.farGroup.visible = level === 'far';
   }
 
   unload() {
@@ -124,8 +129,18 @@ export class Chunk {
     this.hydrated = false;
     this.collisionActive = false;
     this.aiActive = false;
-    if (this.nearGroup) this.nearGroup.visible = false;
-    if (this.midGroup) this.midGroup.visible = false;
+    if (this.nearGroup) {
+      this.nearGroup.visible = false;
+      disposeObject3DResources(this.nearGroup);
+    }
+    if (this.midGroup) {
+      this.midGroup.visible = false;
+      disposeObject3DResources(this.midGroup);
+    }
+    if (this.farGroup) {
+      this.farGroup.visible = false;
+      disposeObject3DResources(this.farGroup);
+    }
     disposeObject3DResources(this.group);
     while (this.group.children.length > 0) {
       this.group.remove(this.group.children[0]);
@@ -186,7 +201,7 @@ export class WorldStreamer {
     };
   }
 
-  bindChunkMeshGroups(chunkGroups, detailGroups = null) {
+  bindChunkMeshGroups(chunkGroups, detailGroups = null, impostorGroups = null, rootGroups = null) {
     if (!Array.isArray(chunkGroups)) return;
     for (let i = 0; i < this.chunks.length && i < chunkGroups.length; i++) {
       const chunk = this.chunks[i];
@@ -194,7 +209,15 @@ export class WorldStreamer {
       if (detailGroups && detailGroups[i]) {
         chunk.nearGroup = detailGroups[i];
       }
+      if (impostorGroups && impostorGroups[i]) {
+        chunk.farGroup = impostorGroups[i];
+      }
+      if (rootGroups && rootGroups[i]) {
+        chunk.rootGroup = rootGroups[i];
+      }
       chunk.hydrated = true;
+      chunk.lodLevel = null;
+      chunk.setLod('far');
     }
   }
 
@@ -295,8 +318,10 @@ export class WorldStreamer {
         if (chunk.loaded || chunk.group.visible) {
           chunk.generationId++;
           chunk.hide();
+          chunk.lodLevel = null;
           if (chunk.nearGroup) chunk.nearGroup.visible = false;
           if (chunk.midGroup) chunk.midGroup.visible = false;
+          if (chunk.farGroup) chunk.farGroup.visible = false;
         }
       }
     }

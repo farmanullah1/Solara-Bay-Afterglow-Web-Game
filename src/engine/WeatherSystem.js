@@ -117,11 +117,6 @@ export class WeatherSystem {
       roadMat.metalness = lerp(0.10, 0.38, this.wetness);
     }
 
-    // Update sky dome storminess if supported
-    if (this.renderer && this.renderer.skyDome && this.renderer.skyDome.uniforms.uOvercast) {
-      this.renderer.skyDome.uniforms.uOvercast.value = this.overcast;
-    }
-
     // Update rain particles around focus position
     if (this.rainParticles && focusPos) {
       const rainOpacity = this.target === 'rain' ? 0.55 : 0;

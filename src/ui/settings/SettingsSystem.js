@@ -1,4 +1,6 @@
 import { setManagedTextureAnisotropy } from '../../engine/ProceduralTextures.js';
+import { REBINDABLE_ACTIONS, formatKeyCode } from '../../app/InputManager.js';
+import { readClientPref, removeClientPref, readJsonPref, writeJsonPref } from '../../persistence/SaveManager.js';
 
 export const SETTINGS_STORAGE_KEY = 'solara-bay-settings-v2';
 export const SAFE_MODE_STORAGE_KEY = 'solara-bay-safe-mode-v1';
@@ -127,8 +129,12 @@ export class SettingsSystem {
       cameraInvertY: false,
       cameraShake: 100,
       cameraVehicleDistance: 100,
+      gamepadDeadzone: 16,
+      gamepadSensitivity: 100,
+      keybindings: null,
       visualIntensity: 100,
     };
+    this._listeningAction = null;
 
     this._bindUI();
     this._load();
@@ -141,9 +147,9 @@ export class SettingsSystem {
     let safeRequested = false;
     try {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('safeMode') === '1' || localStorage.getItem(SAFE_MODE_STORAGE_KEY) === '1') {
+      if (params.get('safeMode') === '1' || readClientPref(SAFE_MODE_STORAGE_KEY) === '1') {
         safeRequested = true;
-        localStorage.removeItem(SAFE_MODE_STORAGE_KEY);
+        removeClientPref(SAFE_MODE_STORAGE_KEY);
       }
     } catch {
       // Ignore storage/URL access errors
@@ -431,7 +437,15 @@ export class SettingsSystem {
     });
 
     on(this.ui.selectDifficulty, 'change', (e) => {
-      this.settings.difficulty = e.target.value;
+      const next = e.target.value;
+      const check = this.app?.canChangeDifficulty?.();
+      if (check && !check.allowed) {
+        e.target.value = this.settings.difficulty;
+        if (this.app?.hud) this.app.hud.toast(check.reason || 'DIFFICULTY LOCKED DURING COMBAT OR MISSION');
+        this.updateDifficultyLockUI();
+        return;
+      }
+      this.settings.difficulty = next;
       this._applyDifficulty();
       this.save();
     });
@@ -468,6 +482,96 @@ export class SettingsSystem {
       if (this.ui.settingCamVehicleDist) this.ui.settingCamVehicleDist.textContent = `${this.settings.cameraVehicleDistance}%`;
       this._applyCameraSettings();
       this.save();
+    });
+
+    on(this.ui.sliderGamepadDeadzone, 'input', (e) => {
+      this.settings.gamepadDeadzone = parseInt(e.target.value, 10);
+      if (this.ui.settingGamepadDeadzone) this.ui.settingGamepadDeadzone.textContent = `${this.settings.gamepadDeadzone}%`;
+      this._applyGamepadSettings();
+      this.save();
+    });
+
+    on(this.ui.sliderGamepadSensitivity, 'input', (e) => {
+      this.settings.gamepadSensitivity = parseInt(e.target.value, 10);
+      if (this.ui.settingGamepadSensitivity) this.ui.settingGamepadSensitivity.textContent = `${this.settings.gamepadSensitivity}%`;
+      this._applyGamepadSettings();
+      this.save();
+    });
+
+    on(this.ui.resetKeybindingsButton, 'click', () => {
+      this._listeningAction = null;
+      if (this.app?.input?.resetKeybindings) {
+        this.settings.keybindings = this.app.input.resetKeybindings();
+      }
+      this.renderKeybindings();
+      this.save();
+      if (this.app?.hud) this.app.hud.toast('KEYBINDINGS RESET TO DEFAULTS');
+    });
+
+    on(this.ui.selectSaveSlot, 'change', (e) => {
+      if (this.app?.saveManager?.setActiveSlot) {
+        this.app.saveManager.setActiveSlot(e.target.value);
+        this.updateSaveSlotsUI();
+      }
+    });
+
+    on(this.ui.saveSlotButton, 'click', async () => {
+      if (!this.app?.saveManager) return;
+      const slotId = this.ui.selectSaveSlot?.value || this.app.saveManager.getActiveSlot();
+      this.app.saveManager.setActiveSlot(slotId);
+      const payload = typeof this.app.buildSavePayload === 'function' ? this.app.buildSavePayload() : null;
+      if (payload) {
+        await this.app.saveManager.saveSlotAsync(slotId, payload, { force: true });
+        if (this.app.hud) this.app.hud.toast(`SAVED TO ${slotId.toUpperCase()}`);
+        await this.updateSaveSlotsUI();
+      }
+    });
+
+    on(this.ui.loadSlotButton, 'click', async () => {
+      if (!this.app?.saveManager) return;
+      const slotId = this.ui.selectSaveSlot?.value || this.app.saveManager.getActiveSlot();
+      const loaded = await this.app.saveManager.loadSlotAsync(slotId);
+      if (!loaded) {
+        if (this.app.hud) this.app.hud.toast(`SLOT ${slotId.toUpperCase()} IS EMPTY`);
+        return;
+      }
+      this.app.saveManager.setActiveSlot(slotId);
+      this.app.loadGame(slotId);
+      this.hide();
+      if (this.app.hud) this.app.hud.toast(`LOADED ${slotId.toUpperCase()}`);
+    });
+
+    on(this.ui.deleteSlotButton, 'click', async () => {
+      if (!this.app?.saveManager) return;
+      const slotId = this.ui.selectSaveSlot?.value || this.app.saveManager.getActiveSlot();
+      await this.app.saveManager.deleteSlotAsync(slotId);
+      if (this.app.hud) this.app.hud.toast(`CLEARED ${slotId.toUpperCase()}`);
+      await this.updateSaveSlotsUI();
+    });
+
+    on(this.ui.importSaveButton, 'click', () => {
+      if (this.ui.importSaveInput) this.ui.importSaveInput.click();
+    });
+
+    on(this.ui.importSaveInput, 'change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file || !this.app?.saveManager) return;
+      try {
+        const text = await file.text();
+        const slotId = this.ui.selectSaveSlot?.value || this.app.saveManager.getActiveSlot();
+        const ok = await this.app.saveManager.importJsonAsync(text, slotId);
+        if (!ok) {
+          if (this.app.hud) this.app.hud.toast('INVALID SAVE FILE · IMPORT REJECTED');
+          return;
+        }
+        this.app.saveManager.setActiveSlot(slotId);
+        this.app.loadGame(slotId);
+        await this.updateSaveSlotsUI();
+        if (this.app.hud) this.app.hud.toast(`IMPORTED TO ${slotId.toUpperCase()}`);
+      } catch {
+        if (this.app.hud) this.app.hud.toast('FAILED TO READ SAVE FILE');
+      }
     });
 
     on(this.ui.sliderVisualIntensity, 'input', (e) => {
@@ -553,6 +657,15 @@ export class SettingsSystem {
     if (this.ui.settingCamVehicleDist) this.ui.settingCamVehicleDist.textContent = `${s.cameraVehicleDistance ?? 100}%`;
     if (this.ui.sliderVisualIntensity) this.ui.sliderVisualIntensity.value = String(s.visualIntensity ?? 100);
     if (this.ui.settingVisualIntensity) this.ui.settingVisualIntensity.textContent = `${s.visualIntensity ?? 100}%`;
+    if (this.ui.sliderGamepadDeadzone) this.ui.sliderGamepadDeadzone.value = String(s.gamepadDeadzone ?? 16);
+    if (this.ui.settingGamepadDeadzone) this.ui.settingGamepadDeadzone.textContent = `${s.gamepadDeadzone ?? 16}%`;
+    if (this.ui.sliderGamepadSensitivity) this.ui.sliderGamepadSensitivity.value = String(s.gamepadSensitivity ?? 100);
+    if (this.ui.settingGamepadSensitivity) this.ui.settingGamepadSensitivity.textContent = `${s.gamepadSensitivity ?? 100}%`;
+    if (this.ui.selectSaveSlot && this.app?.saveManager) {
+      this.ui.selectSaveSlot.value = this.app.saveManager.getActiveSlot();
+    }
+    this.updateGamepadStatus();
+    this.renderKeybindings();
   }
 
   _downloadJson(filename, obj) {
@@ -595,7 +708,7 @@ export class SettingsSystem {
       timestamp: new Date().toISOString(),
       telemetry: snapshot,
       settings: this.settings,
-      saveSchemaVersion: 2,
+      saveSchemaVersion: 3,
       fps: this.app ? this.app.lastFps : null,
       recentErrors: typeof window !== 'undefined' && Array.isArray(window.__solaraErrorLog)
         ? [...window.__solaraErrorLog]
@@ -628,7 +741,104 @@ export class SettingsSystem {
     this._applyUiScale();
     this._applyDifficulty();
     this._applyCameraSettings();
+    this._applyGamepadSettings();
+    this._applyKeybindings();
     this._applyVisualIntensity();
+  }
+
+  _applyGamepadSettings() {
+    if (!this.app?.focusManager?.setGamepadConfig) return;
+    this.app.focusManager.setGamepadConfig({
+      deadzone: (this.settings.gamepadDeadzone ?? 16) / 100,
+      sensitivity: (this.settings.gamepadSensitivity ?? 100) / 100,
+    });
+  }
+
+  _applyKeybindings() {
+    if (this.settings.keybindings && this.app?.input?.fromSaveData) {
+      this.app.input.fromSaveData({ keybindings: this.settings.keybindings });
+    }
+  }
+
+  updateGamepadStatus() {
+    if (!this.ui.gamepadStatus) return;
+    const status = this.app?.focusManager?.getGamepadStatus?.();
+    if (status && status.connected) {
+      this.ui.gamepadStatus.textContent = `CONNECTED · ${(status.id || 'GAMEPAD').slice(0, 26).toUpperCase()}`;
+    } else {
+      this.ui.gamepadStatus.textContent = 'NOT DETECTED';
+    }
+  }
+
+  updateDifficultyLockUI() {
+    const check = this.app?.canChangeDifficulty?.() || { allowed: true };
+    if (this.ui.selectDifficulty) {
+      this.ui.selectDifficulty.disabled = !check.allowed;
+      this.ui.selectDifficulty.value = this.settings.difficulty;
+    }
+    if (this.ui.difficultyLockHint) {
+      this.ui.difficultyLockHint.classList.toggle('hidden', Boolean(check.allowed));
+      if (!check.allowed && check.reason) {
+        this.ui.difficultyLockHint.textContent = check.reason;
+      }
+    }
+  }
+
+  async updateSaveSlotsUI() {
+    if (!this.ui.saveSlotsSummary || !this.app?.saveManager?.listSlotsAsync) return;
+    const slots = await this.app.saveManager.listSlotsAsync();
+    const lines = slots.map((s) => {
+      if (s.empty) return `${s.label}: EMPTY`;
+      const dtStr = s.savedAt ? s.savedAt.slice(0, 16).replace('T', ' ') : 'SAVED';
+      const cashStr = Number.isFinite(s.cash) ? `$${Math.round(s.cash).toLocaleString('en-US')}` : '$0';
+      return `${s.label}: ${cashStr} · ${s.completed || 0} jobs · ${(s.difficulty || 'normal').toUpperCase()} (${dtStr})`;
+    });
+    this.ui.saveSlotsSummary.textContent = lines.join('\n');
+  }
+
+  renderKeybindings() {
+    const container = this.ui.keybindingsList;
+    if (!container || !this.app?.input) return;
+    container.innerHTML = '';
+    for (const item of REBINDABLE_ACTIONS) {
+      const row = document.createElement('div');
+      row.className = 'keybind-row';
+      const label = document.createElement('span');
+      label.className = 'setting-label';
+      label.textContent = item.label;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'shop-btn keybind-btn';
+      const code = this.app.input.getBinding(item.action);
+      const isListening = this._listeningAction === item.action;
+      btn.textContent = isListening ? 'PRESS KEY...' : formatKeyCode(code);
+      btn.classList.toggle('listening', isListening);
+      btn.addEventListener('click', () => {
+        if (this._listeningAction === item.action) {
+          this._listeningAction = null;
+          this.renderKeybindings();
+          return;
+        }
+        this._listeningAction = item.action;
+        this.renderKeybindings();
+        const onKey = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          window.removeEventListener('keydown', onKey, true);
+          this._listeningAction = null;
+          if (ev.code !== 'Escape') {
+            this.app.input.setKeybinding(item.action, ev.code);
+            this.settings.keybindings = this.app.input.getAllBindings();
+            this.save();
+          }
+          this.renderKeybindings();
+        };
+        window.addEventListener('keydown', onKey, true);
+      });
+      row.appendChild(label);
+      row.appendChild(btn);
+      container.appendChild(row);
+    }
   }
 
   _applyCameraSettings() {
@@ -767,6 +977,9 @@ export class SettingsSystem {
     if (this.ui.fps) {
       this.ui.fps.style.display = this.settings.telemetryHud ? 'block' : 'none';
     }
+    if (this.app && typeof this.app.setTelemetryVisible === 'function') {
+      this.app.setTelemetryVisible(Boolean(this.settings.telemetryHud));
+    }
   }
 
   _applyAudio() {
@@ -832,6 +1045,13 @@ export class SettingsSystem {
       this.app.closeShop();
     }
     this.updateTelemetrySummary();
+    this.updateGamepadStatus();
+    this.updateDifficultyLockUI();
+    this.renderKeybindings();
+    this.updateSaveSlotsUI();
+    if (this.ui.selectSaveSlot && this.app?.saveManager) {
+      this.ui.selectSaveSlot.value = this.app.saveManager.getActiveSlot();
+    }
     this.panel.classList.remove('hidden');
     if (this.app) {
       this.app.paused = true;
@@ -857,9 +1077,8 @@ export class SettingsSystem {
 
   _load() {
     try {
-      const raw = localStorage.getItem(SETTINGS_STORAGE_KEY) || localStorage.getItem('solara-bay-settings-v1');
-      if (raw) {
-        const parsed = JSON.parse(raw);
+      const parsed = readJsonPref(SETTINGS_STORAGE_KEY, null) || readJsonPref('solara-bay-settings-v1', null);
+      if (parsed && typeof parsed === 'object') {
         this.settings = { ...this.settings, ...parsed };
       }
     } catch (e) {
@@ -869,7 +1088,7 @@ export class SettingsSystem {
 
   save() {
     try {
-      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.settings));
+      writeJsonPref(SETTINGS_STORAGE_KEY, this.settings);
     } catch (e) {
       console.warn('Failed to save settings:', e);
     }

@@ -10,8 +10,26 @@ import { wantedSystem } from '../WantedSystem.js';
 import { audio } from '../../audio/AudioSystem.js';
 import { BulletDecals } from '../../engine/BulletDecals.js';
 import { BulletSystem } from '../../engine/BulletSystem.js';
+import { getSafehouses } from '../../data/economy/shop-catalog.js';
+import { eventBus } from '../../app/EventBus.js';
 
-const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+export const HOSPITAL_SPAWNS = Object.freeze([
+  { id: 'hospital.solara-clinic', name: 'Solara Medical Clinic', position: [-42, 0, -42] },
+  { id: 'hospital.palmetto-care', name: 'Palmetto Urgent Care', position: [32, 0, 42] },
+]);
+
+const ZERO_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
+const _fwd = new THREE.Vector3();
+const _shotDir = new THREE.Vector3();
+const _origin = new THREE.Vector3();
+const _playerPos = new THREE.Vector3();
+const _toTarget = new THREE.Vector3();
+const _midProbe = new THREE.Vector3();
+const _away = new THREE.Vector3();
+const _imp = new THREE.Vector3();
+const _sparkPos = new THREE.Vector3();
+const _decalPos = new THREE.Vector3();
+const _decalNorm = new THREE.Vector3();
 
 export class CombatSystem {
   constructor(gameApp) {
@@ -82,6 +100,8 @@ export class CombatSystem {
 
     this.pedestrians = [];
     this.policeUnits = [];
+    this._tempObj = new THREE.Object3D();
+    this._vehiclesScratch = [];
 
     this._onMouseDown = this._onMouseDown.bind(this);
     this._onKeyDown = this._onKeyDown.bind(this);
@@ -98,6 +118,17 @@ export class CombatSystem {
     if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
       window.removeEventListener('mousedown', this._onMouseDown);
       window.removeEventListener('keydown', this._onKeyDown);
+    }
+    if (this.casingMesh) {
+      if (this.app?.renderer?.scene) this.app.renderer.scene.remove(this.casingMesh);
+      this.casingMesh.geometry.dispose();
+      this.casingMesh.material.dispose();
+      this.casingMesh = null;
+    }
+    if (this.muzzleLight) {
+      if (this.app?.renderer?.scene) this.app.renderer.scene.remove(this.muzzleLight);
+      this.muzzleLight.dispose?.();
+      this.muzzleLight = null;
     }
     if (this.bulletDecals) {
       this.bulletDecals.dispose();
@@ -129,16 +160,20 @@ export class CombatSystem {
   _onKeyDown(e) {
     if (!this.enabled || !this.app.running || this.app.paused) return;
     if (this._isUiBlocking()) return;
-    if (e.code === 'KeyQ' && !e.repeat) {
+    const input = this.app.input;
+    const swapMatch = input?.matchesAction ? input.matchesAction('weapon_swap', e.code) : e.code === 'KeyQ';
+    if (swapMatch && !e.repeat) {
       this.cycleWeapon();
       return;
     }
     if (this.app.playerState.inVehicle || this.app.playerState.inBoat || this.app.playerState.inPlane) return;
-    if (e.code === 'KeyR' && !e.repeat) {
+    const reloadMatch = input?.matchesAction ? input.matchesAction('reload', e.code) : e.code === 'KeyR';
+    if (reloadMatch && !e.repeat) {
       this.reload();
       return;
     }
-    if (e.code === 'KeyG' && !e.repeat) {
+    const coverMatch = input?.matchesAction ? input.matchesAction('cover', e.code) : e.code === 'KeyG';
+    if (coverMatch && !e.repeat) {
       this.toggleCover();
     }
   }
@@ -473,9 +508,9 @@ export class CombatSystem {
 
     const pitch = isRanged ? (this.app.input.cameraPitch || 0) : 0;
     const forward = isRanged
-      ? v3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch) * 0.65, Math.cos(yaw) * Math.cos(pitch)).normalize()
-      : v3(Math.sin(yaw), 0, Math.cos(yaw));
-    const playerPos = this.app.player.position.clone();
+      ? _fwd.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch) * 0.65, Math.cos(yaw) * Math.cos(pitch)).normalize()
+      : _fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
+    const playerPos = _playerPos.copy(this.app.player.position);
     playerPos.y += 1.25;
 
     let hitSomething = false;
@@ -489,23 +524,30 @@ export class CombatSystem {
       const spread = this.getCurrentSpread(weapon);
       this.bloom = Math.min(weapon.maxBloom || 0.07, this.bloom + (weapon.bloomPerShot || 0.012));
 
-      const shotDir = forward.clone();
+      const shotDir = _shotDir.copy(forward);
       shotDir.x += (Math.random() - 0.5) * 2 * spread;
       shotDir.y += (Math.random() - 0.5) * 1.4 * spread;
       shotDir.z += (Math.random() - 0.5) * 2 * spread;
       shotDir.normalize();
 
-      const muzzleOffset = this.coverSystem.active
-        ? this.coverSystem.getMuzzleOffset(yaw)
-        : forward.clone().multiplyScalar(0.58).add(v3(0, 1.28, 0));
-      const origin = this.app.player.position.clone().add(muzzleOffset);
+      const origin = _origin.copy(this.app.player.position);
+      if (this.coverSystem.active) {
+        origin.add(this.coverSystem.getMuzzleOffset(yaw));
+      } else {
+        origin.addScaledVector(forward, 0.58);
+        origin.y += 1.28;
+      }
 
       this.muzzleLight.position.copy(origin);
 
-      const vehicles = [
-        this.app.playerCar,
-        ...(Array.isArray(this.app.parkedVehicles) ? this.app.parkedVehicles : []),
-      ].filter(Boolean);
+      const vehicles = this._vehiclesScratch;
+      vehicles.length = 0;
+      if (this.app.playerCar) vehicles.push(this.app.playerCar);
+      if (Array.isArray(this.app.parkedVehicles)) {
+        for (let i = 0; i < this.app.parkedVehicles.length; i++) {
+          if (this.app.parkedVehicles[i]) vehicles.push(this.app.parkedVehicles[i]);
+        }
+      }
       const hit = this.bulletSystem.fire({
         origin,
         direction: shotDir,
@@ -543,20 +585,19 @@ export class CombatSystem {
       }
     } else {
       const mult = (weapon.comboMultipliers && weapon.comboMultipliers[this.comboStep - 1]) || 1.0;
-      const meleeWeapon = {
-        ...weapon,
-        damage: Math.round(weapon.damage * mult),
-        knockback: (weapon.knockback || 1.5) * (this.comboStep === 3 ? 1.45 : 1.0),
-      };
+      const meleeDamage = Math.round(weapon.damage * mult);
+      const meleeKnockback = (weapon.knockback || 1.5) * (this.comboStep === 3 ? 1.45 : 1.0);
+      const meleeWeapon = { ...weapon, damage: meleeDamage, knockback: meleeKnockback };
 
       for (const npc of npcs) {
         if (npc.dead || this._hitTargetsThisAttack.has(npc)) continue;
-        const toTarget = v3(npc.position.x - playerPos.x, 0, npc.position.z - playerPos.z);
-        const dist = toTarget.length();
+        _toTarget.set(npc.position.x - playerPos.x, 0, npc.position.z - playerPos.z);
+        const dist = _toTarget.length();
         if (dist > hitRange) continue;
-        toTarget.normalize();
-        if (forward.dot(toTarget) < Math.cos(hitAngle / 2)) continue;
-        if (this.app.worldBuilder.collidesWithBuildings(v3((playerPos.x + npc.position.x) / 2, 1, (playerPos.z + npc.position.z) / 2), 0.4)) continue;
+        _toTarget.normalize();
+        if (forward.dot(_toTarget) < Math.cos(hitAngle / 2)) continue;
+        _midProbe.set((playerPos.x + npc.position.x) * 0.5, 1, (playerPos.z + npc.position.z) * 0.5);
+        if (this.app.worldBuilder.collidesWithBuildings(_midProbe, 0.4)) continue;
 
         this._hitTargetsThisAttack.add(npc);
         this.applyDamageToNPC(npc, meleeWeapon, forward);
@@ -567,12 +608,13 @@ export class CombatSystem {
       if (!hitSomething) {
         for (const unit of policeUnits) {
           if (unit.state === 'idle' || this._hitTargetsThisAttack.has(unit)) continue;
-          const toTarget = v3(unit.mesh.position.x - playerPos.x, 0, unit.mesh.position.z - playerPos.z);
-          const dist = toTarget.length();
+          _toTarget.set(unit.mesh.position.x - playerPos.x, 0, unit.mesh.position.z - playerPos.z);
+          const dist = _toTarget.length();
           if (dist > hitRange) continue;
-          toTarget.normalize();
-          if (forward.dot(toTarget) < Math.cos(hitAngle / 2)) continue;
-          if (this.app.worldBuilder.collidesWithBuildings(v3((playerPos.x + unit.mesh.position.x) / 2, 1, (playerPos.z + unit.mesh.position.z) / 2), 0.4)) continue;
+          _toTarget.normalize();
+          if (forward.dot(_toTarget) < Math.cos(hitAngle / 2)) continue;
+          _midProbe.set((playerPos.x + unit.mesh.position.x) * 0.5, 1, (playerPos.z + unit.mesh.position.z) * 0.5);
+          if (this.app.worldBuilder.collidesWithBuildings(_midProbe, 0.4)) continue;
 
           this._hitTargetsThisAttack.add(unit);
           this.applyDamageToPolice(unit, meleeWeapon);
@@ -584,12 +626,13 @@ export class CombatSystem {
       if (!hitSomething && this.app.physics && Array.isArray(this.app.physics.props)) {
         for (const p of this.app.physics.props) {
           if (!p || p.destroyed || this._hitTargetsThisAttack.has(p)) continue;
-          const toProp = v3(p.pos.x - playerPos.x, 0, p.pos.z - playerPos.z);
-          if (toProp.length() > hitRange + 0.5) continue;
-          toProp.normalize();
-          if (forward.dot(toProp) < Math.cos(hitAngle / 2)) continue;
+          _toTarget.set(p.pos.x - playerPos.x, 0, p.pos.z - playerPos.z);
+          if (_toTarget.length() > hitRange + 0.5) continue;
+          _toTarget.normalize();
+          if (forward.dot(_toTarget) < Math.cos(hitAngle / 2)) continue;
           this._hitTargetsThisAttack.add(p);
-          this.app.physics.applyImpulseToProp(p, forward.clone().multiplyScalar(meleeWeapon.knockback * 3.5), meleeWeapon.damage);
+          _imp.copy(forward).multiplyScalar(meleeWeapon.knockback * 3.5);
+          this.app.physics.applyImpulseToProp(p, _imp, meleeWeapon.damage);
           hitSomething = true;
           break;
         }
@@ -615,11 +658,13 @@ export class CombatSystem {
     const newHealth = Math.max(0, health - weapon.damage);
     npc.health = newHealth;
 
-    const away = hitDir
-      ? hitDir.clone().setY(0).normalize()
-      : v3(npc.position.x - this.app.player.position.x, 0, npc.position.z - this.app.player.position.z).normalize();
-    npc.position.x += away.x * weapon.knockback;
-    npc.position.z += away.z * weapon.knockback;
+    if (hitDir) {
+      _away.copy(hitDir).setY(0).normalize();
+    } else {
+      _away.set(npc.position.x - this.app.player.position.x, 0, npc.position.z - this.app.player.position.z).normalize();
+    }
+    npc.position.x += _away.x * weapon.knockback;
+    npc.position.z += _away.z * weapon.knockback;
 
     wantedSystem.addHeat(equipmentCatalog.combat.wantedOnAssault, npc.position, 'assault');
     if (this.app?.playerState) {
@@ -633,21 +678,23 @@ export class CombatSystem {
       npc.state = 'flee';
       npc.stateTimer = 0;
       if (this.app.ragdollPool) {
-        const imp = away.clone().multiplyScalar(Math.max(4, weapon.knockback * 2.5));
-        imp.y = 2.6;
-        this.app.ragdollPool.spawn(npc.position, imp, 0x476b8b, npc.direction || 0);
+        _imp.copy(_away).multiplyScalar(Math.max(4, weapon.knockback * 2.5));
+        _imp.y = 2.6;
+        this.app.ragdollPool.spawn(npc.position, _imp, 0x476b8b, npc.direction || 0);
       }
       audio.playBeep(150, 'sine', 0.3);
       this.app.hud?.toast?.('TARGET NEUTRALIZED');
     } else {
       npc.state = 'flee';
       npc.stateTimer = 3.0;
-      npc.fleeFrom = this.app.player.position.clone();
+      if (npc.fleeFrom && typeof npc.fleeFrom.copy === 'function') npc.fleeFrom.copy(this.app.player.position);
+      else npc.fleeFrom = this.app.player.position.clone();
       audio.playBeep(300, 'sine', 0.15);
       this.app.hud?.showDamageNumber?.(weapon.damage, npc.position);
     }
     if (this.app.particles) {
-      this.app.particles.emitSparks(v3(npc.position.x, npc.position.y + 0.7, npc.position.z), this._getVisualIntensity() * 0.75);
+      _sparkPos.set(npc.position.x, npc.position.y + 0.7, npc.position.z);
+      this.app.particles.emitSparks(_sparkPos, this._getVisualIntensity() * 0.75);
     }
   }
 
@@ -679,9 +726,9 @@ export class CombatSystem {
       this.app.hud?.showDamageNumber?.(weapon.damage, unit.mesh.position);
     }
     if (this.bulletDecals) {
-      const hitPos = v3(unit.mesh.position.x, unit.mesh.position.y + 1.0, unit.mesh.position.z);
-      const normal = v3(unit.mesh.position.x - this.app.player.position.x, 0, unit.mesh.position.z - this.app.player.position.z).normalize();
-      this.bulletDecals.addPoint(hitPos.x, hitPos.y, hitPos.z, normal);
+      _decalPos.set(unit.mesh.position.x, unit.mesh.position.y + 1.0, unit.mesh.position.z);
+      _decalNorm.set(unit.mesh.position.x - this.app.player.position.x, 0, unit.mesh.position.z - this.app.player.position.z).normalize();
+      this.bulletDecals.addPoint(_decalPos.x, _decalPos.y, _decalPos.z, _decalNorm);
     }
   }
 
@@ -718,6 +765,11 @@ export class CombatSystem {
     }
     this.app.hud?.showDamageNumber?.(multipliedAmount, this.app.player.position, true);
     this._syncHudWeapon();
+    eventBus.emit('combat:playerDamaged', {
+      amount: multipliedAmount,
+      health: this.app.playerState.health,
+      armor: this.app.playerState.armor || 0,
+    });
 
     if (this.app.playerState.health <= 0) {
       this.app.hud?.toast?.('DOWNED');
@@ -725,36 +777,128 @@ export class CombatSystem {
     }
   }
 
-  respawn() {
-    const fee = Math.min(100, this.app.economy.getCash());
-    if (fee > 0) this.app.economy.spendCash(fee);
-    this.app.playerState.cash = this.app.economy.getCash();
-    this.app.playerState.health = 100;
-    this.app.playerState.stamina = 100;
-    this.playerInvulnTimer = 3.0;
-    this.inCombat = false;
-    this.combatTimer = 0;
-    this.playerRegenDelayTimer = 0;
-    this.interruptAttack({ cancelReload: true });
-    this.coverSystem.exitCover();
+  findNearestSafeRespawn(fromPos = null) {
+    const refPos = fromPos || this.app?.player?.position || new THREE.Vector3(-42, 0, -42);
+    const candidates = [];
 
-    wantedSystem.setWanted(0);
-    if (this.app?.playerState) this.app.playerState.wanted = 0;
-    if (this.app.police) this.app.police.deactivateAll();
-    this.app.hud?.setWanted?.(0);
-    this.app.hud?.setLawStatus?.(wantedSystem.getHudSummary());
-
-    if (this.app.playerState.inVehicle) {
-      this.app.playerState.inVehicle = false;
-      this.app.player.visible = true;
-      this.app.playerCar.userData.playerInCar = false;
-      this.app.cameraController.setInVehicle(false);
+    for (const h of HOSPITAL_SPAWNS) {
+      candidates.push({ id: h.id, name: h.name, x: h.position[0], z: h.position[2] });
+    }
+    const safehouses = getSafehouses();
+    if (safehouses && this.app?.economy) {
+      for (const sh of Object.values(safehouses)) {
+        if (this.app.economy.ownsSafehouse(sh.id) && Array.isArray(sh.position)) {
+          candidates.push({ id: sh.id, name: sh.name, x: sh.position[0], z: sh.position[2] });
+        }
+      }
     }
 
-    this.app.player.position.set(-45, 0, 2);
-    this.app.playerState.velocity.set(0, 0, 0);
-    this._syncHudWeapon();
-    this.app.hud?.toast?.(fee > 0 ? `MEDICAL RESPAWN · -$${fee}` : 'MEDICAL RESPAWN');
+    const searchPos = wantedSystem.lastKnownPos;
+    const searchRad = wantedSystem.searchRadius || 0;
+    const wb = this.app?.worldBuilder;
+
+    const scoreCandidate = (c) => {
+      const dist = Math.hypot((refPos.x || 0) - c.x, (refPos.z || 0) - c.z);
+      const inSearch = searchPos && searchRad > 0
+        ? Math.hypot(c.x - searchPos.x, c.z - searchPos.z) < searchRad
+        : false;
+      return (inSearch ? 5000 : 0) + dist;
+    };
+    candidates.sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
+
+    const probe = new THREE.Vector3();
+    for (const cand of candidates) {
+      const offsets = [
+        [0, 0], [3.5, 0], [-3.5, 0], [0, 3.5], [0, -3.5],
+        [5, 5], [-5, 5], [5, -5], [-5, -5],
+      ];
+      for (const [ox, oz] of offsets) {
+        probe.set(cand.x + ox, 0, cand.z + oz);
+        if (!wb || !wb.collidesWithBuildings || !wb.collidesWithBuildings(probe, 1.0)) {
+          return { name: cand.name, position: probe.clone() };
+        }
+      }
+    }
+    return { name: 'Solara Medical Clinic', position: new THREE.Vector3(-42, 0, -42) };
+  }
+
+  respawn() {
+    const saveMgr = this.app?.saveManager;
+    if (saveMgr?.beginFragileTransition) saveMgr.beginFragileTransition('death-respawn');
+    try {
+      const diffName = this.app?.difficulty?.name || 'normal';
+      const feeBase = diffName === 'easy' ? 50 : (diffName === 'hard' ? 200 : 100);
+      const restoreHealth = diffName === 'hard' ? 75 : 100;
+      const restoreArmor = diffName === 'easy' ? 25 : 0;
+      const invulnGrace = diffName === 'easy' ? 4.5 : (diffName === 'hard' ? 3.5 : 4.0);
+
+      const fee = Math.min(feeBase, this.app?.economy ? this.app.economy.getCash() : 0);
+      if (fee > 0 && this.app?.economy) {
+        this.app.economy.spendCash(fee, 'hospital:respawn');
+      }
+      if (this.app?.economy?.stats) {
+        this.app.economy.stats.deaths = (this.app.economy.stats.deaths || 0) + 1;
+      }
+
+      if (this.app?.playerState) {
+        this.app.playerState.cash = this.app?.economy ? this.app.economy.getCash() : this.app.playerState.cash;
+        this.app.playerState.health = restoreHealth;
+        this.app.playerState.armor = Math.max(this.app.playerState.armor || 0, restoreArmor);
+        this.app.playerState.stamina = 100;
+      }
+      this.playerInvulnTimer = invulnGrace;
+      this.inCombat = false;
+      this.combatTimer = 0;
+      this.playerRegenDelayTimer = 0;
+      this.interruptAttack({ cancelReload: true });
+      this.coverSystem.exitCover();
+
+      const respawnSpot = this.findNearestSafeRespawn(this.app?.player?.position);
+
+      if (this.app?.mission?.isActive?.() && typeof this.app.failMission === 'function') {
+        this.app.failMission('player-dead');
+      }
+      if (this.app?.activitySystem?.isActive?.()) {
+        this.app.activitySystem.fail('player-dead');
+      }
+
+      wantedSystem.setWanted(0);
+      if (this.app?.playerState) this.app.playerState.wanted = 0;
+      if (this.app?.police) this.app.police.deactivateAll();
+      this.app?.hud?.setWanted?.(0);
+      this.app?.hud?.setLawStatus?.(wantedSystem.getHudSummary());
+
+      if (this.app?.interiorManager?.isInside?.() && typeof this.app.exitInterior === 'function') {
+        this.app.exitInterior();
+      }
+      if (this.app?.playerState?.inVehicle) {
+        this.app.playerState.inVehicle = false;
+        this.app.player.visible = true;
+        if (this.app.playerCar?.userData) this.app.playerCar.userData.playerInCar = false;
+        this.app.cameraController?.setInVehicle?.(false);
+      }
+
+      if (this.app?.player) {
+        this.app.player.position.copy(respawnSpot.position);
+      }
+      if (this.app?.playerState?.velocity) {
+        this.app.playerState.velocity.set(0, 0, 0);
+      }
+      this.app?._flashInteriorFade?.();
+      this._syncHudWeapon();
+      this.app?.hud?.toast?.(
+        fee > 0
+          ? `TREATED AT ${respawnSpot.name.toUpperCase()} · -$${fee}`
+          : `TREATED AT ${respawnSpot.name.toUpperCase()}`
+      );
+      eventBus.emit('combat:playerRespawned', {
+        location: respawnSpot.name,
+        fee,
+      });
+      return respawnSpot;
+    } finally {
+      if (saveMgr?.endFragileTransition) saveMgr.endFragileTransition('death-respawn');
+    }
   }
 
   update(dt) {
@@ -835,7 +979,7 @@ export class CombatSystem {
     // Update casing physics
     if (this.casingMesh) {
       let dirty = false;
-      const tempObj = new THREE.Object3D();
+      const tempObj = this._tempObj;
       for (let i = 0; i < this.casingInstances.length; i++) {
         const c = this.casingInstances[i];
         if (!c.active) continue;
@@ -843,10 +987,7 @@ export class CombatSystem {
         c.life -= safeDt;
         if (c.life <= 0) {
           c.active = false;
-          tempObj.position.set(0, -50, 0);
-          tempObj.scale.set(0, 0, 0);
-          tempObj.updateMatrix();
-          this.casingMesh.setMatrixAt(i, tempObj.matrix);
+          this.casingMesh.setMatrixAt(i, ZERO_MATRIX);
           continue;
         }
         c.pos.addScaledVector(c.vel, safeDt);

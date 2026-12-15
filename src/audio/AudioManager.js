@@ -1,4 +1,5 @@
 import { audio } from './AudioSystem.js';
+import { readJsonPref, writeJsonPref } from '../persistence/SaveManager.js';
 import {
   getMusic, getRadio, getAmbience, getPreset, getFootstepProfile, getReverbZone,
   audioCatalog,
@@ -836,25 +837,18 @@ export class AudioManager {
   }
 
   _saveMix() {
-    try {
-      localStorage.setItem('solara-bay-audio-mix-v1', JSON.stringify(this.exportMixState()));
-    } catch {}
+    writeJsonPref('solara-bay-audio-mix-v1', this.exportMixState());
   }
 
   _loadMix() {
-    try {
-      const raw = localStorage.getItem('solara-bay-audio-mix-v1');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.mix) {
-          this.applySavedMixState(parsed);
-        } else if (parsed && typeof parsed === 'object') {
-          for (const [busId, vol] of Object.entries(parsed)) {
-            this.setBusVolume(busId, vol);
-          }
-        }
+    const parsed = readJsonPref('solara-bay-audio-mix-v1', null);
+    if (parsed && parsed.mix) {
+      this.applySavedMixState(parsed);
+    } else if (parsed && typeof parsed === 'object') {
+      for (const [busId, vol] of Object.entries(parsed)) {
+        this.setBusVolume(busId, vol);
       }
-    } catch {}
+    }
   }
 
   getMix() { return { ...this.mix }; }

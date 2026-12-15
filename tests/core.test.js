@@ -1025,7 +1025,7 @@ test('Vehicle progressive damage, garage store/impound/release/upgrades, and Sav
   vc.applyUpgrades(bonuses);
   assert.ok(vc.def.maxSpeed > def.maxSpeed);
 
-  // SaveManager v1 -> v2 migration
+  // SaveManager v1 -> v3 migration
   const { migrateSaveData } = await import('../src/persistence/SaveManager.js');
   const migrated = migrateSaveData({
     schemaVersion: 1,
@@ -1033,7 +1033,7 @@ test('Vehicle progressive damage, garage store/impound/release/upgrades, and Sav
     health: 90,
     ownedVehicles: { 'vehicle.sedan': { health: 90 } },
   });
-  assert.equal(migrated.schemaVersion, 2);
+  assert.equal(migrated.schemaVersion, 3);
   assert.equal(migrated.ownedVehicles['vehicle.sedan'].health, 90);
   assert.equal(migrated.activeVehicleId, 'vehicle.coupe');
 });
@@ -1876,7 +1876,7 @@ test('SettingsSystem Ultra preset, SaveManager armor/audioMix persistence, and P
       { lastFps: 60 },
     );
     const diag = ss.exportDiagnostics();
-    assert.equal(diag.saveSchemaVersion, 2);
+    assert.equal(diag.saveSchemaVersion, 3);
     assert.equal(diag.fps, 60);
     assert.equal(diag.recentErrors.length, 1);
     assert.equal(diag.telemetry.hardware.gpuRenderer, 'TestGPU');
@@ -1888,6 +1888,1030 @@ test('SettingsSystem Ultra preset, SaveManager armor/audioMix persistence, and P
     globalThis.URL = prevUrl;
   }
 });
+
+test('MenuFocusManager supports keyboard-only & gamepad-only navigation, MissionSystem blocks incomplete completion, and HUD prompt clears cleanly', async () => {
+  const { MenuFocusManager } = await import('../src/ui/MenuFocusManager.js');
+  const { MissionSystem } = await import('../src/gameplay/MissionSystem.js');
+  const { HUD } = await import('../src/ui/HUD.js');
+
+  const prevDoc = globalThis.document;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+  const makeButton = (id, autofocus = false) => {
+    const btn = {
+      id,
+      tagName: 'BUTTON',
+      offsetParent: {},
+      clicked: 0,
+      focused: 0,
+      hasAutofocus: autofocus,
+      getClientRects: () => [{}],
+      closest: () => null,
+      focus() {
+        this.focused++;
+        globalThis.document.activeElement = this;
+      },
+      scrollIntoView() {},
+      click() { this.clicked++; },
+    };
+    return btn;
+  };
+
+  const b1 = makeButton('pause-resume', true);
+  const b2 = makeButton('pause-map');
+  const b3 = makeButton('pause-settings');
+  const triggerBtn = makeButton('hud-pause-btn');
+
+  const modalLayer = {
+    id: 'pause-screen',
+    querySelectorAll: () => [b1, b2, b3],
+    querySelector: (sel) => (sel === '[data-autofocus]' ? b1 : null),
+  };
+
+  globalThis.document = {
+    body: { tagName: 'BODY' },
+    activeElement: triggerBtn,
+    contains: () => true,
+  };
+
+  try {
+    const fm = new MenuFocusManager();
+    fm.activate(modalLayer);
+    assert.equal(globalThis.document.activeElement, b1, 'autofocus element should receive initial focus');
+
+    let prevented = false;
+    fm._onKeyDown({ key: 'Tab', shiftKey: false, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(globalThis.document.activeElement, b2);
+
+    fm._onKeyDown({ key: 'ArrowDown', preventDefault() {} });
+    assert.equal(globalThis.document.activeElement, b3);
+
+    fm._onKeyDown({ key: 'Tab', shiftKey: true, preventDefault() {} });
+    assert.equal(globalThis.document.activeElement, b2);
+
+    const gpButtons = Array.from({ length: 16 }, () => ({ pressed: false, value: 0 }));
+    const clonePad = () => ({ axes: [0, 0, 0, 0], buttons: gpButtons.map((b) => ({ ...b })) });
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { getGamepads: () => [clonePad()] },
+      configurable: true,
+    });
+
+    let backCalled = 0;
+    let pauseCalled = 0;
+    fm.pollGamepad(0.016, { menuOpen: true, onPause: () => pauseCalled++, onBack: () => backCalled++ });
+
+    gpButtons[13].pressed = true;
+    fm.pollGamepad(0.016, { menuOpen: true, onBack: () => backCalled++ });
+    assert.equal(globalThis.document.activeElement, b3);
+    gpButtons[13].pressed = false;
+
+    gpButtons[0].pressed = true;
+    fm.pollGamepad(0.016, { menuOpen: true, onBack: () => backCalled++ });
+    assert.equal(b3.clicked, 1);
+    gpButtons[0].pressed = false;
+
+    gpButtons[1].pressed = true;
+    fm.pollGamepad(0.016, { menuOpen: true, onBack: () => backCalled++ });
+    assert.equal(backCalled, 1);
+
+    fm.deactivate(modalLayer);
+    assert.equal(globalThis.document.activeElement, triggerBtn, 'deactivating modal restores visible trigger focus');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    else delete globalThis.navigator;
+  }
+
+  const ms = new MissionSystem();
+  ms.loadDefinition({
+    id: 'mission.test',
+    title: 'TEST RUN',
+    timeLimitSeconds: 60,
+    rewards: { cash: 1000 },
+    objectives: [
+      { id: 'obj1', type: 'reach', position: [10, 0, 0], optional: false },
+      { id: 'obj2', type: 'reach', position: [20, 0, 0], optional: true },
+    ],
+  });
+  ms.start();
+  assert.equal(ms.hasCompletedAllRequiredObjectives(), false);
+  assert.equal(ms.finish(), null, 'incomplete mission must return null on finish()');
+  assert.equal(ms.state.completed, 0);
+
+  ms.objectives[0].done = true;
+  assert.equal(ms.hasCompletedAllRequiredObjectives(), true);
+  const doneRes = ms.finish();
+  assert.ok(doneRes && doneRes.completed === 1 && doneRes.reward >= 1000);
+
+  const promptEl = {
+    innerHTML: '',
+    classes: new Set(['hidden']),
+    classList: {
+      add(c) { promptEl.classes.add(c); },
+      remove(c) { promptEl.classes.delete(c); },
+    },
+  };
+  const hud = new HUD({ prompt: promptEl });
+  hud.showPrompt('ENTER VEHICLE', 'F');
+  assert.equal(promptEl.classes.has('hidden'), false);
+  assert.ok(promptEl.innerHTML.includes('ENTER VEHICLE'));
+  hud.hidePrompt();
+  assert.equal(promptEl.classes.has('hidden'), true);
+});
+
+test('HUD damage-number pool reuses 12 DOM nodes without unbounded growth', async () => {
+  const { HUD } = await import('../src/ui/HUD.js');
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  let createdDivs = 0;
+  const appended = [];
+  const container = { appendChild(el) { appended.push(el); } };
+  globalThis.document = {
+    createElement: (tag) => {
+      if (tag === 'div') createdDivs++;
+      return {
+        tagName: tag.toUpperCase(),
+        className: '',
+        textContent: '',
+        style: {},
+        remove() {},
+        parentNode: container,
+      };
+    },
+  };
+  globalThis.window = {
+    innerWidth: 1280,
+    innerHeight: 720,
+    setTimeout: () => 1,
+    clearTimeout() {},
+  };
+  try {
+    const hud = new HUD({ damageNumbers: container });
+    for (let i = 0; i < 30; i++) {
+      hud.showDamageNumber(12 + i, 100 + i, 200, i % 5 === 0);
+    }
+    assert.equal(createdDivs, 12);
+    assert.equal(appended.length, 12);
+    assert.equal(hud._damagePool.length, 12);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+});
+
+test('WorldBuilder chunk impostors (farGroup), static bounding spheres, makeVehicleLOD, and InteriorSystem GPU disposal work cleanly', async () => {
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      width: 64,
+      height: 64,
+      getContext: () => ({
+        createLinearGradient: () => ({ addColorStop() {} }),
+        fillRect() {}, strokeRect() {}, fillText() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+        fillStyle: '', strokeStyle: '', font: '', textAlign: '', lineWidth: 1,
+      }),
+    }),
+  };
+
+  try {
+    const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+    const { WorldStreamer } = await import('../src/world/WorldStreamer.js');
+    const { makeVehicleLOD } = await import('../src/actors/CharacterController.js');
+    const { createInteriorManager } = await import('../src/world/InteriorSystem.js');
+
+    const wg = new THREE.Group();
+    const sc = new THREE.Scene();
+    const wb = new WorldBuilder(wg, sc);
+    wb.build();
+
+    assert.equal(wb.getChunkGroups().length, 16);
+    assert.equal(wb.getChunkMidGroups().length, 16);
+    assert.equal(wb.getChunkImpostorGroups().length, 16);
+    assert.equal(wb.getChunkDetailGroups().length, 16);
+
+    // Every populated static InstancedMesh should have a computed non-empty boundingSphere
+    let instancedChecked = 0;
+    wg.traverse((obj) => {
+      if (obj.isInstancedMesh && obj.count > 0) {
+        assert.ok(obj.boundingSphere && Number.isFinite(obj.boundingSphere.radius) && obj.boundingSphere.radius > 0);
+        instancedChecked++;
+      }
+    });
+    assert.ok(instancedChecked >= 10);
+
+    const streamer = new WorldStreamer(sc);
+    streamer.bindChunkMeshGroups(
+      wb.getChunkMidGroups(),
+      wb.getChunkDetailGroups(),
+      wb.getChunkImpostorGroups(),
+      wb.getChunkGroups(),
+    );
+    streamer.setLodThresholds(45, 90, 220);
+    streamer.setPlayerPosition(-96, -96);
+
+    const nearChunk = streamer.chunks.find((c) => c.contains(-96, -96));
+    const farChunk = streamer.chunks.find((c) => c.contains(96, 96));
+    assert.equal(nearChunk.lodLevel, 'near');
+    assert.equal(nearChunk.nearGroup.visible, true);
+    assert.equal(nearChunk.midGroup.visible, true);
+    assert.equal(nearChunk.farGroup.visible, false);
+
+    assert.equal(farChunk.lodLevel, 'far');
+    assert.equal(farChunk.nearGroup.visible, false);
+    assert.equal(farChunk.midGroup.visible, false);
+    assert.equal(farChunk.farGroup.visible, true);
+
+    // Vehicle 3-tier THREE.LOD
+    const vehLod = makeVehicleLOD('vehicle.sport', 0xff3355, false);
+    assert.equal(vehLod.isLOD, true);
+    assert.deepEqual(vehLod.levels.map((l) => l.distance), [0, 45, 95]);
+    assert.equal(vehLod.userData.defId, 'vehicle.sport');
+    assert.ok(Array.isArray(vehLod.userData.wheels) && vehLod.userData.wheels.length === 4);
+
+    // InteriorSystem delegates to InteriorManager, provides getActiveTitle, bounds, and disposes GPU resources on exit
+    let disposedCount = 0;
+    const im = createInteriorManager(sc, wb, null);
+    const player = new THREE.Object3D();
+    player.position.set(-48, 0, -40);
+    im.setPlayerReference(player, new THREE.PerspectiveCamera());
+    im.enter('interior.club-afterglow');
+    assert.equal(im.isInside(), true);
+    assert.equal(im.getActiveTitle(), 'Club Afterglow');
+    const bounds = im.getBounds();
+    assert.ok(bounds && Number.isFinite(bounds.minX) && Number.isFinite(bounds.maxX));
+    im.interiorGroup.traverse((n) => {
+      if (n.geometry) {
+        const orig = n.geometry.dispose.bind(n.geometry);
+        n.geometry.dispose = () => { disposedCount++; orig(); };
+      }
+    });
+    im.exit();
+    assert.equal(im.isInside(), false);
+    assert.ok(disposedCount >= 6, 'exiting interior must dispose GPU geometries');
+
+    wb.dispose();
+    streamer.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('Pooled FX and zero-alloc AI loops run cleanly across repeated frames', async () => {
+  const { ParticleEffects } = await import('../src/engine/ParticleEffects.js');
+  const { MuzzleFlashPool, ImpactEffectPool } = await import('../src/engine/MuzzleFlashPool.js');
+  const { DebrisPool } = await import('../src/engine/DebrisPool.js');
+  const { RagdollPool } = await import('../src/engine/RagdollPool.js');
+  const { TrafficAISystem } = await import('../src/actors/TrafficAISystem.js');
+  const { PedestrianAI } = await import('../src/actors/PedestrianAI.js');
+  const { PoliceController } = await import('../src/actors/PoliceController.js');
+  const { buildJunctions } = await import('../src/world/RoadNetwork.js');
+  const { makeCar } = await import('../src/actors/CharacterController.js');
+
+  const scene = new THREE.Scene();
+  const particles = new ParticleEffects(scene);
+  const muzzle = new MuzzleFlashPool(scene, 12);
+  const impacts = new ImpactEffectPool(scene, 24);
+  const debris = new DebrisPool(scene, 24);
+  const ragdolls = new RagdollPool(scene, null, 6);
+
+  for (let i = 0; i < 40; i++) {
+    particles.emit(0, 1, 0, 1, 1, 0, { color: 0xffaa44 });
+    muzzle.spawn(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), 0xffcc66);
+    impacts.spawn(new THREE.Vector3(1, 0.5, 2), new THREE.Vector3(0, 1, 0), 0x00f0ff, 2);
+    debris.spawnBurst(new THREE.Vector3(2, 0.5, 2), 0xb88456, 3);
+    if (i % 10 === 0) ragdolls.spawn(new THREE.Vector3(i, 0, 0), new THREE.Vector3(1, 3, 1));
+    particles.update(0.016);
+    muzzle.update(0.016);
+    impacts.update(0.016);
+    debris.update(0.016);
+    ragdolls.update(0.016);
+  }
+  assert.equal(particles.particles.length, particles.max);
+  assert.equal(ragdolls.slots.length, 6);
+
+  const junctions = buildJunctions(252, 30, 16);
+  const traffic = new TrafficAISystem(null, junctions, 101);
+  traffic.spawn(12);
+  const peds = new PedestrianAI(null, junctions, 202);
+  peds.spawn(18);
+  const police = new PoliceController({});
+  for (let i = 0; i < 3; i++) police.addUnit(makeCar(0x263c60, true));
+
+  const focus = new THREE.Vector3(0, 0, 0);
+  const vel = new THREE.Vector3(4, 0, 2);
+  police.investigateLocation(focus);
+  for (let step = 0; step < 30; step++) {
+    traffic.update(0.016, { focusPos: focus, pedestrians: peds });
+    peds.update(0.016, 43200 + step, focus, 5, vel);
+    police.update(0.016, focus, 3, false, 4, focus, null, {}, vel);
+  }
+  assert.equal(traffic.getCars().length, 12);
+  assert.equal(peds.getNPCs().length, 18);
+
+  particles.dispose();
+  muzzle.dispose();
+  impacts.dispose();
+  debris.dispose();
+  ragdolls.dispose();
+});
+
+test('ContentValidator validates and rejects malformed mission, activity, pickup, and shop definitions', async () => {
+  const {
+    validateMissionDefinition,
+    validateActivityDefinition,
+    validatePickupDefinition,
+    validateShopCatalog,
+  } = await import('../src/persistence/ContentValidator.js');
+  const { shopCatalog } = await import('../src/data/economy/shop-catalog.js');
+  const { SIDE_ACTIVITIES } = await import('../src/data/activities/activity-catalog.js');
+  const { WORLD_PICKUPS } = await import('../src/gameplay/PickupSystem.js');
+
+  assert.equal(validateShopCatalog(shopCatalog).valid, true);
+  assert.equal(validateShopCatalog({ vehiclePrices: { bad: -10 } }).valid, false);
+
+  for (const act of SIDE_ACTIVITIES) {
+    assert.equal(validateActivityDefinition(act).valid, true, `activity ${act.id} should be valid`);
+  }
+  assert.equal(validateActivityDefinition({ id: 'bad', title: 'Bad', type: 'unknown', startPos: [0, 0, 0] }).valid, false);
+
+  for (const p of WORLD_PICKUPS) {
+    assert.equal(validatePickupDefinition(p).valid, true, `pickup ${p.id} should be valid`);
+  }
+  assert.equal(validatePickupDefinition({ id: 'bad', kind: 'health', position: [0, 0, 0], amount: -5 }).valid, false);
+
+  const validMission = validateMissionDefinition({
+    id: 'mission.valid',
+    title: 'Valid Test',
+    contactPosition: [0, 0, 0],
+    preconditions: { storyFlags: ['flag.intro'], minReputation: { 'faction.street-racers': 5 } },
+    objectives: [{ id: 'o1', type: 'interact', label: 'Flip switch', position: [10, 0, 10] }],
+  });
+  assert.equal(validMission.valid, true);
+  assert.equal(validMission.sanitized.objectives[0].type, 'interact');
+  assert.equal(validateMissionDefinition({ id: '', objectives: [] }).valid, false);
+});
+
+test('SaveManager v3 supports multi-slot IndexedDB/memory persistence, backup recovery, fragile locks, and strict JSON import', async () => {
+  const { CURRENT_SAVE_SCHEMA_VERSION, SAVE_SLOTS } = await import('../src/persistence/SaveManager.js');
+  assert.equal(CURRENT_SAVE_SCHEMA_VERSION, 3);
+  assert.deepEqual(SAVE_SLOTS, ['autosave', 'slot1', 'slot2', 'slot3']);
+
+  const prevStorage = globalThis.localStorage;
+  const storageMap = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+    setItem: (k, v) => storageMap.set(k, String(v)),
+    removeItem: (k) => storageMap.delete(k),
+  };
+
+  try {
+    const mgr = new SaveManager('test-save-v3', { useIndexedDB: false });
+    await mgr.init();
+
+    // Multi-slot write & list
+    assert.equal(await mgr.saveSlotAsync('slot1', { cash: 4200, health: 88, difficulty: 'hard' }), true);
+    assert.equal(await mgr.saveSlotAsync('slot2', { cash: 9100, health: 100, completed: 3 }), true);
+    const slots = await mgr.listSlotsAsync();
+    const s1 = slots.find((s) => s.slotId === 'slot1');
+    const s2 = slots.find((s) => s.slotId === 'slot2');
+    assert.equal(s1.empty, false);
+    assert.equal(s1.cash, 4200);
+    assert.equal(s1.difficulty, 'hard');
+    assert.equal(s2.cash, 9100);
+
+    // Rotating backup recovery when primary JSON is corrupted
+    await mgr.saveSlotAsync('slot1', { cash: 4300, health: 92, difficulty: 'hard' });
+    await mgr._backend.set(mgr._slotKey('slot1', 'primary'), '{CORRUPT_JSON');
+    delete mgr._cache.slot1;
+    const recovered = await mgr.loadSlotAsync('slot1');
+    assert.ok(recovered, 'corrupted primary should recover from rotating backup');
+    assert.equal(recovered.cash, 4200);
+
+    // Fragile-transition autosave lock blocks autosave until cleared
+    mgr.beginFragileTransition('interior');
+    assert.equal(mgr.canAutosave(), false);
+    assert.equal(mgr.autosave({ cash: 999 }), false);
+    assert.equal(await mgr.saveSlotAsync('autosave', { cash: 999 }), false);
+    mgr.endFragileTransition('interior');
+    assert.equal(mgr.canAutosave(), true);
+    assert.equal(await mgr.saveSlotAsync('autosave', { cash: 999 }), true);
+
+    // Strict JSON import rejects malformed/oversized input without overwriting existing slot
+    assert.equal(await mgr.importJsonAsync('{bad json', 'slot1'), false);
+    assert.equal(await mgr.importJsonAsync('[]', 'slot1'), false);
+    assert.equal(await mgr.importJsonAsync('x'.repeat(600 * 1024), 'slot1'), false);
+    const stillS1 = await mgr.loadSlotAsync('slot1');
+    assert.equal(stillS1.cash, 4200);
+
+    // Delete slot clears slot cleanly
+    assert.equal(await mgr.deleteSlotAsync('slot2'), true);
+    const loadedS2 = await mgr.loadSlotAsync('slot2');
+    assert.equal(loadedS2, null);
+  } finally {
+    globalThis.localStorage = prevStorage;
+  }
+});
+
+test('EconomySystem ledger, idempotent rewardOnce, food shop, story flags, and district unlocks persist across save/load', () => {
+  const econ = new EconomySystem();
+  const startCash = econ.getCash();
+
+  const r1 = econ.rewardOnce('mission:marina-relay:clear', 1200, {
+    reason: 'mission:marina-relay',
+    reputation: 6,
+    factionId: 'faction.street-racers',
+    storyFlags: ['flag.marina_cleared'],
+    unlockDistricts: ['district.glassline'],
+  });
+  assert.equal(r1.granted, true);
+  assert.equal(econ.getCash(), startCash + 1200);
+  assert.equal(econ.hasStoryFlag('flag.marina_cleared'), true);
+  assert.equal(econ.getReputation('faction.street-racers'), 6);
+
+  // Duplicate rewardOnce key must be idempotent
+  const r2 = econ.rewardOnce('mission:marina-relay:clear', 1200, { reason: 'mission:marina-relay' });
+  assert.equal(r2.granted, false);
+  assert.equal(r2.reason, 'already_claimed');
+  assert.equal(econ.getCash(), startCash + 1200);
+
+  // Food healing & cap enforcement
+  assert.equal(econ.buyFoodItem('food.espresso', 100, 100).reason, 'already_full');
+  const meal = econ.buyFoodItem('food.coastal-taco', 50, 70);
+  assert.equal(meal.success, true);
+  assert.equal(meal.newHealth, 90);
+  assert.equal(meal.newStamina, 85);
+
+  const ledger = econ.getLedger();
+  assert.ok(ledger.length >= 2);
+  assert.equal(ledger[0].key, 'mission:marina-relay:clear');
+  assert.ok(ledger[1].delta < 0);
+
+  const econ2 = new EconomySystem();
+  econ2.fromSaveData(econ.toSaveData());
+  assert.equal(econ2.hasRewardKey('mission:marina-relay:clear'), true);
+  assert.equal(econ2.hasStoryFlag('flag.marina_cleared'), true);
+  assert.equal(econ2.getCash(), econ.getCash());
+  assert.equal(econ2.rewardOnce('mission:marina-relay:clear', 1200).granted, false);
+});
+
+test('PickupSystem enforces health/armor/ammo caps, cooldown respawn, and one-time cash anti-duplication', async () => {
+  const { PickupSystem } = await import('../src/gameplay/PickupSystem.js');
+  const { CombatSystem } = await import('../src/gameplay/combat/CombatSystem.js');
+
+  const pickups = new PickupSystem(null, [
+    { id: 'p.hp', kind: 'health', label: 'Medkit', position: [0, 0, 0], amount: 30, respawnSeconds: 10, oneTime: false },
+    { id: 'p.ar', kind: 'armor', label: 'Vest', position: [20, 0, 0], amount: 40, respawnSeconds: 15, oneTime: false },
+    { id: 'p.cash', kind: 'cash', label: 'Stash', position: [40, 0, 0], amount: 500, respawnSeconds: 0, oneTime: true },
+  ]);
+
+  const econ = new EconomySystem();
+  const playerState = { health: 100, armor: 100, cash: econ.getCash() };
+  assert.equal(pickups.tryCollect('p.hp', { playerState, economy: econ }).reason, 'cap_full');
+  assert.equal(pickups.tryCollect('p.ar', { playerState, economy: econ }).reason, 'cap_full');
+
+  playerState.health = 65;
+  const hpRes = pickups.tryCollect('p.hp', { playerState, economy: econ });
+  assert.equal(hpRes.collected, true);
+  assert.equal(playerState.health, 95);
+  assert.equal(pickups.tryCollect('p.hp', { playerState, economy: econ }).reason, 'unavailable');
+
+  // Cooldown ticks down to respawn
+  pickups.update(10.1, 10.1, null, { playerState, economy: econ });
+  assert.equal(pickups.isAvailable(pickups.items[0]), true);
+
+  // One-time cash stash persists & cannot be collected twice even across reload
+  const cashRes = pickups.tryCollect('p.cash', { playerState, economy: econ });
+  assert.equal(cashRes.collected, true);
+  assert.equal(econ.getCash(), 2450 + 500);
+  const saved = { ...pickups.toSaveData(), ...econ.toSaveData() };
+  const pickups2 = new PickupSystem(null, [
+    { id: 'p.cash', kind: 'cash', label: 'Stash', position: [40, 0, 0], amount: 500, respawnSeconds: 0, oneTime: true },
+  ]);
+  const econ2 = new EconomySystem();
+  econ2.fromSaveData(saved);
+  pickups2.fromSaveData(saved);
+  assert.equal(pickups2.tryCollect('p.cash', { playerState: { cash: econ2.getCash() }, economy: econ2 }).reason, 'unavailable');
+  const pickupsFresh = new PickupSystem(null, [
+    { id: 'p.cash', kind: 'cash', label: 'Stash', position: [40, 0, 0], amount: 500, respawnSeconds: 0, oneTime: true },
+  ]);
+  assert.equal(pickupsFresh.tryCollect('p.cash', { playerState: { cash: econ2.getCash() }, economy: econ2 }).reason, 'already_claimed');
+  assert.equal(CombatSystem !== undefined, true);
+});
+
+test('MissionSystem supports preconditions, new objective types, optional bonus, rank, explicit fail reasons, and checkpoint retry', async () => {
+  const { MissionSystem, checkMissionPreconditions } = await import('../src/gameplay/MissionSystem.js');
+
+  const preDef = {
+    id: 'mission.gated',
+    prerequisites: ['mission.marina-relay'],
+    preconditions: {
+      storyFlags: ['flag.intro'],
+      minReputation: { 'faction.street-racers': 5 },
+      requiredDistrict: 'district.glassline',
+      ownedVehicle: 'vehicle.sport',
+      timeRange: [18, 6],
+    },
+  };
+  assert.equal(checkMissionPreconditions(preDef, { completedMissions: [], storyFlags: {} }).unlocked, false);
+  assert.equal(checkMissionPreconditions(preDef, {
+    completedMissions: ['mission.marina-relay'],
+    storyFlags: { 'flag.intro': true },
+    reputation: { 'faction.street-racers': 10 },
+    unlockedDistricts: ['district.glassline'],
+    ownedVehicles: { 'vehicle.sport': {} },
+    gameSeconds: 22 * 3600,
+  }).unlocked, true);
+
+  const ms = new MissionSystem();
+  ms.loadDefinition({
+    id: 'mission.advanced',
+    title: 'Advanced Ops',
+    contactPosition: [0, 0, 0],
+    timeLimitSeconds: 120,
+    rewards: { cash: 1000 },
+    retry: { allow: true, checkpointRestart: true },
+    objectives: [
+      { id: 'o1', type: 'interact', label: 'Unlock gate', position: [10, 0, 0], radius: 5 },
+      { id: 'o2', type: 'use-vehicle', label: 'Drive coupe to pier', position: [30, 0, 0], requiredVehicleId: 'vehicle.coupe', radius: 6 },
+      { id: 'o3', type: 'survive', label: 'Hold position', position: [30, 0, 0], duration: 5 },
+      { id: 'o4', type: 'timed-challenge', label: 'Bonus sprint', position: [60, 0, 0], duration: 10, optional: true, bonusCash: 300 },
+    ],
+  });
+  ms.start();
+  assert.equal(ms.triggerInteractObjective(new THREE.Vector3(10, 0, 0)), true);
+  assert.equal(ms.state.checkpointIndex, 1);
+
+  // Use-vehicle requires right vehicle
+  ms.update(0.1, new THREE.Vector3(30, 0, 0), { inVehicle: true, vehicleId: 'vehicle.sedan' });
+  assert.equal(ms.state.index, 1);
+  ms.update(0.1, new THREE.Vector3(30, 0, 0), { inVehicle: true, vehicleId: 'vehicle.coupe' });
+  assert.equal(ms.state.index, 2);
+
+  // Survive objective advances after duration
+  ms.update(5.1, new THREE.Vector3(30, 0, 0), {});
+  assert.equal(ms.state.index, 3);
+
+  // Optional timed-challenge completion awards optionalBonus & S/A/B rank
+  const comp = ms.update(0.2, new THREE.Vector3(60, 0, 0), {});
+  assert.equal(comp?.status, 'completed');
+  const fin = ms.finish();
+  assert.ok(fin && fin.optionalBonus === 300 && fin.reward >= 1300 && ['S', 'A', 'B'].includes(fin.rank));
+
+  // Explicit failure & checkpoint retry restores checkpointIndex
+  ms.loadDefinition({
+    id: 'mission.retry',
+    title: 'Retry Ops',
+    contactPosition: [0, 0, 0],
+    timeLimitSeconds: 60,
+    rewards: { cash: 500 },
+    retry: { allow: true, checkpointRestart: true },
+    objectives: [
+      { id: 'r1', type: 'reach', position: [5, 0, 0] },
+      { id: 'r2', type: 'reach', position: [50, 0, 0] },
+    ],
+  });
+  ms.start();
+  ms.update(0.1, new THREE.Vector3(5, 0, 0), {});
+  assert.equal(ms.state.checkpointIndex, 1);
+  const failRes = ms.fail('player-arrested');
+  assert.equal(failRes.reason, 'player-arrested');
+  assert.equal(ms.retryFromCheckpoint(), true);
+  assert.equal(ms.isActive(), true);
+  assert.equal(ms.state.index, 1);
+  assert.equal(ms.objectives[0].done, true);
+});
+
+test('ActivitySystem completes checkpoints, records best time/rank, retries failures, and persists records', async () => {
+  const { ActivitySystem } = await import('../src/gameplay/ActivitySystem.js');
+  const econ = new EconomySystem();
+  const sys = new ActivitySystem(null);
+
+  assert.ok(sys.getCatalog().length >= 7);
+  const trigger = sys.getNearbyTrigger(new THREE.Vector3(-62, 0, 14));
+  assert.equal(trigger?.id, 'activity.street-race');
+
+  assert.equal(sys.start('activity.courier'), true);
+  const def = sys.getActivity('activity.courier');
+  for (let i = 0; i < def.checkpoints.length; i++) {
+    const cp = def.checkpoints[i];
+    const evt = sys.update(5, 5 * (i + 1), new THREE.Vector3(cp[0], cp[1], cp[2]), { economy: econ });
+    if (i < def.checkpoints.length - 1) {
+      assert.equal(evt.status, 'checkpoint');
+    } else {
+      assert.equal(evt.status, 'completed');
+      assert.equal(evt.rank, 'S');
+      assert.ok(evt.payout >= def.rewardCash);
+    }
+  }
+  const rec = sys.getRecord('activity.courier');
+  assert.equal(rec.completions, 1);
+  assert.equal(rec.bestRank, 'S');
+
+  // Timeout fail + retryLast()
+  assert.equal(sys.start('activity.courier'), true);
+  const failEvt = sys.update(def.timeLimitSeconds + 2, 100, new THREE.Vector3(0, 0, 0), { economy: econ });
+  assert.equal(failEvt.status, 'failed');
+  assert.equal(failEvt.reason, 'time-expired');
+  assert.equal(sys.retryLast(), true);
+  assert.equal(sys.isActive(), true);
+
+  const sys2 = new ActivitySystem(null);
+  sys2.fromSaveData(sys.toSaveData());
+  assert.equal(sys2.getRecord('activity.courier').completions, 1);
+});
+
+test('CombatSystem respawn selects safe clinic/safehouse clear of search zone and fails active mission', async () => {
+  const { CombatSystem } = await import('../src/gameplay/combat/CombatSystem.js');
+  const { wantedSystem } = await import('../src/gameplay/WantedSystem.js');
+  const econ = new EconomySystem();
+  let failedReason = null;
+  let activityFailed = null;
+  const mockApp = {
+    running: true,
+    paused: false,
+    renderer: { scene: new THREE.Scene() },
+    physics: { props: [] },
+    particles: { emitSparks() {} },
+    worldBuilder: { collidesWithBuildings: () => false, getBuildingCollision: () => [] },
+    player: new THREE.Group(),
+    playerState: { health: 0, armor: 0, stamina: 20, cash: econ.getCash(), yaw: 0, wanted: 2, velocity: new THREE.Vector3(5, 0, 5), inVehicle: false },
+    input: { cameraYaw: 0, cameraPitch: 0 },
+    economy: econ,
+    difficulty: { name: 'normal', damageMultiplier: 1.0 },
+    mission: { isActive: () => true },
+    failMission: (r) => { failedReason = r; },
+    activitySystem: { isActive: () => true, fail: (r) => { activityFailed = r; } },
+    police: { getUnits: () => [], deactivateAll() {} },
+    hud: { update() {}, toast() {}, setWanted() {}, setLawStatus() {}, updateCrosshair() {} },
+    _flashInteriorFade() {},
+  };
+
+  // Place active police search right over clinic (-42, -42) so other safe clinic is chosen
+  wantedSystem.setWanted(2, 'test');
+  wantedSystem.lastKnownPos.set(-42, 0, -42);
+  wantedSystem.searchRadius = 55;
+  mockApp.player.position.set(-40, 0, -40);
+
+  const combat = new CombatSystem(mockApp);
+  const spot = combat.respawn();
+  assert.notEqual(spot.name, 'Solara Medical Clinic');
+  assert.equal(failedReason, 'player-dead');
+  assert.equal(activityFailed, 'player-dead');
+  assert.equal(mockApp.playerState.health, 100);
+  assert.ok(combat.isInvulnerable());
+  assert.equal(wantedSystem.getLevel(), 0);
+  assert.equal(econ.getCash(), 2450 - 100);
+  combat.uninstall();
+});
+
+test('InputManager remapping swaps conflicts & persists, TouchControls supports look drag, and MenuFocusManager calibrates gamepad', async () => {
+  const { InputManager, DEFAULT_KEYBINDINGS } = await import('../src/app/InputManager.js');
+  const { TouchControls } = await import('../src/ui/TouchControls.js');
+  const { MenuFocusManager } = await import('../src/ui/MenuFocusManager.js');
+
+  const input = new InputManager(null);
+  assert.equal(input.getBinding('interact'), DEFAULT_KEYBINDINGS.interact);
+  // Remapping interact to KeyF swaps KeyE onto vehicle to avoid duplicates
+  assert.equal(input.setKeybinding('interact', 'KeyF'), true);
+  assert.equal(input.getBinding('interact'), 'KeyF');
+  assert.equal(input.getBinding('vehicle'), 'KeyE');
+
+  const saved = input.toSaveData();
+  const input2 = new InputManager(null);
+  input2.fromSaveData(saved);
+  assert.equal(input2.getBinding('interact'), 'KeyF');
+  input2.resetKeybindings();
+  assert.equal(input2.getBinding('interact'), 'KeyE');
+
+  // TouchControls look-zone multi-touch delta accumulation & consumption
+  const listeners = new Map();
+  const makeZone = () => ({
+    addEventListener(evt, fn) { listeners.set(evt, fn); },
+    removeEventListener() {},
+    setPointerCapture() {},
+  });
+  const lookZone = makeZone();
+  const mockRoot = {
+    classList: { toggle() {} },
+    querySelector: (sel) => (sel === '#touch-look-zone' ? lookZone : null),
+  };
+  const tc = new TouchControls(mockRoot, {});
+  listeners.get('pointerdown')({ pointerId: 7, target: lookZone, clientX: 100, clientY: 100, preventDefault() {} });
+  listeners.get('pointermove')({ pointerId: 7, clientX: 132, clientY: 88 });
+  const delta = tc.consumeLookDelta();
+  assert.equal(delta.dx, 32);
+  assert.equal(delta.dy, -12);
+  const zero = tc.consumeLookDelta();
+  assert.equal(zero.dx, 0);
+  tc.dispose();
+
+  // MenuFocusManager gamepad deadzone + sensitivity calibration
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const fm = new MenuFocusManager();
+  fm.setGamepadConfig({ deadzone: 0.25, sensitivity: 2.0 });
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {
+      getGamepads: () => [{
+        id: 'Test Gamepad',
+        axes: [0.1, 0, 0.5, 0],
+        buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })),
+      }],
+    },
+    configurable: true,
+  });
+  try {
+    const gpOut = fm.pollGamepad(0.016, {});
+    assert.equal(gpOut.moveX, 0, 'axis inside deadzone must be zeroed');
+    assert.ok(gpOut.lookX > 0.6 && gpOut.lookX < 0.7, 'calibrated lookX should rescale outside deadzone * sensitivity');
+    assert.equal(fm.getGamepadStatus().connected, true);
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    else delete globalThis.navigator;
+  }
+});
+
+test('Contract 14.1–14.5: EventBus validates schemas, Weather never overrides DayNight sky uniforms, Wanted heat contracts, Input intents, and SaveManager owns all storage', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { EventBus } = await import('../src/app/EventBus.js');
+  const { WeatherSystem } = await import('../src/engine/WeatherSystem.js');
+  const { DayNightSystem } = await import('../src/engine/DayNightSystem.js');
+  const { InputManager } = await import('../src/app/InputManager.js');
+  const { AircraftController, makePlane } = await import('../src/actors/AircraftController.js');
+
+  // 1. EventBus contract enforcement
+  const bus = new EventBus({ strict: true });
+  const received = [];
+  bus.on('mission:started', (p) => received.push(p));
+  assert.equal(bus.emit('mission:started', { missionId: 'mission.marina-relay', title: 'Marina Relay', heatOnStart: 1 }), true);
+  assert.equal(received.length, 1);
+  assert.equal(bus.getViolations().length, 0);
+
+  // Suppress expected console.warn during negative contract test
+  const origWarn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal(bus.emit('mission:started', { missionId: 42 }), false);
+    assert.equal(bus.emit('undeclared:event', { foo: 'bar' }), false);
+    assert.equal(bus.getViolations().length, 2);
+    bus.clearViolations();
+    assert.equal(bus.getViolations().length, 0);
+  } finally {
+    console.warn = origWarn;
+  }
+
+  // 2. Rendering <-> DayNight <-> Weather single-owner invariant
+  const mockScene = new THREE.Scene();
+  const mockRenderer = {
+    skyDome: {
+      uniforms: {
+        uDay: { value: 0 },
+        uTime: { value: 0 },
+        uOvercast: { value: 0.123 },
+        uSunDir: { value: new THREE.Vector3() },
+        uMoonDir: { value: new THREE.Vector3() },
+        uHorizonColor: { value: new THREE.Color() },
+        uMidColor: { value: new THREE.Color() },
+        uZenithColor: { value: new THREE.Color() },
+        uSunColor: { value: new THREE.Color() },
+        uMoonColor: { value: new THREE.Color() },
+        uStarIntensity: { value: 0 },
+      },
+    },
+    setAtmosphere() {},
+    updateEnvironment() {},
+  };
+  const mockWb = { getRoadMaterial: () => ({ roughness: 0.68, metalness: 0.1 }) };
+  const weather = new WeatherSystem(mockScene, mockWb, mockRenderer);
+  weather.setWeather('rain');
+  weather.update(0.5, new THREE.Vector3(0, 0, 0));
+  assert.equal(mockRenderer.skyDome.uniforms.uOvercast.value, 0.123, 'WeatherSystem must never mutate skyDome.uniforms.uOvercast directly');
+
+  const dayNight = new DayNightSystem();
+  dayNight.update({
+    gameSeconds: 19 * 3600,
+    totalTime: 10,
+    overcast: weather.getOvercast(),
+    wetness: weather.getWetness(),
+    district: 'MARINA CRESCENT',
+    rendererWrapper: mockRenderer,
+  });
+  assert.ok(Math.abs(mockRenderer.skyDome.uniforms.uOvercast.value - weather.getOvercast()) < 0.001, 'DayNightSystem must own uOvercast uniform');
+
+  // 3. WantedSystem heat suppression & forceHeat contract
+  const ws = new WantedSystem();
+  ws.suppressHeat('stealth_stage');
+  assert.equal(ws.isHeatSuppressed(), true);
+  assert.equal(ws.addHeat(0.5, new THREE.Vector3(0, 0, 0), 'gunfire'), false);
+  assert.equal(ws.reportEvent('gunfire', new THREE.Vector3(0, 0, 0), 0.4, 0, true), false);
+  assert.equal(ws.getLevel(), 0);
+  ws.clearHeatSuppression('stealth_stage');
+  assert.equal(ws.isHeatSuppressed(), false);
+  ws.suppressHeat('timed_grace', 0.2);
+  ws.update(0.1, new THREE.Vector3(0, 0, 0), false, 0, null);
+  ws.update(0.1, new THREE.Vector3(0, 0, 0), false, 0, null);
+  ws.update(0.05, new THREE.Vector3(0, 0, 0), false, 0, null);
+  assert.equal(ws.isHeatSuppressed(), false);
+  assert.equal(ws.forceHeat(3, 'mission_heat'), 3);
+  assert.equal(ws.getLevel(), 3);
+
+  // 4. InputManager remapped semantic intents drive CharacterController & AircraftController
+  const remappedInput = new InputManager(null);
+  remappedInput.setKeybinding('move_forward', 'KeyI');
+  remappedInput.setKeybinding('crouch', 'KeyK');
+  remappedInput.setKeybinding('prone', 'KeyJ');
+  remappedInput.keys.KeyI = true;
+  remappedInput.keys.KeyK = true;
+
+  const flatWb = {
+    getBuildingCollision: () => [],
+    collidesWithBuildings: () => false,
+    getStuntRamps: () => [],
+    groundHeightAt: () => 0,
+    getWaterDepthAt: () => 0,
+    getWalkableMeshes: () => [],
+    getSurfaceAt: () => ({ surface: 'dry', friction: 1.0 }),
+  };
+  const charMesh = makeHumanoid();
+  const cc = new CharacterController(charMesh, flatWb, null);
+  for (let i = 0; i < 15; i++) cc.update(1 / 60, remappedInput, 0);
+  assert.ok(cc.state.moving && cc.mesh.position.z > 0.1, 'remapped move_forward key must move CharacterController via moveAxes intent');
+  assert.equal(cc.state.crouch, true, 'remapped crouch key must activate crouch via crouchHeld intent');
+
+  remappedInput.keys.KeyK = false;
+  remappedInput.keys.KeyJ = true;
+  cc.update(1 / 60, remappedInput, 0);
+  assert.equal(cc.state.prone, true, 'remapped prone key must toggle prone via proneHeld intent');
+
+  const plane = makePlane();
+  const ac = new AircraftController(plane, flatWb);
+  ac.setActive(true);
+  ac.state.velocity = ac.state.takeoffSpeed + 5;
+  ac.state.airborne = true;
+  remappedInput.keys.KeyK = true; // crouch / pitchDownHeld
+  ac.update(1 / 60, remappedInput);
+  assert.ok(ac.state.pitch > 0, 'pitchDownHeld semantic intent should pitch aircraft nose down');
+
+  // 5. Static storage-boundary audit: zero direct localStorage calls outside SaveManager.js
+  const violations = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.js')) {
+        const rel = path.relative(process.cwd(), full).replace(/\\/g, '/');
+        if (rel === 'src/persistence/SaveManager.js') continue;
+        const text = fs.readFileSync(full, 'utf8');
+        if (text.includes('localStorage')) violations.push(rel);
+      }
+    }
+  };
+  walk(path.join(process.cwd(), 'src'));
+  assert.deepEqual(violations, [], `Direct localStorage usage must be centralized in SaveManager.js, found: ${violations.join(', ')}`);
+});
+
+test('Golden Scenarios (seeded, build-stamped): Mission Run, Chase & Escape, Vehicle Theft & Repair, Save/Migration, and Chunk Transition', async () => {
+  const { SeededRandom, SIM_SEEDS } = await import('../src/engine/SeededRandom.js');
+  const { getMission } = await import('../src/data/missions/index.js');
+  const { MissionSystem } = await import('../src/gameplay/MissionSystem.js');
+  const { HIDE_SPOTS } = await import('../src/gameplay/WantedSystem.js');
+  const { SaveManager, validateSaveData } = await import('../src/persistence/SaveManager.js');
+  const { WorldStreamer } = await import('../src/world/WorldStreamer.js');
+
+  const BUILD_HASH = 'sb-afterglow-v6-0.1.0';
+
+  // Golden Scenario 1: Standard Mission Run (marina-relay) + idempotent Economy payout + Save round-trip
+  {
+    const rng = new SeededRandom(SIM_SEEDS.missions);
+    const missionJson = await getMission('mission.marina-relay');
+    const ms = new MissionSystem();
+    ms.loadDefinition(missionJson);
+    ms.start();
+    const econ = new EconomySystem();
+    const startCash = econ.getCash();
+
+    let status = null;
+    for (let i = 0; i < ms.objectives.length; i++) {
+      const obj = ms.objectives[i];
+      const jitter = (rng.next() - 0.5) * 0.4;
+      const probe = new THREE.Vector3(obj.position.x + jitter, 0, obj.position.z + jitter);
+      status = ms.update(0.5, probe, { inVehicle: true, playerHealth: 100 });
+    }
+    assert.equal(status?.status, 'completed');
+    const res = ms.finish();
+    const first = econ.rewardOnce(`mission:${missionJson.id}:first-clear`, res.reward, {
+      reason: `mission:${missionJson.id}`,
+      storyFlags: missionJson.grantStoryFlags,
+      unlockDistricts: missionJson.unlockDistricts,
+    });
+    assert.equal(first.granted, true);
+    assert.equal(econ.getCash(), startCash + res.reward);
+    const replay = econ.rewardOnce(`mission:${missionJson.id}:first-clear`, res.reward);
+    assert.equal(replay.granted, false, 'Idempotent rewardOnce must prevent duplicate mission payout');
+
+    const mgr = new SaveManager('golden-s1');
+    mgr.save({ buildHash: BUILD_HASH, ...econ.toSaveData(), completedMissions: [missionJson.id] }, { force: true });
+    const loaded = mgr.load();
+    assert.equal(loaded.cash, startCash + res.reward);
+    assert.ok(loaded.completedMissions.includes('mission.marina-relay'));
+  }
+
+  // Golden Scenario 2: Police Chase & Escape (seeded witness delay -> pursuit -> hide spot -> clean cooldown)
+  {
+    const rng = new SeededRandom(SIM_SEEDS.encounters);
+    const ws = new WantedSystem();
+    const crimePos = new THREE.Vector3(-45 + rng.range(-1, 1), 0, 6.5 + rng.range(-1, 1));
+    assert.equal(ws.reportEvent('gunfire', crimePos, 0.35, 1.5, true), true);
+    assert.equal(ws.getLevel(), 0, 'Report delay keeps heat 0 until dispatch completes');
+    for (let i = 0; i < 18; i++) ws.update(0.1, crimePos, false, 0, null);
+    assert.ok(ws.getLevel() >= 1, 'Delayed witness report must trigger wanted stars');
+
+    const hide = HIDE_SPOTS[0];
+    const hidePos = new THREE.Vector3(hide.x, 0, hide.z);
+    for (let i = 0; i < 120 && ws.getLevel() > 0; i++) {
+      ws.update(0.1, hidePos, false, 0, { hasAnyLineOfSight: () => false });
+    }
+    assert.equal(ws.getLevel(), 0, 'Hiding out of LOS must cool down pursuit back to clean');
+    assert.equal(ws.status, 'clean');
+  }
+
+  // Golden Scenario 3: Vehicle Theft, Damage & Repair/Upgrade
+  {
+    const econ = new EconomySystem();
+    const ws = new WantedSystem();
+    const beforeCash = econ.getCash();
+    assert.equal(ws.reportEvent('vehicle_theft_witnessed', new THREE.Vector3(10, 0, 10), 0.25, 1.5, true), true);
+    assert.ok(ws.getLevel() >= 1, 'Witnessed hijack must escalate heat immediately');
+
+    econ.setVehicleHealth('vehicle.coupe', 40);
+    const rep = econ.repairVehicle('vehicle.coupe');
+    assert.equal(rep.success, true);
+    assert.equal(econ.getVehicleHealth('vehicle.coupe'), 100);
+    const upg = econ.buyUpgrade('vehicle.coupe', 'engine', 1);
+    assert.equal(upg.success, true);
+    assert.ok(econ.getCash() < beforeCash);
+    assert.ok(econ.getLedger().some((e) => e.reason.startsWith('repair:')));
+  }
+
+  // Golden Scenario 4: Save/Load, v1 -> v3 Migration & Multi-slot Corruption Recovery
+  {
+    const v1Raw = { schemaVersion: 1, cash: 4200, completedMissions: ['mission.marina-relay'], x: 1, z: 2 };
+    const migrated = validateSaveData(v1Raw);
+    assert.ok(migrated);
+    assert.equal(migrated.schemaVersion, 3);
+    assert.equal(migrated.cash, 4200);
+    assert.equal(migrated.difficulty, 'normal');
+    assert.deepEqual(migrated.completedMissions, ['mission.marina-relay']);
+
+    const memStore = {};
+    const prevLS = globalThis.localStorage;
+    globalThis.localStorage = {
+      getItem: (k) => (Object.prototype.hasOwnProperty.call(memStore, k) ? memStore[k] : null),
+      setItem: (k, v) => { memStore[k] = String(v); },
+      removeItem: (k) => { delete memStore[k]; },
+    };
+    try {
+      const mgr = new SaveManager('golden-s4', { useIndexedDB: false });
+      await mgr.init();
+      await mgr.saveSlotAsync('slot1', { cash: 5500, health: 88 }, { force: true });
+      await mgr.saveSlotAsync('slot1', { cash: 7700, health: 92 }, { force: true });
+      await mgr._backend.set(mgr._slotKey('slot1', 'primary'), '{CORRUPT_JSON');
+      delete mgr._cache.slot1;
+      const recovered = await mgr.loadSlotAsync('slot1');
+      assert.ok(recovered && recovered.cash === 5500, 'Corrupt primary save must fall back to valid backup');
+      assert.equal(await mgr.importJsonAsync('{invalid json', 'slot2'), false, 'Malformed JSON import must be rejected');
+    } finally {
+      globalThis.localStorage = prevLS;
+    }
+  }
+
+  // Golden Scenario 5: Chunk Streaming LOD Transitions & OffChunkEntityStore Persistence
+  {
+    const scene = new THREE.Scene();
+    const streamer = new WorldStreamer(scene);
+    const nearGroups = streamer.chunks.map(() => new THREE.Group());
+    const midGroups = streamer.chunks.map(() => new THREE.Group());
+    const farGroups = streamer.chunks.map(() => new THREE.Group());
+    streamer.bindChunkMeshGroups(midGroups, nearGroups, farGroups);
+
+    streamer.setPlayerPosition(-95, -95);
+    const originChunk = streamer.chunks[0];
+    assert.equal(originChunk.lodLevel, 'near');
+
+    streamer.setPlayerPosition(10, 10);
+    assert.equal(originChunk.lodLevel, 'far');
+
+    streamer.setPlayerPosition(95, 95);
+    assert.equal(originChunk.lodLevel, null);
+    assert.equal(originChunk.group.visible, false);
+    streamer.offChunkStore.setRecord('vip.tessa', { pos: [-95, 0, -95], missionCritical: true });
+    assert.equal(streamer.offChunkStore.getRecord('vip.tessa')?.missionCritical, true);
+  }
+});
+
+
+
 
 
 

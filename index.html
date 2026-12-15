@@ -85,7 +85,7 @@
             <div class="map-subtitle">SOLARA BAY · MARINA CRESCENT</div>
           </div>
           <div class="map-canvas-wrap">
-            <canvas id="map-canvas" width="760" height="540"></canvas>
+            <canvas id="map-canvas" width="760" height="540" tabindex="0" aria-label="Interactive city map"></canvas>
             <div class="map-legend">
               <div class="legend-item"><span class="legend-dot player"></span><span>You</span></div>
               <div class="legend-item"><span class="legend-dot gps"></span><span>GPS Route</span></div>
@@ -105,7 +105,7 @@
       </section>
 
       <!-- Garage & Armory Shop -->
-      <section id="shop-screen" class="screen-layer hidden">
+      <section id="shop-screen" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="Garage and Armory">
         <div class="settings-card">
           <div class="settings-header">
             <div class="settings-title">GARAGE &amp; ARMORY</div>
@@ -113,13 +113,13 @@
           </div>
           <div class="settings-scroll" id="shop-items"></div>
           <div class="settings-actions">
-            <button id="shop-close-button" class="primary-button"><span>CLOSE SHOP</span><b>✕</b></button>
+            <button id="shop-close-button" class="primary-button" type="button" data-autofocus><span>CLOSE SHOP</span><b>✕</b></button>
           </div>
         </div>
       </section>
 
       <!-- Settings panel -->
-      <section id="settings-screen" class="screen-layer hidden">
+      <section id="settings-screen" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="Settings">
         <div class="settings-card">
           <div class="settings-header">
             <div class="settings-title">SETTINGS</div>
@@ -396,33 +396,28 @@
               </div>
             </div>
             <div class="settings-group">
-              <div class="group-title">Controls</div>
+              <div class="group-title">Gamepad Calibration</div>
               <div class="setting-row">
-                <span class="setting-label">Move / Drive</span><span class="setting-value" id="ctrl-move">WASD</span>
+                <span class="setting-label">Controller Status</span>
+                <span class="setting-value" id="gamepad-status">NOT DETECTED</span>
               </div>
               <div class="setting-row">
-                <span class="setting-label">Aim / Shoulder Swap</span><span class="setting-value" id="ctrl-aim">RMB / V</span>
+                <span class="setting-label">Stick Deadzone</span>
+                <div class="setting-value" id="setting-gamepad-deadzone">16%</div>
+                <input type="range" id="slider-gamepad-deadzone" min="5" max="40" step="1" value="16" />
               </div>
               <div class="setting-row">
-                <span class="setting-label">Attack / Reload / Swap</span><span class="setting-value" id="ctrl-combat">LMB / R / Q</span>
+                <span class="setting-label">Look Sensitivity</span>
+                <div class="setting-value" id="setting-gamepad-sensitivity">100%</div>
+                <input type="range" id="slider-gamepad-sensitivity" min="25" max="250" step="5" value="100" />
               </div>
+            </div>
+            <div class="settings-group">
+              <div class="group-title">Keyboard Bindings</div>
+              <div id="keybindings-list" class="keybindings-list"></div>
               <div class="setting-row">
-                <span class="setting-label">Take Cover</span><span class="setting-value" id="ctrl-cover">G</span>
-              </div>
-              <div class="setting-row">
-                <span class="setting-label">Crouch / Prone</span><span class="setting-value" id="ctrl-stance">C / Z</span>
-              </div>
-              <div class="setting-row">
-                <span class="setting-label">Vehicle</span><span class="setting-value" id="ctrl-vehicle">F</span>
-              </div>
-              <div class="setting-row">
-                <span class="setting-label">Interact</span><span class="setting-value" id="ctrl-interact">E</span>
-              </div>
-              <div class="setting-row">
-                <span class="setting-label">Sprint</span><span class="setting-value" id="ctrl-sprint">Shift</span>
-              </div>
-              <div class="setting-row">
-                <span class="setting-label">Pause</span><span class="setting-value" id="ctrl-pause">Esc</span>
+                <span class="setting-label">Restore Default Keys</span>
+                <button id="reset-keybindings-button" class="shop-btn" type="button">RESET DEFAULTS</button>
               </div>
             </div>
             <div class="settings-group">
@@ -435,17 +430,40 @@
                   <option value="hard">Hard</option>
                 </select>
               </div>
+              <div id="difficulty-lock-hint" class="micro-copy hidden">Locked during active mission, combat, or police heat.</div>
             </div>
             <div class="settings-group">
-              <div class="group-title">Save &amp; Telemetry Diagnostics</div>
+              <div class="group-title">Save Slots &amp; Telemetry Diagnostics</div>
+              <div class="setting-row">
+                <span class="setting-label">Active Save Slot</span>
+                <select id="select-save-slot" class="setting-select">
+                  <option value="autosave" selected>Autosave</option>
+                  <option value="slot1">Slot 1</option>
+                  <option value="slot2">Slot 2</option>
+                  <option value="slot3">Slot 3</option>
+                </select>
+              </div>
+              <div id="save-slots-summary" class="telemetry-summary">IndexedDB local slots ready.</div>
+              <div class="setting-row">
+                <span class="setting-label">Slot Actions</span>
+                <div class="shop-actions-col">
+                  <button id="save-slot-button" class="shop-btn" type="button">SAVE</button>
+                  <button id="load-slot-button" class="shop-btn" type="button">LOAD</button>
+                  <button id="delete-slot-button" class="shop-btn" type="button">CLEAR</button>
+                </div>
+              </div>
               <div class="setting-row">
                 <span class="setting-label">Live Telemetry HUD (F3)</span>
                 <label class="toggle-switch"><input type="checkbox" id="toggle-telemetry-hud" /><span class="toggle-slider"></span></label>
               </div>
               <div id="telemetry-summary" class="telemetry-summary">Measuring frame-time distribution...</div>
               <div class="setting-row">
-                <span class="setting-label">Local Save Backup</span>
-                <button id="export-save-button" class="shop-btn" type="button">EXPORT SAVE</button>
+                <span class="setting-label">Save Backup (JSON)</span>
+                <div class="shop-actions-col">
+                  <button id="export-save-button" class="shop-btn" type="button">EXPORT SAVE</button>
+                  <button id="import-save-button" class="shop-btn" type="button">IMPORT SAVE</button>
+                  <input type="file" id="import-save-input" accept="application/json,.json" class="hidden" />
+                </div>
               </div>
               <div class="setting-row">
                 <span class="setting-label">Diagnostic Snapshot (JSON)</span>
@@ -454,7 +472,7 @@
             </div>
           </div>
           <div class="settings-actions">
-            <button id="settings-close-button" class="primary-button"><span>DONE</span><b>↗</b></button>
+          <button id="settings-close-button" class="primary-button" type="button"><span>DONE</span><b>↗</b></button>
           </div>
         </div>
       </section>
@@ -464,15 +482,15 @@
         <span class="attract-skip">PRESS ANY KEY OR CLICK TO SKIP</span>
       </div>
 
-      <section id="start-screen" class="screen-layer">
+      <section id="start-screen" class="screen-layer" aria-label="Title Screen">
         <div class="start-backdrop"></div>
         <div class="start-content">
           <div class="edition-tag"><span></span> AN ORIGINAL OPEN-WORLD SANDBOX</div>
           <img src="./assets/solara-wordmark.svg" class="wordmark" alt="Solara Bay Afterglow" />
           <p class="start-kicker">THE COAST IS CALLING.</p>
           <p class="start-description">A city of neon evenings, open roads, restless ambitions and second chances. Your story starts at the waterline.</p>
-          <button id="start-button" class="primary-button"><span>ENTER SOLARA</span><b>↗</b></button>
-          <div class="start-footnote">PROTOTYPE BUILD 0.1 · DESKTOP KEYBOARD + MOUSE</div>
+          <button id="start-button" class="primary-button" type="button" data-autofocus><span>ENTER SOLARA</span><b>↗</b></button>
+          <div id="start-footnote" class="start-footnote">BUILD SB-AFTERGLOW-V6-0.1.0 · KEYBOARD + MOUSE / GAMEPAD / TOUCH</div>
         </div>
         <div class="start-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE / DRIVE</span><span><kbd>F</kbd> VEHICLE</span><span><kbd>E</kbd> INTERACT</span><span><kbd>SHIFT</kbd> SPRINT</span><span><kbd>ESC</kbd> PAUSE</span></div>
       </section>
@@ -484,10 +502,23 @@
           <p>Your city will be right here.</p>
           <button id="resume-button" class="primary-button" type="button" data-autofocus><span>RESUME GAME</span><b>↗</b></button>
           <button id="pause-map-button" class="secondary-button" type="button">CITY MAP (M)</button>
+          <button id="pause-activities-button" class="secondary-button" type="button">SIDE ACTIVITIES</button>
           <button id="pause-settings-button" class="secondary-button" type="button">SETTINGS (/)</button>
-          <button id="save-button" class="secondary-button" type="button">SAVE LOCAL PROGRESS</button>
+          <button id="save-button" class="secondary-button" type="button">SAVE PROGRESS</button>
           <button id="pause-diag-button" class="secondary-button" type="button">EXPORT DIAGNOSTICS (JSON)</button>
           <div class="pause-hint">Press ESC to return to the streets.</div>
+        </div>
+      </section>
+
+      <section id="activities-screen" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="Side Activities">
+        <div class="settings-card">
+          <div class="settings-header">
+            <div class="settings-title">SIDE ACTIVITIES &amp; CONTRACTS</div>
+          </div>
+          <div class="settings-scroll" id="activities-list"></div>
+          <div class="settings-actions">
+            <button id="activities-close-button" class="primary-button" type="button" data-autofocus><span>CLOSE</span><b>✕</b></button>
+          </div>
         </div>
       </section>
 
@@ -526,6 +557,7 @@
       </section>
 
       <div id="touch-controls" class="touch-controls hidden" aria-label="Mobile touch controls">
+        <div id="touch-look-zone" class="touch-look-zone" aria-label="Camera look drag area"></div>
         <div id="touch-joystick" class="touch-joystick" aria-label="Movement joystick">
           <div id="touch-joystick-knob" class="touch-joystick-knob"></div>
         </div>

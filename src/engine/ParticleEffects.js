@@ -53,6 +53,7 @@ export class ParticleEffects {
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.scene.add(this.mesh);
     this._tempObj = new THREE.Object3D();
+    this._tempColor = new THREE.Color();
   }
 
   /**
@@ -79,7 +80,9 @@ export class ParticleEffects {
     p.vel.set(vx, vy, vz);
     p.scale = scale;
     p.grow = grow;
-    this.mesh.setColorAt(this.cursor === 0 ? this.max - 1 : this.cursor - 1, new THREE.Color(color));
+    const writeIdx = this.cursor === 0 ? this.max - 1 : this.cursor - 1;
+    this._tempColor.setHex(color);
+    this.mesh.setColorAt(writeIdx, this._tempColor);
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 

@@ -73,7 +73,7 @@ const ROOM_CONFIGS = {
 export class InteriorManager {
   constructor(scene, worldGroup = null) {
     this.scene = scene;
-    this.worldGroup = worldGroup;
+    this.worldGroup = worldGroup && worldGroup.worldGroup ? worldGroup.worldGroup : worldGroup;
     this.activeId = null;
     this.activeEntrance = null;
     this.interiorGroup = null;
@@ -83,6 +83,17 @@ export class InteriorManager {
     this.extraStation = null;
     this.exitSpot = null;
     this._savedFog = null;
+    this.playerRef = null;
+    this.cameraRef = null;
+  }
+
+  setPlayerReference(player, camera) {
+    this.playerRef = player;
+    this.cameraRef = camera;
+  }
+
+  update() {
+    // Reserved for interior ambient animations; zero per-frame allocations
   }
 
   isInside() {

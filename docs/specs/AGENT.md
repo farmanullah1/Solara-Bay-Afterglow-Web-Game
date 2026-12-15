@@ -29,27 +29,25 @@ If documents disagree, preserve the stricter safety, originality, data-integrity
 
 ## Current implemented baseline
 
-Build 0.1 includes WebGL 2 rendering, procedural city geometry, a simple player, walking/sprinting, four catalog vehicles (coupe, sedan, compact, van) with distinct handling, vehicle enter/exit and garage repair, lane-based traffic AI with traffic-light obedience at junctions, yield rules, obstacle avoidance and crash recovery, pedestrian AI with day/night schedules (idle/walk/flee/cross), sidewalk route graph, crosswalk crossings, group walking pairs, and idle points, district chunk streaming (4x4 grid, 64x64 units) with distance-based culling and LOD, day/night streetlight dimming, density scheduler (time-of-day + FPS-based), multi-objective data-driven mission system (reach/follow/collect/deliver/protect/race/escape/search) with prerequisites and unlock gating, dialogue UI with speaker identity and typewriter subtitles, wanted/police system (heat 0-5, witness perception with line-of-sight, pursuit/search/roadblock/arrest states, escape detection, heat decay and cooldown, backup units and roadblocks at high heat), economy system (cash wallet, vehicle purchase/ownership, paint colors, performance upgrades, safehouse purchases, reputation by faction), combat system (melee attacks with hit detection, damage/health for player and pedestrians/police, health regeneration, invulnerability frames, respawn, equipment catalog with bare hands/crowbar/baseball bat), full map screen with GPS route guidance, settings panel with graphics/audio/accessibility controls, post-processing pipeline (EffectComposer with UnrealBloomPass, SSAOPass, FXAAPass, OutputPass; quality presets Low/Medium/High), audio system (AudioManager: buses, procedural music/radio, spatial ambience zones, ducking, mix persistence), vehicle boost (Shift, depletes/recharges), drift (hard steering at speed), gear shifting (1-5 based on speed), RPM readout, vehicle pitch/roll on acceleration/turns, jump ramps, HUD boost bar and gear readout, local save and adaptive pixel ratio. All systems verified in a live browser session at http://localhost:5173/ with zero console errors.
+Build `sb-afterglow-v6-0.1.0` includes WebGL 2 + Rapier3D WASM physics, a 7-district procedural coastal city (`252×252m` + Coral Keys islands), 4 enterable 3D interiors, `WorldStreamer` 4×4 chunk LOD impostors, third-person locomotion (walk/sprint/crouch/prone/swim/vault), vehicles/speedboat/seaplane, lane/signal traffic AI, `SIDEWALK_GRAPH` pedestrian AI with bounded panic, witness-gated 0–5★ `WantedSystem` (pursuit/search/roadblocks/hide-spots + `suppressHeat`/`forceHeat` contracts), clinic/safehouse death respawn & precinct arrest/impound loop, melee + hitscan ranged combat + cover/suppression + pooled decals/ragdolls, 7 story missions (`preconditions`, S/A/B/C ranks, checkpoint retry), 7 replayable side activities, world pickups + vinyl collectibles, atomic `EconomySystem` ledger (`rewardOnce`, shops, food/clinic, safehouses), rotating minimap + GPS map, `SettingsSystem` presets (`auto`/`low`/`medium`/`high`/`ultra`/`custom`), 8-bus Web Audio synthesis, remappable keybinds, responsive touch joystick + `#touch-look-zone`, HTML5 Gamepad calibration (`MenuFocusManager`), typed `EventBus` schema validation, centralized Schema v3 IndexedDB persistence (`SaveManager.js`), and `51 / 51` automated tests in `tests/core.test.js`. Note: live hardware-GPU benchmarks and post-Section-14–19 browser smoke remain unrun in the headless container without Playwright.
 
 ## Release Status
-Build 0.1.0 is a complete vertical slice. Production build verified (`npm run build` → `npm run preview`). Release notes at `RELEASE_NOTES.md`.
+Build `sb-afterglow-v6-0.1.0` is an active playable vertical slice (`npm test` 51/51, `npm run build` 116 modules, `validate_project_assets.py` 11 assets). Release notes at `docs/specs/RELEASE_NOTES.md` and detailed codebase guide at `agent.md`.
 
 ## Current file map
 
-- `src/main.js`: small bootstrap; imports `createApp` from `src/app/GameApp.js`.
-- `src/app/`: GameApp (lifecycle + animation loop), EventBus, InputManager.
-- `src/engine/`: Renderer (Three.js setup, lights, camera), Time (fixed timestep), CameraController (shoulder offset, damping, building avoidance), PostProcessor (EffectComposer with bloom/SSAO/FXAA, quality presets).
-- `src/world/`: WorldBuilder (procedural city, collision), RoadNetwork (lanes, junctions, traffic lights, district zones), WorldStreamer (chunk streaming + LOD).
-- `src/actors/`: CharacterController (player, car, VehicleController), AnimationGraph (idle/walk/jog/sprint), PoliceController (pursuit/search/arrest units), PedestrianAI (day/night schedules, flee reactions).
-- `src/gameplay/`: MissionSystem (data-driven objectives), WantedSystem (heat, witnesses, escape), EconomySystem (cash, vehicle ownership, upgrades, safehouses, reputation), SafehouseSystem (save-point markers), CombatSystem (melee combat, damage/health, equipment inventory).
-- `src/ui/`: HUD, Minimap, Dialogue (subtitle timing, speaker identity, mission contact dialogue), Map (full-screen GPS map), Settings (graphics/audio/accessibility controls).
-- `src/persistence/`: SaveManager (localStorage).
-- `src/audio/`: AudioSystem (procedural Web Audio — engine, siren, impact, beeps), AudioManager (buses, music, radio, ambience, spatial, ducking, mix).
-- `src/data/`: missions (marina-relay, coastal-courier), vehicles (catalog: coupe, sedan, compact, van), combat (equipment catalog: bare hands, crowbar, baseball bat), audio (catalog: music, radio, ambience, SFX, buses, presets).
-- `src/style.css`: current UI styling.
-- `index.html`: entry point.
-- `package.json`: pinned Three.js and Vite setup.
-- `public/assets/`: original key art, logo, UI symbols, world planning SVG and gameplay icons.
+- `src/main.js`: entry bootstrap; wires DOM handles, `MenuFocusManager`, `SettingsSystem`, `MapSystem`, `DialogueSystem`, `SubtitleOverlay`, and `GameApp`.
+- `src/app/`: `GameApp` (orchestrator), `EventBus` (18 typed `EVENT_CONTRACTS`), `InputManager` (remappable bindings & semantic intents), `CameraSettings`.
+- `src/engine/`: `Renderer`, `PostProcessor`, `PhysicsWorld` (Rapier3D), `CameraController`, `DayNightSystem` (single atmosphere owner), `WeatherSystem`, `SpatialGrid`, `SeededRandom`, `PerformanceTelemetry`, `BulletSystem`, `BulletDecals`, `MuzzleFlashPool`, `ParticleEffects`, `RagdollPool`, `DebrisPool`, `ObjectPool`, `ProceduralTextures`, `Time`.
+- `src/world/`: `WorldBuilder`, `WorldStreamer` (`near`/`mid`/`far` LOD + `OffChunkEntityStore`), `DistrictRegistry`, `DistrictKit`, `RoadNetwork`, `InteriorManager`, `InteriorSystem`.
+- `src/actors/`: `CharacterController`, `CharacterAnimator`, `CharacterModel`, `AnimationGraph`, `anim-clips`, `RaycastVehicleController`, `BoatController`, `AircraftController`, `PedestrianAI`, `TrafficAISystem`, `PoliceController`, `AgentPerception`.
+- `src/gameplay/`: `MissionSystem`, `ActivitySystem`, `PickupSystem`, `CollectiblesSystem`, `WantedSystem`, `TrafficLawSystem`, `combat/` (`CombatSystem`, `CoverSystem`, `MeleeComboSystem`), `economy/` (`EconomySystem`, `SafehouseSystem`).
+- `src/ui/`: `HUD`, `Minimap`, `map/MapSystem`, `settings/SettingsSystem`, `Dialogue`, `SubtitleOverlay`, `TouchControls`, `MenuFocusManager`, `debug/` (`AIDebugOverlay`, `MovementDebugOverlay`).
+- `src/persistence/`: `SaveManager` (IndexedDB Schema v3, 4 slots + rotating backups, centralized client pref helpers), `ContentValidator`.
+- `src/audio/`: `AudioManager` (8 buses, reverb, dynamic music, spatial 3D), `AudioSystem`.
+- `src/data/`: `missions/`, `activities/`, `vehicles/`, `combat/`, `economy/`, `audio/`, `characters/`, `movement-config.js`.
+- `tests/core.test.js`: 51 automated tests (unit, Section 14 contract tests, and 5 seeded golden scenarios).
+- `src/style.css`, `index.html`, `package.json`, `vite.config.js`, `public/assets/`, `tools/`.
 
 Modular architecture per MASTER_BUILD_PLAN.md Section 4.2 is complete. Create code files only when implementing and testing the relevant feature.
 

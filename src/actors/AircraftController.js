@@ -150,7 +150,9 @@ export class AircraftController {
     const brake = input.reverseHeld() || (typeof input.brakeHeld === 'function' && input.brakeHeld());
     const steer = input.steerInput();
     const pitchUp = typeof input.sprintHeld === 'function' && input.sprintHeld();
-    const pitchDown = typeof input.isPressed === 'function' && (input.isPressed('KeyC') || input.isPressed('ControlLeft'));
+    const pitchDown = typeof input.pitchDownHeld === 'function'
+      ? input.pitchDownHeld()
+      : (typeof input.isPressed === 'function' && (input.isPressed('KeyC') || input.isPressed('ControlLeft')));
 
     if (throttle) {
       this.state.velocity += 24 * safeDt;

@@ -301,6 +301,8 @@ function addGroundAndCoast(worldGroup) {
   }
   roadsX.instanceMatrix.needsUpdate = true;
   roadsZ.instanceMatrix.needsUpdate = true;
+  roadsX.computeBoundingSphere();
+  roadsZ.computeBoundingSphere();
   roadsX.receiveShadow = true;
   roadsZ.receiveShadow = true;
   roadsX.castShadow = false;
@@ -337,6 +339,8 @@ function addGroundAndCoast(worldGroup) {
   }
   swX.instanceMatrix.needsUpdate = true;
   swZ.instanceMatrix.needsUpdate = true;
+  swX.computeBoundingSphere();
+  swZ.computeBoundingSphere();
   swX.receiveShadow = true;
   swZ.receiveShadow = true;
   worldGroup.add(swX, swZ);
@@ -361,6 +365,7 @@ function addGroundAndCoast(worldGroup) {
   }
   dashes.count = d;
   dashes.instanceMatrix.needsUpdate = true;
+  dashes.computeBoundingSphere();
   dashes.castShadow = false;
   worldGroup.add(dashes);
 
@@ -421,6 +426,7 @@ function addGroundAndCoast(worldGroup) {
   }
   trafficLights.count = tli;
   trafficLights.instanceMatrix.needsUpdate = true;
+  trafficLights.computeBoundingSphere();
   worldGroup.add(trafficLights);
   worldGroup.userData.trafficLights = trafficLights;
 }
@@ -452,13 +458,18 @@ function addBuildings(worldGroup, neonCollector) {
   const MAX_BUILDINGS_PER_CHUNK = 30;
   const MAX_WINDOWS_PER_CHUNK = 180;
 
+  const farBuildingGeo = new THREE.BoxGeometry(1, 1, 1);
+  const farBuildingMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const chunkBuildings = [];
   const chunkGlassBuildings = [];
+  const chunkFarBuildings = [];
   const chunkLitWindows = [];
   const chunkDarkWindows = [];
   const chunkWindowFrames = [];
   const chunkGroups = [];
+  const chunkMidGroups = [];
   const chunkDetailGroups = [];
+  const chunkImpostorGroups = [];
   const chunkCollisionSlices = Array.from({ length: 16 }, () => []);
 
   const rand = seededRand(19860517);
@@ -466,7 +477,10 @@ function addBuildings(worldGroup, neonCollector) {
   for (let cz = 0; cz < 4; cz++) {
     for (let cx = 0; cx < 4; cx++) {
       const group = new THREE.Group();
+      const midGroup = new THREE.Group();
       const detailGroup = new THREE.Group();
+      const farGroup = new THREE.Group();
+      farGroup.visible = false;
 
       const buildings = new THREE.InstancedMesh(buildingGeo, buildingMat, MAX_BUILDINGS_PER_CHUNK);
       buildings.castShadow = true;
@@ -476,6 +490,10 @@ function addBuildings(worldGroup, neonCollector) {
       glassBuildings.castShadow = true;
       glassBuildings.receiveShadow = true;
 
+      const farBuildings = new THREE.InstancedMesh(farBuildingGeo, farBuildingMat, MAX_BUILDINGS_PER_CHUNK * 2);
+      farBuildings.castShadow = false;
+      farBuildings.receiveShadow = false;
+
       const litWindows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), litWindowMat, MAX_WINDOWS_PER_CHUNK);
       const darkWindows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), darkWindowMat, MAX_WINDOWS_PER_CHUNK);
       const windowFrames = new THREE.InstancedMesh(new THREE.BoxGeometry(1.12, 0.14, 0.12), windowFrameMat, MAX_WINDOWS_PER_CHUNK);
@@ -483,13 +501,18 @@ function addBuildings(worldGroup, neonCollector) {
       darkWindows.castShadow = false;
       windowFrames.castShadow = false;
 
+      midGroup.add(buildings, glassBuildings);
       detailGroup.add(litWindows, darkWindows, windowFrames);
-      group.add(buildings, glassBuildings, detailGroup);
+      farGroup.add(farBuildings);
+      group.add(midGroup, detailGroup, farGroup);
       worldGroup.add(group);
       chunkGroups.push(group);
+      chunkMidGroups.push(midGroup);
       chunkDetailGroups.push(detailGroup);
+      chunkImpostorGroups.push(farGroup);
       chunkBuildings.push({ mesh: buildings, count: 0, colors: [] });
       chunkGlassBuildings.push({ mesh: glassBuildings, count: 0 });
+      chunkFarBuildings.push({ mesh: farBuildings, count: 0 });
       chunkLitWindows.push({ mesh: litWindows, count: 0 });
       chunkDarkWindows.push({ mesh: darkWindows, count: 0 });
       chunkWindowFrames.push({ mesh: windowFrames, count: 0 });
@@ -574,6 +597,15 @@ function addBuildings(worldGroup, neonCollector) {
       cb.mesh.setColorAt(cb.count, tint);
       if (cb.colors) cb.colors.push(tint);
       cb.count++;
+
+      const cfb = chunkFarBuildings[ci];
+      if (cfb.count < MAX_BUILDINGS_PER_CHUNK * 2) {
+        cfb.mesh.setMatrixAt(cfb.count, tempObject.matrix);
+        // Slightly cool/darken distant building impostors for atmospheric depth
+        tint.multiplyScalar(0.55);
+        cfb.mesh.setColorAt(cfb.count, tint);
+        cfb.count++;
+      }
 
       const boxRecord = { x, z, hx: width * 0.5 + 1.2, hz: depth * 0.5 + 1.2, h: height, chunkIdx: ci };
       buildingCollision.push(boxRecord);
@@ -684,6 +716,12 @@ function addBuildings(worldGroup, neonCollector) {
     cgb.mesh.computeBoundingSphere();
     if (cgb.mesh.instanceColor) cgb.mesh.instanceColor.needsUpdate = true;
 
+    const cfb = chunkFarBuildings[i];
+    cfb.mesh.count = cfb.count;
+    cfb.mesh.instanceMatrix.needsUpdate = true;
+    cfb.mesh.computeBoundingSphere();
+    if (cfb.mesh.instanceColor) cfb.mesh.instanceColor.needsUpdate = true;
+
     const clw = chunkLitWindows[i];
     clw.mesh.count = clw.count;
     clw.mesh.instanceMatrix.needsUpdate = true;
@@ -703,21 +741,26 @@ function addBuildings(worldGroup, neonCollector) {
   neonStrips.count = neonCount;
   neonStrips.instanceMatrix.needsUpdate = true;
   if (neonStrips.instanceColor) neonStrips.instanceColor.needsUpdate = true;
+  neonStrips.computeBoundingSphere();
   worldGroup.add(neonStrips);
 
   neonSigns.count = neonSignCount;
   neonSigns.instanceMatrix.needsUpdate = true;
   if (neonSigns.instanceColor) neonSigns.instanceColor.needsUpdate = true;
+  neonSigns.computeBoundingSphere();
   worldGroup.add(neonSigns);
 
   crowns.count = crownCount;
   crowns.instanceMatrix.needsUpdate = true;
+  crowns.computeBoundingSphere();
   worldGroup.add(crowns);
 
   worldGroup.userData = worldGroup.userData || {};
   worldGroup.userData.chunkBuildings = chunkBuildings;
   worldGroup.userData.chunkGroups = chunkGroups;
+  worldGroup.userData.chunkMidGroups = chunkMidGroups;
   worldGroup.userData.chunkDetailGroups = chunkDetailGroups;
+  worldGroup.userData.chunkImpostorGroups = chunkImpostorGroups;
   worldGroup.userData.chunkCollisionSlices = chunkCollisionSlices;
   worldGroup.userData.litWindowMat = litWindowMat;
   worldGroup.userData.neonStrips = neonStrips;
@@ -835,6 +878,10 @@ function addStreetlights(worldGroup) {
   arms.instanceMatrix.needsUpdate = true;
   lamps.instanceMatrix.needsUpdate = true;
   glowHalos.instanceMatrix.needsUpdate = true;
+  poles.computeBoundingSphere();
+  arms.computeBoundingSphere();
+  lamps.computeBoundingSphere();
+  glowHalos.computeBoundingSphere();
   worldGroup.add(poles, arms, lamps, glowHalos);
 
   worldGroup.userData = worldGroup.userData || {};
@@ -865,6 +912,7 @@ function addStreetFurniture(worldGroup) {
     benches.setMatrixAt(i, tempObject.matrix);
   });
   benches.instanceMatrix.needsUpdate = true;
+  benches.computeBoundingSphere();
   worldGroup.add(benches);
 
   // 2. Sidewalk Trash Bins (InstancedMesh)
@@ -886,6 +934,7 @@ function addStreetFurniture(worldGroup) {
     bins.setMatrixAt(i, tempObject.matrix);
   });
   bins.instanceMatrix.needsUpdate = true;
+  bins.computeBoundingSphere();
   worldGroup.add(bins);
 
   // 3. Traffic Cones along Marina & Stunt Approach corners (InstancedMesh)
@@ -906,6 +955,7 @@ function addStreetFurniture(worldGroup) {
     cones.setMatrixAt(i, tempObject.matrix);
   });
   cones.instanceMatrix.needsUpdate = true;
+  cones.computeBoundingSphere();
   worldGroup.add(cones);
 
   // 4. Distant Crowd Silhouettes along Promenade & Plaza perimeter (InstancedMesh)
@@ -1346,7 +1396,9 @@ export class WorldBuilder {
   getStreetlightLights() { return this.worldGroup.userData && this.worldGroup.userData.streetlightLights; }
   getTrafficLights() { return this.worldGroup.userData && this.worldGroup.userData.trafficLights; }
   getChunkGroups() { return this.worldGroup.userData && this.worldGroup.userData.chunkGroups; }
+  getChunkMidGroups() { return this.worldGroup.userData && this.worldGroup.userData.chunkMidGroups; }
   getChunkDetailGroups() { return this.worldGroup.userData && this.worldGroup.userData.chunkDetailGroups; }
+  getChunkImpostorGroups() { return this.worldGroup.userData && this.worldGroup.userData.chunkImpostorGroups; }
   collidesWithBuildings(pos, radius, opts) { return collidesWithBuildings(pos, radius, opts); }
 
   dispose() {

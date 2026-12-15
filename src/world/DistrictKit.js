@@ -151,9 +151,12 @@ export function buildModularStorefrontsAndNeon(worldGroup, neonCollector, matFn)
 
   awnings.instanceMatrix.needsUpdate = true;
   if (awnings.instanceColor) awnings.instanceColor.needsUpdate = true;
+  awnings.computeBoundingSphere();
   trims.instanceMatrix.needsUpdate = true;
   if (trims.instanceColor) trims.instanceColor.needsUpdate = true;
+  trims.computeBoundingSphere();
   windows.instanceMatrix.needsUpdate = true;
+  windows.computeBoundingSphere();
   worldGroup.add(awnings, trims, windows);
 
   // Subtle glowing doorway threshold markers for the 4 enterable interiors
@@ -208,6 +211,7 @@ export function buildRoadSignage(worldGroup, matFn) {
     worldGroup.add(board);
   });
   poles.instanceMatrix.needsUpdate = true;
+  poles.computeBoundingSphere();
   worldGroup.add(poles);
 }
 
@@ -246,7 +250,9 @@ export function buildInstancedStreetKit(worldGroup, collisionList, neonCollector
   });
   hulls.instanceMatrix.needsUpdate = true;
   if (hulls.instanceColor) hulls.instanceColor.needsUpdate = true;
+  hulls.computeBoundingSphere();
   cabins.instanceMatrix.needsUpdate = true;
+  cabins.computeBoundingSphere();
   worldGroup.add(hulls, cabins);
 
   // 2. Street Vendor Carts + Pastel Umbrellas along Marina Promenade & Old Lantern
@@ -274,8 +280,10 @@ export function buildInstancedStreetKit(worldGroup, collisionList, neonCollector
     collisionList.push({ x: vx, z: vz, hx: 0.95, hz: 0.65, h: 2.2 });
   });
   carts.instanceMatrix.needsUpdate = true;
+  carts.computeBoundingSphere();
   umbrellas.instanceMatrix.needsUpdate = true;
   if (umbrellas.instanceColor) umbrellas.instanceColor.needsUpdate = true;
+  umbrellas.computeBoundingSphere();
   worldGroup.add(carts, umbrellas);
 
   // 3. Bus Stops (shelter roof + back glass + steel frame)
@@ -299,7 +307,9 @@ export function buildInstancedStreetKit(worldGroup, collisionList, neonCollector
     stopPanels.setMatrixAt(i, tempObj.matrix);
   });
   stopRoofs.instanceMatrix.needsUpdate = true;
+  stopRoofs.computeBoundingSphere();
   stopPanels.instanceMatrix.needsUpdate = true;
+  stopPanels.computeBoundingSphere();
   worldGroup.add(stopRoofs, stopPanels);
 
   // 4. Retro Phone Booths with illuminated cap
@@ -323,7 +333,9 @@ export function buildInstancedStreetKit(worldGroup, collisionList, neonCollector
     collisionList.push({ x: px, z: pz, hx: 0.55, hz: 0.55, h: 2.4 });
   });
   booths.instanceMatrix.needsUpdate = true;
+  booths.computeBoundingSphere();
   caps.instanceMatrix.needsUpdate = true;
+  caps.computeBoundingSphere();
   worldGroup.add(booths, caps);
 }
 
@@ -389,6 +401,7 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
   });
   containers.instanceMatrix.needsUpdate = true;
   if (containers.instanceColor) containers.instanceColor.needsUpdate = true;
+  containers.computeBoundingSphere();
   worldGroup.add(containers);
 
   // 4. Sunfield Airstrip Runway Markings (Southeast corner)
@@ -413,6 +426,7 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
     runwayLights.setMatrixAt(i * 2 + 1, tempObj.matrix);
   }
   runwayLights.instanceMatrix.needsUpdate = true;
+  runwayLights.computeBoundingSphere();
   worldGroup.add(runwayLights);
 
   const centerDashMat = matFn(0xf3efe7, 0.72, 0.04);
@@ -425,6 +439,7 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
     centerDashes.setMatrixAt(i, tempObj.matrix);
   }
   centerDashes.instanceMatrix.needsUpdate = true;
+  centerDashes.computeBoundingSphere();
   worldGroup.add(centerDashes);
 }
 

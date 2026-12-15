@@ -1,3 +1,5 @@
+import { checkMissionPreconditions } from '../../gameplay/MissionSystem.js';
+
 export const missions = {
   'mission.marina-relay': import('./marina-relay.js').then(m => m.marinaRelay),
   'mission.coastal-courier': import('./coastal-courier.js').then(m => m.coastalCourier),
@@ -19,18 +21,16 @@ export function getMissionIds() {
   return Object.keys(missions);
 }
 
-export function getUnlockedMissions(completed) {
-  const unlocked = [];
-  for (const [id, loader] of Object.entries(missions)) {
-    // Can't await in sync; caller should use getMission for each
-    unlocked.push(id);
-  }
-  return unlocked;
+export function getUnlockedMissions() {
+  return Object.keys(missions);
 }
 
-export async function isMissionUnlocked(id, completedMissions) {
+export async function isMissionUnlocked(id, completedMissions = [], context = {}) {
   const def = await getMission(id);
   if (!def) return false;
-  const prereqs = def.prerequisites || [];
-  return prereqs.every(p => completedMissions.includes(p));
+  const check = checkMissionPreconditions(def, {
+    completedMissions,
+    ...context,
+  });
+  return check.unlocked;
 }

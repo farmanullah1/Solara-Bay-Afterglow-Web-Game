@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { COLLISION_LAYERS, interactionGroups } from './PhysicsWorld.js';
 
 const _tmpQuat = new THREE.Quaternion();
+const _tmpEuler = new THREE.Euler();
+const _tmpOffset = new THREE.Vector3();
 
 /**
  * Pooled articulated ragdoll system with bounded active count.
@@ -205,10 +207,11 @@ export class RagdollPool {
   _syncFallbackSlot(slot) {
     const f = slot.fallbackParts;
     const { torso, head, armL, armR, legL, legR } = slot.meshes;
-    const q = _tmpQuat.setFromEuler(new THREE.Euler(f.pitch, f.yaw, f.roll));
+    _tmpEuler.set(f.pitch, f.yaw, f.roll);
+    const q = _tmpQuat.setFromEuler(_tmpEuler);
     const place = (mesh, ox, oy, oz) => {
-      const v = new THREE.Vector3(ox, oy, oz).applyQuaternion(q);
-      mesh.position.set(f.pos.x + v.x, Math.max(0.14, f.pos.y + v.y), f.pos.z + v.z);
+      _tmpOffset.set(ox, oy, oz).applyQuaternion(q);
+      mesh.position.set(f.pos.x + _tmpOffset.x, Math.max(0.14, f.pos.y + _tmpOffset.y), f.pos.z + _tmpOffset.z);
       mesh.quaternion.copy(q);
     };
     place(torso, 0, 0, 0);

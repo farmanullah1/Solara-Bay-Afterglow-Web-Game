@@ -62,6 +62,41 @@ export class WantedSystem {
     this.activeHideSpot = null;
     this.vehicleSignature = 'vehicle.coupe';
     this.vehicleChangedOutOfSight = false;
+    this.suppressedUntil = 0;
+    this.suppressedReasons = new Set();
+  }
+
+  suppressHeat(reason = 'mission', durationSec = 0) {
+    const cleanReason = String(reason || 'mission');
+    if (durationSec > 0) {
+      this.suppressedUntil = Math.max(this.suppressedUntil, durationSec);
+    } else {
+      this.suppressedReasons.add(cleanReason);
+    }
+    this.evidenceReports = [];
+    if (this.level > 0 || this.heat > 0) {
+      this.setWanted(0, cleanReason);
+    }
+    return true;
+  }
+
+  clearHeatSuppression(reason = null) {
+    if (reason) {
+      this.suppressedReasons.delete(String(reason));
+    } else {
+      this.suppressedReasons.clear();
+      this.suppressedUntil = 0;
+    }
+    return !this.isHeatSuppressed();
+  }
+
+  isHeatSuppressed() {
+    return this.suppressedUntil > 0 || this.suppressedReasons.size > 0;
+  }
+
+  forceHeat(level, reason = 'mission_heat') {
+    this.clearHeatSuppression();
+    return this.setWanted(level, reason);
   }
 
   getDispatchProfile(level = this.level) {
@@ -124,6 +159,21 @@ export class WantedSystem {
   update(dt, playerPos, playerInVehicle, playerSpeed, policeController, opts = {}) {
     const safeDt = Math.min(0.1, Math.max(0, dt || 0));
     let changed = false;
+
+    if (this.suppressedUntil > 0) {
+      this.suppressedUntil = Math.max(0, this.suppressedUntil - safeDt);
+    }
+    if (this.isHeatSuppressed()) {
+      this.evidenceReports = [];
+      if (this.level > 0 || this.heat > 0) {
+        this.heat = 0;
+        this.level = 0;
+        this.active = false;
+        this.clearSearch();
+        changed = true;
+      }
+      return changed;
+    }
 
     // 1. Process delayed witness reports (never omniscient)
     if (this.evidenceReports.length > 0) {
@@ -219,6 +269,7 @@ export class WantedSystem {
   }
 
   addHeat(amount, pos, reason = '') {
+    if (this.isHeatSuppressed()) return false;
     const oldHeat = this.heat;
     this.heat = Math.min(1.0, this.heat + Math.max(0, amount));
     if (reason) {
@@ -244,7 +295,7 @@ export class WantedSystem {
    * Witnessed crime reporting with dispatch delay (unwitnessed events never add heat).
    */
   reportEvent(type, pos, amount = 0.25, delay = 1.6, witnessed = true) {
-    if (!witnessed) return false;
+    if (!witnessed || this.isHeatSuppressed()) return false;
     const reason = REASON_LABELS[type] || String(type || 'INFRACTION').toUpperCase();
     this.lastHeatReason = reason;
 

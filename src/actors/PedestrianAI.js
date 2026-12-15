@@ -99,6 +99,11 @@ export class PedestrianAI {
     this.spatialGrid = new SpatialGrid2D(18);
     this._tickCount = 0;
     this._queryScratch = [];
+    this._nextScratch = new THREE.Vector3();
+    this._sideScratch = new THREE.Vector3();
+    this._awayScratch = new THREE.Vector3();
+    this._neighborsScratch = [];
+    this._candidatesScratch = [];
     this.lodMetrics = { near: 0, mid: 0, far: 0, skippedUpdates: 0 };
     this.protectedEntities = new Map();
     this.lastPanicEvent = null;
@@ -156,13 +161,19 @@ export class PedestrianAI {
       aiState: STATE_IDLE,
       stateTimer: this._rand(1.5, 5),
       fleeFrom: null,
+      _fleeFromVec: new THREE.Vector3(),
       investigatePos: null,
+      _investigatePosVec: new THREE.Vector3(),
       lastKnownPos: null,
+      _lastKnownPosVec: new THREE.Vector3(),
       targetPos: null,
+      _targetPosVec: new THREE.Vector3(),
       navNodeId: startNode ? startNode.id : null,
       targetNodeId: null,
       targetSidewalk: null,
+      _targetSidewalkObj: { x: 0, z: 0 },
       crosswalkEnd: null,
+      _crosswalkEndObj: { x: 0, z: 0 },
       isCrossing: false,
       district,
       viewRange: 24,
@@ -248,8 +259,10 @@ export class PedestrianAI {
         npc.state = STATE_FLEE;
         npc.aiState = STATE_FLEE;
         npc.stateTimer = Math.min(boundedDuration, 3.5 + this._rand(0, boundedDuration - 3.5));
-        npc.fleeFrom = v3v(origin.x, origin.y || 0, origin.z);
-        npc.lastKnownPos = npc.fleeFrom.clone();
+        npc._fleeFromVec.set(origin.x, origin.y || 0, origin.z);
+        npc.fleeFrom = npc._fleeFromVec;
+        npc._lastKnownPosVec.copy(npc._fleeFromVec);
+        npc.lastKnownPos = npc._lastKnownPosVec;
         npc.targetPos = null;
         npc.targetSidewalk = null;
         npc.isCrossing = false;
@@ -259,8 +272,9 @@ export class PedestrianAI {
         npc.state = STATE_INVESTIGATE;
         npc.aiState = STATE_INVESTIGATE;
         npc.stateTimer = this._rand(2.0, 3.8);
-        npc.investigatePos = v3v(origin.x, origin.y || 0, origin.z);
-        npc.targetPos = npc.investigatePos;
+        npc._investigatePosVec.set(origin.x, origin.y || 0, origin.z);
+        npc.investigatePos = npc._investigatePosVec;
+        npc.targetPos = npc._investigatePosVec;
         npc.direction = Math.atan2(origin.x - npc.position.x, origin.z - npc.position.z);
       }
     }
@@ -282,8 +296,9 @@ export class PedestrianAI {
       npc.state = STATE_INVESTIGATE;
       npc.aiState = STATE_INVESTIGATE;
       npc.stateTimer = Math.min(6, duration);
-      npc.investigatePos = v3v(origin.x, 0, origin.z);
-      npc.targetPos = npc.investigatePos;
+      npc._investigatePosVec.set(origin.x, 0, origin.z);
+      npc.investigatePos = npc._investigatePosVec;
+      npc.targetPos = npc._investigatePosVec;
       npc.direction = Math.atan2(origin.x - npc.position.x, origin.z - npc.position.z);
       count++;
     }
@@ -401,7 +416,8 @@ export class PedestrianAI {
             npc.state = STATE_PATROL;
             npc.aiState = STATE_PATROL;
             npc.speed = Math.max(0.95, npc.baseSpeed || 1.0);
-            npc.targetPos = partner.position.clone();
+            npc._targetPosVec.copy(partner.position);
+            npc.targetPos = npc._targetPosVec;
             this.updateMovement(npc, stepDt, lodTier === 'near');
             npc.phase += stepDt * 5;
             continue;
@@ -425,8 +441,10 @@ export class PedestrianAI {
             npc.state = STATE_FLEE;
             npc.aiState = STATE_FLEE;
             npc.stateTimer = this._rand(3.2, 6.0);
-            npc.fleeFrom = focusPos.clone();
-            npc.lastKnownPos = focusPos.clone();
+            npc._fleeFromVec.copy(focusPos);
+            npc.fleeFrom = npc._fleeFromVec;
+            npc._lastKnownPosVec.copy(focusPos);
+            npc.lastKnownPos = npc._lastKnownPosVec;
           } else if (npc.dodgeCooldown <= 0) {
             // Side-step dodge perpendicular to vehicle heading
             const sideSign = ((npc.index % 2) === 0 ? 1 : -1);
@@ -524,26 +542,41 @@ export class PedestrianAI {
   pickSidewalkTarget(npc) {
     if (npc.navNodeId && GRAPH_MAP.has(npc.navNodeId)) {
       const node = GRAPH_MAP.get(npc.navNodeId);
-      const neighbors = (node.neighbors || []).map((id) => GRAPH_MAP.get(id)).filter(Boolean);
+      const neighborIds = node.neighbors || [];
+      const neighbors = this._neighborsScratch;
+      neighbors.length = 0;
+      for (let i = 0; i < neighborIds.length; i++) {
+        const cand = GRAPH_MAP.get(neighborIds[i]);
+        if (cand) neighbors.push(cand);
+      }
       if (neighbors.length > 0) {
         const chosen = neighbors[Math.floor(this.rng.next() * neighbors.length)];
         npc.targetNodeId = chosen.id;
-        npc.targetSidewalk = { x: chosen.x + this._rand(-1.2, 1.2), z: chosen.z + this._rand(-1.2, 1.2) };
-        npc.targetPos = v3v(npc.targetSidewalk.x, 0, npc.targetSidewalk.z);
+        npc._targetSidewalkObj.x = chosen.x + this._rand(-1.2, 1.2);
+        npc._targetSidewalkObj.z = chosen.z + this._rand(-1.2, 1.2);
+        npc.targetSidewalk = npc._targetSidewalkObj;
+        npc._targetPosVec.set(npc.targetSidewalk.x, 0, npc.targetSidewalk.z);
+        npc.targetPos = npc._targetPosVec;
         npc.direction = Math.atan2(npc.targetSidewalk.x - npc.position.x, npc.targetSidewalk.z - npc.position.z);
         return;
       }
     }
 
-    const candidates = SIDEWALK_GRAPH.filter((sp) => {
+    const candidates = this._candidatesScratch;
+    candidates.length = 0;
+    for (let i = 0; i < SIDEWALK_GRAPH.length; i++) {
+      const sp = SIDEWALK_GRAPH[i];
       const d = Math.hypot(npc.position.x - sp.x, npc.position.z - sp.z);
-      return d > 8 && d < 65;
-    });
+      if (d > 8 && d < 65) candidates.push(sp);
+    }
     if (candidates.length > 0) {
       const target = candidates[Math.floor(this.rng.next() * candidates.length)];
       npc.targetNodeId = target.id;
-      npc.targetSidewalk = { x: target.x, z: target.z };
-      npc.targetPos = v3v(target.x, 0, target.z);
+      npc._targetSidewalkObj.x = target.x;
+      npc._targetSidewalkObj.z = target.z;
+      npc.targetSidewalk = npc._targetSidewalkObj;
+      npc._targetPosVec.set(target.x, 0, target.z);
+      npc.targetPos = npc._targetPosVec;
       npc.direction = Math.atan2(target.x - npc.position.x, target.z - npc.position.z);
     } else {
       npc.direction = this._rand(0, Math.PI * 2);
@@ -562,9 +595,14 @@ export class PedestrianAI {
     const db = Math.hypot(npc.position.x - cw.b.x, npc.position.z - cw.b.z);
     const start = da < db ? cw.a : cw.b;
     const end = da < db ? cw.b : cw.a;
-    npc.targetSidewalk = { x: start.x, z: start.z };
-    npc.crosswalkEnd = { x: end.x, z: end.z };
-    npc.targetPos = v3v(start.x, 0, start.z);
+    npc._targetSidewalkObj.x = start.x;
+    npc._targetSidewalkObj.z = start.z;
+    npc.targetSidewalk = npc._targetSidewalkObj;
+    npc._crosswalkEndObj.x = end.x;
+    npc._crosswalkEndObj.z = end.z;
+    npc.crosswalkEnd = npc._crosswalkEndObj;
+    npc._targetPosVec.set(start.x, 0, start.z);
+    npc.targetPos = npc._targetPosVec;
     npc.direction = Math.atan2(start.x - npc.position.x, start.z - npc.position.z);
     npc.isCrossing = true;
     npc._crossStage = 'approach';
@@ -578,7 +616,7 @@ export class PedestrianAI {
     npc.direction = Math.atan2(dx, dz);
     if (d > 6.5) {
       const step = 0.9 * dt;
-      const next = v3v(npc.position.x + (dx / d) * step, 0, npc.position.z + (dz / d) * step);
+      const next = this._nextScratch.set(npc.position.x + (dx / d) * step, 0, npc.position.z + (dz / d) * step);
       if (!this.worldBuilder || !this.worldBuilder.collidesWithBuildings(next, 0.45)) {
         npc.position.copy(next);
       }
@@ -593,7 +631,7 @@ export class PedestrianAI {
     const speed = Math.max(0.55, npc.speed || 0.9);
     const dx = Math.sin(npc.direction) * speed * dt;
     const dz = Math.cos(npc.direction) * speed * dt;
-    const next = v3v(npc.position.x + dx, npc.position.y, npc.position.z + dz);
+    const next = this._nextScratch.set(npc.position.x + dx, npc.position.y, npc.position.z + dz);
 
     if (npc.targetSidewalk) {
       const d = Math.hypot(next.x - npc.targetSidewalk.x, next.z - npc.targetSidewalk.z);
@@ -635,13 +673,14 @@ export class PedestrianAI {
 
     const dx = Math.sin(npc.direction) * 1.05 * dt;
     const dz = Math.cos(npc.direction) * 1.05 * dt;
-    const next = v3v(npc.position.x + dx, npc.position.y, npc.position.z + dz);
+    const next = this._nextScratch.set(npc.position.x + dx, npc.position.y, npc.position.z + dz);
     const d = Math.hypot(next.x - target.x, next.z - target.z);
 
     if (d < 1.6) {
       if (npc._crossStage !== 'cross') {
         npc._crossStage = 'cross';
-        npc.targetPos = v3v(npc.crosswalkEnd.x, 0, npc.crosswalkEnd.z);
+        npc._targetPosVec.set(npc.crosswalkEnd.x, 0, npc.crosswalkEnd.z);
+        npc.targetPos = npc._targetPosVec;
         npc.direction = Math.atan2(npc.crosswalkEnd.x - npc.position.x, npc.crosswalkEnd.z - npc.position.z);
       } else {
         npc.state = STATE_IDLE;
@@ -668,18 +707,18 @@ export class PedestrianAI {
 
   updateFlee(npc, dt) {
     if (!npc.fleeFrom) return;
-    const away = v3v(npc.position.x - npc.fleeFrom.x, 0, npc.position.z - npc.fleeFrom.z);
+    const away = this._awayScratch.set(npc.position.x - npc.fleeFrom.x, 0, npc.position.z - npc.fleeFrom.z);
     if (away.lengthSq() < 0.0001) away.set(Math.sin(npc.index), 0, Math.cos(npc.index));
     away.normalize();
     npc.speed = 2.6;
-    const next = v3v(npc.position.x + away.x * npc.speed * dt, npc.position.y, npc.position.z + away.z * npc.speed * dt);
+    const next = this._nextScratch.set(npc.position.x + away.x * npc.speed * dt, npc.position.y, npc.position.z + away.z * npc.speed * dt);
     if (!this.worldBuilder || !this.worldBuilder.collidesWithBuildings(next, 0.45)) {
       npc.position.copy(next);
     } else {
       // Sidestep along perpendicular when fleeing against wall
       const sidex = npc.position.x - away.z * npc.speed * dt;
       const sidez = npc.position.z + away.x * npc.speed * dt;
-      const sideNext = v3v(sidex, npc.position.y, sidez);
+      const sideNext = this._sideScratch.set(sidex, npc.position.y, sidez);
       if (!this.worldBuilder || !this.worldBuilder.collidesWithBuildings(sideNext, 0.45)) {
         npc.position.copy(sideNext);
       }

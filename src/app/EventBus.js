@@ -1,9 +1,153 @@
+const MAX_VIOLATIONS = 40;
+
+export const EVENT_CONTRACTS = Object.freeze({
+  'weather:changed': {
+    required: { weather: 'string' },
+    optional: { overcast: 'number', wetness: 'number' },
+  },
+  'world:districtChanged': {
+    required: { district: 'string' },
+    optional: { prevDistrict: 'string' },
+  },
+  'mission:started': {
+    required: { missionId: 'string', title: 'string' },
+    optional: { heatOnStart: 'number' },
+  },
+  'mission:completed': {
+    required: { missionId: 'string', reward: 'number' },
+    optional: { rank: 'string', firstClear: 'boolean' },
+  },
+  'mission:failed': {
+    required: { missionId: 'string', reason: 'string' },
+    optional: {},
+  },
+  'activity:started': {
+    required: { activityId: 'string', title: 'string' },
+    optional: {},
+  },
+  'activity:completed': {
+    required: { activityId: 'string', payout: 'number', rank: 'string' },
+    optional: { elapsed: 'number' },
+  },
+  'activity:failed': {
+    required: { activityId: 'string', reason: 'string' },
+    optional: {},
+  },
+  'wanted:changed': {
+    required: { level: 'number', active: 'boolean' },
+    optional: { reason: 'string', heat: 'number' },
+  },
+  'combat:playerDamaged': {
+    required: { amount: 'number', health: 'number' },
+    optional: { armor: 'number' },
+  },
+  'combat:playerRespawned': {
+    required: { location: 'string', fee: 'number' },
+    optional: {},
+  },
+  'vehicle:collision': {
+    required: { impact: 'number' },
+    optional: { vehicleId: 'string' },
+  },
+  'vehicle:entered': {
+    required: { vehicleId: 'string' },
+    optional: { mode: 'string' },
+  },
+  'vehicle:exited': {
+    required: { vehicleId: 'string' },
+    optional: { mode: 'string' },
+  },
+  'economy:transaction': {
+    required: { delta: 'number', balance: 'number', reason: 'string' },
+    optional: { key: 'string' },
+  },
+  'pickup:collected': {
+    required: { pickupId: 'string', kind: 'string' },
+    optional: { added: 'number' },
+  },
+  'save:completed': {
+    required: { slotId: 'string', schemaVersion: 'number' },
+    optional: {},
+  },
+  'game:paused': {
+    required: { paused: 'boolean' },
+    optional: { reason: 'string' },
+  },
+});
+
+function isDevEnvironment() {
+  try {
+    return typeof import.meta !== 'undefined' && import.meta.env ? Boolean(import.meta.env.DEV) : true;
+  } catch {
+    return true;
+  }
+}
+
+function checkFieldType(value, expectedType) {
+  if (expectedType === 'number') return typeof value === 'number' && Number.isFinite(value);
+  if (expectedType === 'string') return typeof value === 'string';
+  if (expectedType === 'boolean') return typeof value === 'boolean';
+  return typeof value === expectedType;
+}
+
 export class EventBus {
-  constructor() {
+  constructor(options = {}) {
     this.listeners = new Map();
+    this.strictValidation = options.strict !== undefined ? Boolean(options.strict) : isDevEnvironment();
+    this.violations = [];
+  }
+
+  validatePayload(type, payload) {
+    if (typeof type !== 'string' || !type) {
+      return { valid: false, reason: 'Event type must be a non-empty string' };
+    }
+    const contract = EVENT_CONTRACTS[type];
+    if (!contract) {
+      return { valid: false, reason: `Undeclared event type: ${type}` };
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return { valid: false, reason: `Payload for "${type}" must be an object` };
+    }
+    for (const [key, expectedType] of Object.entries(contract.required || {})) {
+      if (!Object.prototype.hasOwnProperty.call(payload, key) || !checkFieldType(payload[key], expectedType)) {
+        return {
+          valid: false,
+          reason: `Event "${type}" missing or invalid required field "${key}" (expected ${expectedType})`,
+        };
+      }
+    }
+    for (const [key, expectedType] of Object.entries(contract.optional || {})) {
+      if (payload[key] !== undefined && payload[key] !== null && !checkFieldType(payload[key], expectedType)) {
+        return {
+          valid: false,
+          reason: `Event "${type}" invalid optional field "${key}" (expected ${expectedType})`,
+        };
+      }
+    }
+    return { valid: true, reason: null };
+  }
+
+  _recordViolation(type, reason, payload) {
+    const entry = {
+      ts: Date.now(),
+      type: String(type || ''),
+      reason,
+      payloadType: payload === null ? 'null' : typeof payload,
+    };
+    this.violations.push(entry);
+    if (this.violations.length > MAX_VIOLATIONS) {
+      this.violations.splice(0, this.violations.length - MAX_VIOLATIONS);
+    }
+    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+      console.warn(`[EventBus Contract Violation] ${reason}`);
+    }
+    return entry;
   }
 
   on(type, handler) {
+    if (this.strictValidation && !EVENT_CONTRACTS[type]) {
+      this._recordViolation(type, `Subscribed to undeclared event "${type}"`, null);
+    }
     if (!this.listeners.has(type)) this.listeners.set(type, new Set());
     this.listeners.get(type).add(handler);
     return () => this.off(type, handler);
@@ -15,9 +159,25 @@ export class EventBus {
   }
 
   emit(type, payload) {
+    if (this.strictValidation) {
+      const check = this.validatePayload(type, payload);
+      if (!check.valid) {
+        this._recordViolation(type, check.reason, payload);
+        return false;
+      }
+    }
     const set = this.listeners.get(type);
-    if (!set) return;
+    if (!set) return true;
     for (const handler of [...set]) handler(payload);
+    return true;
+  }
+
+  getViolations() {
+    return this.violations.slice();
+  }
+
+  clearViolations() {
+    this.violations.length = 0;
   }
 
   clear() {

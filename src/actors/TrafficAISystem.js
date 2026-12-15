@@ -20,6 +20,10 @@ export class TrafficAISystem {
     this.rng = new SeededRandom(seed);
     this.grid = new SpatialGrid2D(16);
     this._queryOut = [];
+    this._pedQueryOut = [];
+    this._honksScratch = [];
+    this._tVelScratch = new THREE.Vector3();
+    this._stopPosScratch = new THREE.Vector3();
     this.cars = [];
     this.lanes = buildRoadNetwork(252, 30, 6);
     this.protectedVehicles = new Map();
@@ -181,7 +185,8 @@ export class TrafficAISystem {
     this.rebuildGrid();
     this.metrics.yields = 0;
     this.metrics.redStops = 0;
-    const honks = [];
+    const honks = this._honksScratch;
+    honks.length = 0;
 
     const maxActive = activeCount !== null ? activeCount : this.cars.length;
 
@@ -216,16 +221,21 @@ export class TrafficAISystem {
         }
       } else {
         // Already inside the physical intersection asphalt (+/- 6.5m) -> clear through instead of freezing on yellow/red
-        const currentlyInside = this.junctions.some(
-          (j) => Math.abs(t.position.x - j.x) < 6.5 && Math.abs(t.position.z - j.z) < 6.5,
-        );
+        let currentlyInside = false;
+        for (let jIdx = 0; jIdx < this.junctions.length; jIdx++) {
+          const j = this.junctions[jIdx];
+          if (Math.abs(t.position.x - j.x) < 6.5 && Math.abs(t.position.z - j.z) < 6.5) {
+            currentlyInside = true;
+            break;
+          }
+        }
         const ahead = !currentlyInside
-          ? junctionAhead(t.position, t.dir, { axis: t.axis, lane: t.lane, dir: t.dir }, this.junctions, 28)
+          ? junctionAhead(t.position, t.dir, t, this.junctions, 28)
           : null;
 
         if (ahead) {
           const { junction, dist } = ahead;
-          const lightAllows = lightAllowsLane(junction, { axis: t.axis, lane: t.lane, dir: t.dir });
+          const lightAllows = lightAllowsLane(junction, t);
           if (!lightAllows && dist <= 13.5 && dist >= 6.5) {
             mustStop = true;
             this.metrics.redStops++;
@@ -294,8 +304,13 @@ export class TrafficAISystem {
             t.position.x + Math.sin(t.yaw) * 4.5,
             t.position.z + Math.cos(t.yaw) * 4.5,
             3.2,
+            this._pedQueryOut,
           );
-          if (nearPeds.some((p) => !p.dead)) {
+          let pedInPath = false;
+          for (let pIdx = 0; pIdx < nearPeds.length; pIdx++) {
+            if (!nearPeds[pIdx].dead) { pedInPath = true; break; }
+          }
+          if (pedInPath) {
             speed = 0;
             blockedByObstacle = true;
             t.braking = true;
@@ -308,7 +323,7 @@ export class TrafficAISystem {
           t.state = AI_STATES.IDLE;
           t.blockedTimer = 0;
           if (ahead) {
-            const stopPos = stopLinePos(t.position, ahead.junction, { axis: t.axis, lane: t.lane, dir: t.dir }, t.dir);
+            const stopPos = stopLinePos(t.position, ahead.junction, t, t.dir, this._stopPosScratch);
             const dx2 = stopPos.x - t.position.x;
             const dz2 = stopPos.z - t.position.z;
             if (Math.hypot(dx2, dz2) > 1.2) {
@@ -347,7 +362,7 @@ export class TrafficAISystem {
       t.speed = speed;
       if (t.axis === 'x') t.position.x += speed * t.dir * safeDt;
       else t.position.z += speed * t.dir * safeDt;
-      wrapPosition(t.position, { axis: t.axis, lane: t.lane, dir: t.dir }, 236);
+      wrapPosition(t.position, t, 236);
       t.position.y = 0;
 
       if (t.targetPos) {
@@ -365,7 +380,7 @@ export class TrafficAISystem {
 
       // Momentum impulse vs player vehicle
       if (inVehicle && physics && playerCar && playerVelVec) {
-        const tVel = v3(t.axis === 'x' ? t.speed * t.dir : 0, 0, t.axis === 'z' ? t.speed * t.dir : 0);
+        const tVel = this._tVelScratch.set(t.axis === 'x' ? t.speed * t.dir : 0, 0, t.axis === 'z' ? t.speed * t.dir : 0);
         const impact = physics.resolveCircleImpulse(
           playerCar.position, playerVelVec, playerMass, 1.55,
           t.position, tVel, 1.1, 1.55, 0.45,

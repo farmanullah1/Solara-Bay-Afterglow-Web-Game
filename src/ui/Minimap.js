@@ -163,7 +163,10 @@ export class Minimap {
 
     // Active mission checkpoint
     if (missionState.isActive()) {
-      const target = missionState.state.checkpoints[missionState.state.index];
+      const idx = missionState.state?.index || 0;
+      const target = (Array.isArray(checkpoints) ? checkpoints[idx] : null)
+        || missionState.objectives?.[idx]?.position
+        || missionState.state?.checkpoints?.[idx];
       if (target) {
         ctx.beginPath();
         ctx.arc(target.x * s, target.z * s, 5, 0, Math.PI * 2);

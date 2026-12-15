@@ -4,6 +4,8 @@ export class HUD {
   constructor(ui) {
     this.ui = ui;
     this._cache = Object.create(null);
+    this._damagePool = [];
+    this._damageCursor = 0;
   }
 
   _setText(key, el, text) {
@@ -27,7 +29,7 @@ export class HUD {
     el.style.background = bgStr;
   }
 
-  update(playerState, carState, missionState, district, weaponDisplay = null) {
+  update(playerState, carState, missionState, district, weaponDisplay = null, activityHud = null) {
     const { ui } = this;
     this._setText('cash', ui.cash, `$${Math.round(playerState.cash).toLocaleString('en-US')}`);
     if (ui.weaponValue && weaponDisplay) {
@@ -84,6 +86,8 @@ export class HUD {
     this._setText('mapDistrict', ui.mapDistrict, district);
     if (missionState.active) {
       this._setText('mCount', ui.missionCount, `ACTIVE JOB · ${Math.ceil(missionState.getTimeLeft())} SEC LEFT`);
+    } else {
+      this.updateMission(missionState, activityHud);
     }
   }
 
@@ -159,19 +163,27 @@ export class HUD {
     }
   }
 
-  updateMission(missionState) {
+  updateMission(missionState, activityHud = null) {
     const { ui } = this;
     const def = missionState.getDefinition();
     if (!missionState.isActive()) {
-      this._setText('mTitle', ui.missionTitle, missionState.isCompleted() ? 'THE CITY IS STILL YOURS' : 'THE CITY IS YOURS');
-      this._setText('mCopy', ui.missionCopy, missionState.isCompleted()
-        ? 'Take another lap, explore the marina or save your progress.'
-        : 'Explore the waterfront. Find the orange coupe or take a walk.');
-      this._setWidth('mProg', ui.missionProgress, missionState.isCompleted() ? '100%' : '0%');
-      this._setText('mCount', ui.missionCount, missionState.isCompleted() ? `${missionState.state.completed} JOB COMPLETE · FREE ROAM` : 'FREE ROAM · NO ACTIVE JOB');
+      if (activityHud) {
+        this._setText('mTitle', ui.missionTitle, activityHud.title);
+        this._setText('mCopy', ui.missionCopy, `Checkpoint ${activityHud.index + 1} of ${activityHud.total}. Follow the teal beacon.`);
+        this._setWidth('mProg', ui.missionProgress, `${(activityHud.progress * 100).toFixed(1)}%`);
+        this._setText('mCount', ui.missionCount, `SIDE ACTIVITY · ${Math.ceil(activityHud.timeLeft)} SEC LEFT`);
+      } else {
+        this._setText('mTitle', ui.missionTitle, missionState.isCompleted() ? 'THE CITY IS STILL YOURS' : 'THE CITY IS YOURS');
+        this._setText('mCopy', ui.missionCopy, missionState.isCompleted()
+          ? 'Take another lap, explore the marina or save your progress.'
+          : 'Explore the waterfront. Find the orange coupe or take a walk.');
+        this._setWidth('mProg', ui.missionProgress, missionState.isCompleted() ? '100%' : '0%');
+        this._setText('mCount', ui.missionCount, missionState.isCompleted() ? `${missionState.state.completed} JOB COMPLETE · FREE ROAM` : 'FREE ROAM · NO ACTIVE JOB');
+      }
     } else {
+      const curObj = typeof missionState.getCurrentObjective === 'function' ? missionState.getCurrentObjective() : null;
       this._setText('mTitle', ui.missionTitle, def ? def.title : 'MISSION');
-      this._setText('mCopy', ui.missionCopy, `Reach checkpoint ${missionState.state.index + 1} of ${missionState.objectives.length}. Keep moving and watch the road.`);
+      this._setText('mCopy', ui.missionCopy, curObj?.label || `Reach checkpoint ${missionState.state.index + 1} of ${missionState.objectives.length}. Keep moving and watch the road.`);
       this._setWidth('mProg', ui.missionProgress, `${(missionState.getProgress() * 100).toFixed(1)}%`);
       this._setText('mCount', ui.missionCount, `ACTIVE JOB · ${Math.ceil(missionState.getTimeLeft())} SEC LEFT`);
     }
@@ -211,17 +223,33 @@ export class HUD {
 
   showDamageNumber(amount, _position, isPlayer = false) {
     const { ui } = this;
-    const el = document.createElement('div');
+    const container = ui && ui.damageNumbers;
+    if (!container || typeof document === 'undefined') return;
+    if (this._damagePool.length === 0) {
+      for (let i = 0; i < 12; i++) {
+        const node = document.createElement('div');
+        node.style.display = 'none';
+        container.appendChild(node);
+        this._damagePool.push({ el: node, timer: null });
+      }
+    }
+    const slot = this._damagePool[this._damageCursor];
+    this._damageCursor = (this._damageCursor + 1) % this._damagePool.length;
+    if (slot.timer) window.clearTimeout(slot.timer);
+    const el = slot.el;
     el.className = `damage-number ${isPlayer ? 'player' : 'target'}`;
     el.textContent = `-${Math.round(amount)}`;
-    ui.damageNumbers.appendChild(el);
-    const cx = window.innerWidth / 2;
-    const cy = window.innerHeight / 2;
+    const cx = (typeof window !== 'undefined' ? window.innerWidth : 1280) * 0.5;
+    const cy = (typeof window !== 'undefined' ? window.innerHeight : 720) * 0.5;
     const jx = (Math.random() - 0.5) * 60;
     const jy = (Math.random() - 0.5) * 60;
     el.style.left = `${cx + jx}px`;
     el.style.top = `${cy + jy}px`;
-    window.setTimeout(() => el.remove(), 1200);
+    el.style.display = 'block';
+    slot.timer = window.setTimeout(() => {
+      el.style.display = 'none';
+      slot.timer = null;
+    }, 1200);
   }
 
   showCombatHit(hit) {

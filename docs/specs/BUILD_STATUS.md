@@ -1,29 +1,25 @@
 # Build and verification status
 
-**Status record date:** 7 December 2026  
-**Executable build:** 0.1.0 vertical slice  
-**Planning specification:** V5.0 (includes V1–V4 and V5 remaining-gap closure addenda)  
-**Overall:** expanded design/documentation package; full game is not implemented.
+**Status record date:** 14 December 2026  
+**Executable build:** `sb-afterglow-v6-0.1.0` vertical slice  
+**Planning specification:** V5.0 / V6 vertical-slice integration  
+**Overall:** Playable vertical-slice MVP verified with 51 automated tests, Vite production bundle (`116` modules), and asset manifest integrity check; live hardware-GPU profiling and post-refactor Playwright browser smoke remain blocked in this headless container.
 
 ## 1. Verification performed for this handoff
 
 | Check | Result | Evidence / limitation |
 |---|---|---|
-| JavaScript syntax | PASS | `node --check src/main.js` completed with exit code 0. |
-| Package JSON parse | PASS | `package.json` parses as JSON. |
-| Asset manifest integrity | PASS | `python tools/validate_project_assets.py` confirms all 11 listed visual assets exist, byte sizes and SHA-256 values match, and SVG XML parses. |
-| SVG XML | PASS | All included SVG assets are parsed by the asset validator. |
-| Markdown local links | PASS for checked top-level set | Local links in the top-level project Markdown were checked. Repeat after edits; this is not a semantic review. |
-| ZIP integrity | PASS | `unzip -t SOLARA_BAY_WEB_GAME_STARTER_V4.zip` reported no errors. |
-| npm dependency install | VERIFIED | `npm install` completed successfully; 17 packages, 0 vulnerabilities. `node_modules/` present. |
-| npm lockfile | PRESENT | `package-lock.json` exists at repo root. |
-| Vite production build | VERIFIED | `npm run build` succeeds; 65 modules transformed, output in `dist/`. |
-| Live browser gameplay | BLOCKED (latest pass) | Dev server already running at `http://localhost:5173/`; Chrome DevTools MCP could not attach because `DevToolsActivePort` was not present. |
-| Controller and display testing | PARTIAL | Keyboard + mouse confirmed working (WASD move/drive, Shift sprint, F enter/exit vehicle, E interact, M map, / settings, Esc pause, P save, Space dialogue, R melee). Gamepad, touch, and ultrawide/high-refresh not tested. Canvas uses outline:none (no focus ring). Player spawn position validated against building collision before game start to prevent spawning inside buildings. |
-| Performance profiling | PARTIAL | `npm run build` succeeds (67 modules, ~746KB main bundle gzipped to ~190KB). Dev server starts at http://localhost:5173/ with zero console errors. No hardware-specific p50/p95/p99 frame-time data captured (Chrome DevTools performance recording not available in this environment). |
-| Accessibility / localization | PARTIAL | body.high-contrast filter and body.reduced-motion CSS classes implemented. Settings toggles for subtitles, high contrast, reduced motion, UI scale, and pixel ratio all functional and persisted to localStorage. ARIA labels on canvas, pause button, HUD live region, and wanted row. No formal ARIA audit or RTL testing performed. |
-| Production build | VERIFIED | `npm run build` succeeds (66 modules), `npm run preview` starts successfully. |
-| Release notes | COMPLETE | `RELEASE_NOTES.md` created with feature list, technical details, known issues.
+| JavaScript syntax | PASS | `for f in $(find src tests -name '*.js'); do node --check "$f" || exit 1; done` exited 0 across all `src/` and `tests/` files. |
+| Automated unit, contract & golden tests | PASS | `npm test` (`node --test tests/*.test.js`): `51 / 51` passed (including Section 14 `EventBus`/`DayNight`/`Wanted`/`Input`/`SaveManager` contracts & 5 seeded golden scenarios). |
+| Package JSON parse | PASS | `package.json` parses cleanly; `npm` lock/dependencies present. |
+| Asset manifest integrity | PASS | `python3 tools/validate_project_assets.py` confirms all 11 visual assets exist, byte sizes & SHA-256 hashes match, and SVG XML parses. |
+| Vite production build | PASS | `npm run build` succeeds (`116` modules transformed, output in `dist/`). |
+| Static storage audit | PASS | Verified `localStorage` is referenced only inside `src/persistence/SaveManager.js` (automated test #50). |
+| Live browser gameplay (current build) | BLOCKED | Playwright is not installed in this container; prior Dec 14 SwiftShader Chromium capture is recorded in `docs/performance-gate-report.md` (7 scenarios + soak pass under Schema v2). |
+| Hardware GPU profiling | NOT RUN | Container provides SwiftShader CPU rasterizer only (`20–23 FPS` composite loop); 60 FPS hardware GPU timings remain unverified. |
+| Controller and display testing | PARTIAL | Unit-verified remappable keybinds (`InputManager`), `#touch-look-zone` multi-touch drag (`TouchControls`), and gamepad deadzone/sensitivity calibration (`MenuFocusManager`); physical gamepad/touch hardware & ultrawide/high-refresh QA remain pending. |
+| Accessibility / localization | PARTIAL | High contrast, reduced motion, configurable subtitle size/opacity/speaker labels, UI scale, ARIA dialog roles, and `MenuFocusManager` focus traps implemented; formal screen-reader & RTL localization remain pending. |
+| Release notes | COMPLETE | Updated `docs/specs/RELEASE_NOTES.md`, `agent.md`, and `README.md`. |
 
 ## 2. Actual implementation baseline
 
@@ -60,34 +56,17 @@ Build 0.1 source includes:
 - Procedural Web Audio API audio (engine pitch by speed, siren tones, impact collisions, UI beeps; AudioContext starts on first gesture).
 - Audio system (AudioManager): audio buses (music/radio/ambience/sfx/vehicle/ui) with independent volume/mute, original procedural music and radio stations, spatial ambience zones with distance attenuation, ducking for SFX, mix settings persisted to localStorage.
 - Radio/music track selection in settings panel.
-- HUD, minimap, pause/completion UI and a localStorage save.
-- Adaptive pixel ratio behaviour.
+- Multi-slot IndexedDB persistence (`SaveManager.js`, Schema v3: `autosave`, `slot1`–`slot3`, rotating backups, fragile-transition autosave locks, strict JSON import/export, and centralized client preference helpers).
+- Typed `EventBus` contract enforcement (`EVENT_CONTRACTS`), `DayNightSystem` single-owner atmosphere, `WantedSystem` heat suppression/force contracts (`suppressHeat`, `clearHeatSuppression`, `forceHeat`), and semantic `InputManager` intents (`moveAxes`, `crouchHeld`, `proneHeld`, `pitchDownHeld`).
+- Hitscan ranged weapons (`Service Pistol`, `Compact SMG`, `Marksman Rifle`), melee combos, cover/suppression, pooled decals/muzzle flashes/ragdolls, clinic/safehouse death respawn, precinct arrest + vehicle impound, 7 replayable side activities, world pickups (`PickupSystem`), food/clinic items, remappable keybindings, `#touch-look-zone` camera drag, and gamepad deadzone/sensitivity calibration.
 
-All updated modules pass `node --check` and `npm run build` (65 modules). Live browser DevTools re-verification is pending Chrome remote debugging setup.
+All modules pass `node --check`, `npm test` (`51/51`), `npm run build` (`116` modules), and `python3 tools/validate_project_assets.py`. Live browser re-smoke and hardware-GPU profiling remain pending outside this headless container.
 
-## 3. Designed but not yet implemented
+## 3. Still pending / deferred items
 
-The following are design targets, not delivered features:
-
-- Full seven-district city and curated interiors.
-- Full player movement/life/health/recovery and animation graphs.
-- Production character rigs, facial animation, vehicle models, animation clips and PBR environment assets.
-- Full vehicle catalogue, realistic/arcade-tuned physics framework, damage, garages, dealerships and ownership.
-- Full traffic graph, NPC schedules, civilian perception and crowd LOD.
-- Complete witness/police escalation and emergency service behaviours.
-- Combat, stealth, weapon inventory, enemies and equipment.
-- Full campaign, narrative state, objective graph, dialogue, cinematics and mission validator.
-- Side activity catalogue, local achievements, challenges and completion tracker.
-- Economy, balanced rewards, stores, properties, businesses and transaction ledger.
-- Swimming, boats and aircraft (aircraft only if robust flight is verified).
-- World schedules, dynamic events, weather and authored environmental interactions.
-- Complete audio, original radio, voice, spatial ambience and cinematic mix.
-- Full map, phone, journal, onboarding, settings and every UI state.
-- Multi-slot IndexedDB saves, migrations, backups, import/export and recovery.
-- Browser security/CSP deployment hardening, full browser compatibility and offline/PWA behaviour.
-- Accessibility and localization implementation, including any real RTL support.
-- Developer overlays, content validators, automated unit/integration/browser tests and CI pipeline.
-- Photo mode/replay polish, production asset library and release QA.
+- Production studio voice-over (`voice/*.ogg`), recorded radio stems (`radio/*.ogg`), and external rigged GLB character models (`public/assets/characters/player_rig.glb` marked `PENDING` in `ASSET_LICENSES.md`).
+- Hardware GPU profiling on mid-range desktop and mobile browsers (`60 FPS` target validation across `PostProcessor` presets).
+- Real screen-reader audit, localization / RTL support, CI workflow automation, and public legal/age-rating review before any public release.
 
 ## 4. V3/V3.1 planning deliverables added
 

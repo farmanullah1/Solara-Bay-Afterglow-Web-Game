@@ -6,6 +6,13 @@ const UP = new THREE.Vector3(0, 1, 0);
 const _quat = new THREE.Quaternion();
 const _dir = new THREE.Vector3();
 const _mid = new THREE.Vector3();
+const _fireDir = new THREE.Vector3();
+const _negDir = new THREE.Vector3();
+const _probe = new THREE.Vector3();
+const _center = new THREE.Vector3();
+const _bestPoint = new THREE.Vector3();
+const _bestNormal = new THREE.Vector3();
+const _propImpulse = new THREE.Vector3();
 
 function raySphereIntersect(origin, dir, center, radius, maxRange) {
   const ocX = origin.x - center.x;
@@ -178,12 +185,15 @@ export class BulletSystem {
     reducedMotion = false,
     spawnFlash = true,
   }) {
-    const dir = direction.clone().normalize();
-    let bestHit = {
+    const dir = _fireDir.copy(direction).normalize();
+    _negDir.copy(dir).negate();
+    _bestPoint.copy(origin).addScaledVector(dir, maxRange);
+    _bestNormal.copy(_negDir);
+    const bestHit = {
       type: 'none',
       distance: maxRange,
-      point: origin.clone().addScaledVector(dir, maxRange),
-      normal: dir.clone().negate(),
+      point: _bestPoint,
+      normal: _bestNormal,
       target: null,
     };
 
@@ -198,26 +208,31 @@ export class BulletSystem {
       );
       if (rHit && rHit.distance < bestHit.distance) {
         const isProp = rHit.owner && rHit.owner.ownerType === 'prop';
-        bestHit = {
-          type: isProp ? 'prop' : 'world',
-          distance: rHit.distance,
-          point: rHit.point,
-          normal: rHit.normal,
-          target: isProp ? rHit.owner.ownerRef : null,
-        };
+        bestHit.type = isProp ? 'prop' : 'world';
+        bestHit.distance = rHit.distance;
+        _bestPoint.copy(rHit.point);
+        _bestNormal.copy(rHit.normal);
+        bestHit.target = isProp ? rHit.owner.ownerRef : null;
       }
     } else if (worldBuilder && typeof worldBuilder.collidesWithBuildings === 'function') {
       // Analytic ray march fallback against building AABBs when pre-WASM
       const step = 1.25;
-      const probe = new THREE.Vector3();
       for (let d = 1.0; d <= maxRange; d += step) {
-        probe.copy(origin).addScaledVector(dir, d);
-        if (probe.y <= 0) {
-          bestHit = { type: 'world', distance: d, point: new THREE.Vector3(probe.x, 0.02, probe.z), normal: new THREE.Vector3(0, 1, 0), target: null };
+        _probe.copy(origin).addScaledVector(dir, d);
+        if (_probe.y <= 0) {
+          bestHit.type = 'world';
+          bestHit.distance = d;
+          _bestPoint.set(_probe.x, 0.02, _probe.z);
+          _bestNormal.set(0, 1, 0);
+          bestHit.target = null;
           break;
         }
-        if (worldBuilder.collidesWithBuildings(probe, 0.2, { allowWater: true, y: probe.y })) {
-          bestHit = { type: 'world', distance: d, point: probe.clone(), normal: dir.clone().negate(), target: null };
+        if (worldBuilder.collidesWithBuildings(_probe, 0.2, { allowWater: true, y: _probe.y })) {
+          bestHit.type = 'world';
+          bestHit.distance = d;
+          _bestPoint.copy(_probe);
+          _bestNormal.copy(_negDir);
+          bestHit.target = null;
           break;
         }
       }
@@ -230,14 +245,11 @@ export class BulletSystem {
         if (!p || p.destroyed) continue;
         const d = raySphereIntersect(origin, dir, p.pos, p.radius + 0.12, bestHit.distance);
         if (d !== null && d < bestHit.distance) {
-          const hitPt = origin.clone().addScaledVector(dir, d);
-          bestHit = {
-            type: 'prop',
-            distance: d,
-            point: hitPt,
-            normal: hitPt.clone().sub(p.pos).normalize(),
-            target: p,
-          };
+          bestHit.type = 'prop';
+          bestHit.distance = d;
+          _bestPoint.copy(origin).addScaledVector(dir, d);
+          _bestNormal.copy(_bestPoint).sub(p.pos).normalize();
+          bestHit.target = p;
         }
       }
     }
@@ -246,11 +258,14 @@ export class BulletSystem {
     for (let i = 0; i < npcs.length; i++) {
       const npc = npcs[i];
       if (!npc || npc.dead) continue;
-      const center = new THREE.Vector3(npc.position.x, npc.position.y + 0.95, npc.position.z);
-      const d = raySphereIntersect(origin, dir, center, 0.55, bestHit.distance);
+      _center.set(npc.position.x, npc.position.y + 0.95, npc.position.z);
+      const d = raySphereIntersect(origin, dir, _center, 0.55, bestHit.distance);
       if (d !== null && d < bestHit.distance) {
-        const hitPt = origin.clone().addScaledVector(dir, d);
-        bestHit = { type: 'npc', distance: d, point: hitPt, normal: dir.clone().negate(), target: npc };
+        bestHit.type = 'npc';
+        bestHit.distance = d;
+        _bestPoint.copy(origin).addScaledVector(dir, d);
+        _bestNormal.copy(_negDir);
+        bestHit.target = npc;
       }
     }
 
@@ -258,11 +273,14 @@ export class BulletSystem {
     for (let i = 0; i < policeUnits.length; i++) {
       const unit = policeUnits[i];
       if (!unit || unit.state === 'idle' || !unit.mesh) continue;
-      const center = new THREE.Vector3(unit.mesh.position.x, unit.mesh.position.y + 0.95, unit.mesh.position.z);
-      const d = raySphereIntersect(origin, dir, center, 1.55, bestHit.distance);
+      _center.set(unit.mesh.position.x, unit.mesh.position.y + 0.95, unit.mesh.position.z);
+      const d = raySphereIntersect(origin, dir, _center, 1.55, bestHit.distance);
       if (d !== null && d < bestHit.distance) {
-        const hitPt = origin.clone().addScaledVector(dir, d);
-        bestHit = { type: 'police', distance: d, point: hitPt, normal: dir.clone().negate(), target: unit };
+        bestHit.type = 'police';
+        bestHit.distance = d;
+        _bestPoint.copy(origin).addScaledVector(dir, d);
+        _bestNormal.copy(_negDir);
+        bestHit.target = unit;
       }
     }
 
@@ -271,11 +289,14 @@ export class BulletSystem {
       const v = vehicles[i];
       const vPos = v && (v.position || v.mesh?.position);
       if (!vPos) continue;
-      const center = new THREE.Vector3(vPos.x, (vPos.y || 0) + 0.85, vPos.z);
-      const d = raySphereIntersect(origin, dir, center, 1.65, bestHit.distance);
+      _center.set(vPos.x, (vPos.y || 0) + 0.85, vPos.z);
+      const d = raySphereIntersect(origin, dir, _center, 1.65, bestHit.distance);
       if (d !== null && d < bestHit.distance) {
-        const hitPt = origin.clone().addScaledVector(dir, d);
-        bestHit = { type: 'vehicle', distance: d, point: hitPt, normal: dir.clone().negate(), target: v };
+        bestHit.type = 'vehicle';
+        bestHit.distance = d;
+        _bestPoint.copy(origin).addScaledVector(dir, d);
+        _bestNormal.copy(_negDir);
+        bestHit.target = v;
       }
     }
 
@@ -292,7 +313,8 @@ export class BulletSystem {
         this.particles.emitSparks(bestHit.point, this.visualIntensity);
       }
       if (bestHit.type === 'prop' && bestHit.target && this.physics) {
-        this.physics.applyImpulseToProp(bestHit.target, dir.clone().multiplyScalar(impulse), damage);
+        _propImpulse.copy(dir).multiplyScalar(impulse);
+        this.physics.applyImpulseToProp(bestHit.target, _propImpulse, damage);
       }
     }
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 const TEMP_VEL = new THREE.Vector3();
+const TEMP_JITTER = new THREE.Vector3();
 const TEMP_QUAT = new THREE.Quaternion();
 const TEMP_SCALE = new THREE.Vector3();
 const ZERO_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -90,7 +91,7 @@ export class DebrisPool {
   spawnBurst(x, y, z, impulseDir, count = 6, color = 0xc8a477) {
     const clampedCount = Math.min(count, this.max);
     for (let i = 0; i < clampedCount; i++) {
-      const jitter = new THREE.Vector3(
+      TEMP_JITTER.set(
         (impulseDir?.x || 0) + (Math.random() - 0.5) * 2.2,
         0.5 + Math.random() * 1.4,
         (impulseDir?.z || 0) + (Math.random() - 0.5) * 2.2,
@@ -99,7 +100,7 @@ export class DebrisPool {
         x + (Math.random() - 0.5) * 0.45,
         y + 0.25 + Math.random() * 0.45,
         z + (Math.random() - 0.5) * 0.45,
-        jitter,
+        TEMP_JITTER,
         4.5 + Math.random() * 4.5,
         0.85,
         color,

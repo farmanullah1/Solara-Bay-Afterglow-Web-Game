@@ -1,12 +1,29 @@
-import { getVehiclePrice, getPaintColor, getVehicleUpgrade, getSafehouse, getFaction } from '../../data/economy/shop-catalog.js';
+import { getVehiclePrice, getPaintColor, getVehicleUpgrade, getSafehouse, getFaction, getFoodItem } from '../../data/economy/shop-catalog.js';
 import { getVehicleDef } from '../../data/vehicles/vehicle-catalog.js';
+import { eventBus } from '../../app/EventBus.js';
 
 export const IMPOUND_RELEASE_FEE = 350;
+const MAX_LEDGER_ENTRIES = 100;
+
+export const DEFAULT_UNLOCKED_DISTRICTS = [
+  'district.marina-crescent',
+  'district.old-lantern',
+  'district.palmetto-heights',
+  'district.breakwater-works',
+  'district.glassline',
+  'district.sunfield',
+  'district.coral-keys',
+];
 
 export class EconomySystem {
   constructor() {
     // Player wallet
     this.cash = 2450;
+
+    // Atomic money transaction ledger + idempotent reward keys
+    this.ledger = [];
+    this._txSeq = 0;
+    this.rewardOnceKeys = new Set();
 
     // Owned vehicles (defId -> { health, paintId, upgrades: { type: level }, stored, impounded })
     this.ownedVehicles = {
@@ -24,27 +41,165 @@ export class EconomySystem {
     // Reputation by faction id
     this.reputation = {};
 
-    // Unlocked perks
+    // Unlocked perks, story flags, district access, mission ratings & progression stats
     this.unlockedPerks = new Set();
+    this.storyFlags = {};
+    this.unlockedDistricts = new Set(DEFAULT_UNLOCKED_DISTRICTS);
+    this.missionRatings = {};
+    this.stats = {
+      missionsCompleted: 0,
+      activitiesCompleted: 0,
+      totalEarned: 0,
+      totalSpent: 0,
+      arrests: 0,
+      deaths: 0,
+    };
 
     // Version for save migration
-    this.saveVersion = 2;
+    this.saveVersion = 3;
+  }
+
+  _recordTx(delta, reason = 'adjustment', key = null) {
+    this._txSeq++;
+    const entry = {
+      id: `tx.${this._txSeq}`,
+      ts: Date.now(),
+      delta,
+      balance: this.cash,
+      reason: String(reason || 'adjustment').slice(0, 64),
+      key: key ? String(key).slice(0, 80) : null,
+    };
+    this.ledger.push(entry);
+    if (this.ledger.length > MAX_LEDGER_ENTRIES) {
+      this.ledger.splice(0, this.ledger.length - MAX_LEDGER_ENTRIES);
+    }
+    if (delta > 0) this.stats.totalEarned += delta;
+    if (delta < 0) this.stats.totalSpent += Math.abs(delta);
+    eventBus.emit('economy:transaction', {
+      delta,
+      balance: this.cash,
+      reason: entry.reason,
+      ...(entry.key ? { key: entry.key } : {}),
+    });
+    return entry;
+  }
+
+  getLedger() {
+    return this.ledger.slice();
+  }
+
+  hasRewardKey(key) {
+    return typeof key === 'string' && this.rewardOnceKeys.has(key);
   }
 
   // ---- Cash ----
-  addCash(amount) {
-    this.cash = Math.min(this.cash + amount, 999999999);
+  addCash(amount, reason = 'income', key = null) {
+    const clean = Math.max(0, Math.round(Number(amount) || 0));
+    if (key && this.rewardOnceKeys.has(key)) {
+      return this.cash;
+    }
+    if (clean === 0) return this.cash;
+    this.cash = Math.min(this.cash + clean, 999999999);
+    if (key) this.rewardOnceKeys.add(key);
+    this._recordTx(clean, reason, key);
     return this.cash;
   }
 
-  spendCash(amount) {
+  rewardOnce(key, amount, { reason = 'reward', reputation = 0, factionId = 'faction.street-racers', storyFlags = [], unlockDistricts = [] } = {}) {
+    if (typeof key !== 'string' || !key) {
+      return { granted: false, reason: 'invalid_key', cash: this.cash };
+    }
+    if (this.rewardOnceKeys.has(key)) {
+      return { granted: false, reason: 'already_claimed', cash: this.cash };
+    }
+    const cleanAmount = Math.max(0, Math.round(Number(amount) || 0));
+    this.rewardOnceKeys.add(key);
+    if (cleanAmount > 0) {
+      this.cash = Math.min(this.cash + cleanAmount, 999999999);
+      this._recordTx(cleanAmount, reason, key);
+    }
+    if (reputation) {
+      this.changeReputation(factionId, reputation);
+    }
+    for (const flag of storyFlags) {
+      if (typeof flag === 'string' && flag) this.storyFlags[flag] = true;
+    }
+    for (const d of unlockDistricts) {
+      if (typeof d === 'string' && d) this.unlockedDistricts.add(d);
+    }
+    return { granted: true, amount: cleanAmount, cash: this.cash };
+  }
+
+  spendCash(amount, reason = 'purchase', key = null) {
     if (amount < 0) throw new Error('Cannot spend negative cash');
-    if (this.cash < amount) return false;
-    this.cash -= amount;
+    const clean = Math.round(Number(amount) || 0);
+    if (this.cash < clean) return false;
+    this.cash -= clean;
+    if (clean > 0) {
+      this._recordTx(-clean, reason, key);
+    }
     return true;
   }
 
   getCash() { return this.cash; }
+
+  // ---- Food & Medical Services ----
+  buyFoodItem(itemId, currentHealth = 100, currentStamina = 100) {
+    const item = getFoodItem(itemId);
+    if (!item) return { success: false, reason: 'not_found' };
+    const needsHealth = currentHealth < 100 && item.heal > 0;
+    const needsStamina = currentStamina < 100 && item.stamina > 0;
+    if (!needsHealth && !needsStamina) {
+      return { success: false, reason: 'already_full' };
+    }
+    if (!this.spendCash(item.cost, `food:${item.id}`)) {
+      return { success: false, reason: 'insufficient_funds', cost: item.cost };
+    }
+    const newHealth = Math.min(100, currentHealth + item.heal);
+    const newStamina = Math.min(100, currentStamina + (item.stamina || 0));
+    return {
+      success: true,
+      item,
+      cost: item.cost,
+      healed: newHealth - currentHealth,
+      newHealth,
+      newStamina,
+    };
+  }
+
+  // ---- Story Flags & District Access ----
+  setStoryFlag(flag, value = true) {
+    if (typeof flag !== 'string' || !flag) return;
+    this.storyFlags[flag] = Boolean(value);
+  }
+
+  hasStoryFlag(flag) {
+    return Boolean(this.storyFlags[flag]);
+  }
+
+  unlockDistrict(districtId) {
+    if (typeof districtId === 'string' && districtId) {
+      this.unlockedDistricts.add(districtId);
+    }
+  }
+
+  lockDistrict(districtId) {
+    this.unlockedDistricts.delete(districtId);
+  }
+
+  isDistrictUnlocked(districtId) {
+    if (!districtId) return true;
+    return this.unlockedDistricts.has(districtId);
+  }
+
+  recordMissionRating(missionId, rank) {
+    if (!missionId || !rank) return;
+    const order = { S: 4, A: 3, B: 2, C: 1 };
+    const prev = this.missionRatings[missionId];
+    if (!prev || (order[rank] || 0) > (order[prev] || 0)) {
+      this.missionRatings[missionId] = rank;
+    }
+  }
 
   // ---- Vehicles & Garage ----
   ownsVehicle(vehicleId) {
@@ -54,7 +209,7 @@ export class EconomySystem {
   buyVehicle(vehicleId) {
     if (this.ownsVehicle(vehicleId)) return { success: false, reason: 'already_owned' };
     const price = getVehiclePrice(vehicleId);
-    if (!this.spendCash(price)) return { success: false, reason: 'insufficient_funds' };
+    if (!this.spendCash(price, `vehicle:${vehicleId}`)) return { success: false, reason: 'insufficient_funds' };
     const def = getVehicleDef(vehicleId);
     this.ownedVehicles[vehicleId] = {
       health: def.health || 100,
@@ -125,7 +280,7 @@ export class EconomySystem {
     const cur = overrideHealth !== null ? overrideHealth : v.health;
     if (cur >= maxH && !v.impounded) return { success: false, reason: 'already_repaired', cost: 0 };
     const cost = this.getRepairCost(vehicleId, cur) + (v.impounded ? IMPOUND_RELEASE_FEE : 0);
-    if (!this.spendCash(cost)) return { success: false, reason: 'insufficient_funds', cost };
+    if (!this.spendCash(cost, `repair:${vehicleId}`)) return { success: false, reason: 'insufficient_funds', cost };
     v.health = maxH;
     v.impounded = false;
     return { success: true, cost, health: maxH };
@@ -163,7 +318,7 @@ export class EconomySystem {
     const v = this.ownedVehicles[vehicleId];
     if (!v) return { success: false, reason: 'not_owned' };
     if (!v.impounded) return { success: false, reason: 'not_impounded' };
-    if (!this.spendCash(fee)) return { success: false, reason: 'insufficient_funds', fee };
+    if (!this.spendCash(fee, `impound-release:${vehicleId}`)) return { success: false, reason: 'insufficient_funds', fee };
     v.impounded = false;
     v.stored = false;
     v.health = Math.max(40, v.health || 40);
@@ -185,7 +340,7 @@ export class EconomySystem {
     if (!color) return { success: false, reason: 'not_found' };
     const v = this.ownedVehicles[vehicleId];
     if (v && v.paintId === paintId) return { success: false, reason: 'already_owned' };
-    if (!color.owned && color.cost > 0 && !this.spendCash(color.cost)) {
+    if (!color.owned && color.cost > 0 && !this.spendCash(color.cost, `paint:${vehicleId}:${paintId}`)) {
       return { success: false, reason: 'insufficient_funds' };
     }
     if (!this.ownedVehicles[vehicleId]) {
@@ -229,7 +384,7 @@ export class EconomySystem {
     const current = this.getUpgradeLevel(vehicleId, upgradeType);
     if (current >= level) return { success: false, reason: 'already_owned' };
     if (current !== level - 1) return { success: false, reason: 'missing_prerequisite' };
-    if (!this.spendCash(upgrade.cost)) return { success: false, reason: 'insufficient_funds' };
+    if (!this.spendCash(upgrade.cost, `upgrade:${vehicleId}:${upgradeType}:${level}`)) return { success: false, reason: 'insufficient_funds' };
     if (!this.ownedVehicles[vehicleId]) {
       this.ownedVehicles[vehicleId] = { health: getVehicleDef(vehicleId).health || 100, paintId: null, upgrades: {}, stored: false, impounded: false };
     }
@@ -247,7 +402,7 @@ export class EconomySystem {
     const sh = getSafehouse(safehouseId);
     if (!sh) return { success: false, reason: 'not_found' };
     if (this.ownsSafehouse(safehouseId)) return { success: false, reason: 'already_owned' };
-    if (!this.spendCash(sh.cost)) return { success: false, reason: 'insufficient_funds' };
+    if (!this.spendCash(sh.cost, `safehouse:${safehouseId}`)) return { success: false, reason: 'insufficient_funds' };
     this.ownedSafehouses.push(safehouseId);
     (sh.unlocks || []).forEach(p => this.unlockedPerks.add(p));
     return { success: true, cost: sh.cost, unlocks: sh.unlocks };
@@ -279,7 +434,7 @@ export class EconomySystem {
 
   buyOutfit(outfitId, cost = 0) {
     if (this.ownsOutfit(outfitId)) return { success: false, reason: 'already_owned' };
-    if (cost > 0 && !this.spendCash(cost)) return { success: false, reason: 'insufficient_funds' };
+    if (cost > 0 && !this.spendCash(cost, `outfit:${outfitId}`)) return { success: false, reason: 'insufficient_funds' };
     this.ownedOutfits.push(outfitId);
     this.activeOutfit = outfitId;
     return { success: true, cost };
@@ -300,6 +455,8 @@ export class EconomySystem {
     return {
       saveVersion: this.saveVersion,
       cash: this.cash,
+      moneyLedger: this.ledger,
+      rewardOnceKeys: Array.from(this.rewardOnceKeys),
       ownedVehicles: this.ownedVehicles,
       activeVehicleId: this.activeVehicleId,
       ownedSafehouses: this.ownedSafehouses,
@@ -307,12 +464,22 @@ export class EconomySystem {
       activeOutfit: this.activeOutfit,
       reputation: this.reputation,
       unlockedPerks: Array.from(this.unlockedPerks),
+      storyFlags: { ...this.storyFlags },
+      unlockedDistricts: Array.from(this.unlockedDistricts),
+      missionRatings: { ...this.missionRatings },
+      stats: { ...this.stats },
     };
   }
 
   fromSaveData(data) {
     if (!data) return;
     if (Number.isFinite(data.cash)) this.cash = Math.max(0, Math.min(data.cash, 999999999));
+    if (Array.isArray(data.moneyLedger)) {
+      this.ledger = data.moneyLedger.slice(-MAX_LEDGER_ENTRIES);
+    }
+    if (Array.isArray(data.rewardOnceKeys)) {
+      this.rewardOnceKeys = new Set(data.rewardOnceKeys.filter(k => typeof k === 'string'));
+    }
     if (data.ownedVehicles && typeof data.ownedVehicles === 'object') {
       const normalized = {};
       for (const [id, rec] of Object.entries(data.ownedVehicles)) {
@@ -338,6 +505,18 @@ export class EconomySystem {
     if (typeof data.activeOutfit === 'string') this.activeOutfit = data.activeOutfit;
     if (data.reputation) this.reputation = data.reputation;
     if (data.unlockedPerks) this.unlockedPerks = new Set(data.unlockedPerks);
-    this.saveVersion = 2;
+    if (data.storyFlags && typeof data.storyFlags === 'object') {
+      this.storyFlags = { ...data.storyFlags };
+    }
+    if (Array.isArray(data.unlockedDistricts) && data.unlockedDistricts.length > 0) {
+      this.unlockedDistricts = new Set(data.unlockedDistricts.filter(d => typeof d === 'string'));
+    }
+    if (data.missionRatings && typeof data.missionRatings === 'object') {
+      this.missionRatings = { ...data.missionRatings };
+    }
+    if (data.stats && typeof data.stats === 'object') {
+      this.stats = { ...this.stats, ...data.stats };
+    }
+    this.saveVersion = 3;
   }
 }

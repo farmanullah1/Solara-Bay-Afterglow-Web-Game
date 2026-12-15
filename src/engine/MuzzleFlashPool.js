@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { equipmentCatalog } from '../../data/combat/equipment-catalog.js';
+import { equipmentCatalog } from '../data/combat/equipment-catalog.js';
+
+const ZERO_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export class MuzzleFlashPool {
   constructor(scene, maxFlashes = 16) {
@@ -22,7 +24,6 @@ export class MuzzleFlashPool {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     if (this.scene) this.scene.add(this.mesh);
 
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < this.max; i++) {
       this.flashes.push({
         active: false,
@@ -33,10 +34,11 @@ export class MuzzleFlashPool {
         scale: 1,
         color: new THREE.Color(0xffcc66),
       });
-      this.mesh.setMatrixAt(i, zero);
+      this.mesh.setMatrixAt(i, ZERO_MATRIX);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     this._tmpObj = new THREE.Object3D();
+    this._tmpColor = new THREE.Color();
   }
 
   spawn(origin, direction, config) {
@@ -94,15 +96,14 @@ export class MuzzleFlashPool {
       flash.life -= safeDt;
       if (flash.life <= 0) {
         flash.active = false;
-        const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-        this.mesh.setMatrixAt(i, zero);
+        this.mesh.setMatrixAt(i, ZERO_MATRIX);
       } else {
         this._writeMatrix(flash, i);
         if (this.mesh.instanceColor) {
           const progress = 1 - flash.life / Math.max(0.001, flash.maxLife);
           const alpha = Math.max(0, 1 - progress * 2);
-          const color = flash.color.clone().multiplyScalar(alpha);
-          this.mesh.setColorAt(i, color);
+          this._tmpColor.copy(flash.color).multiplyScalar(alpha);
+          this.mesh.setColorAt(i, this._tmpColor);
         }
       }
     }
@@ -143,7 +144,6 @@ export class ImpactEffectPool {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     if (this.scene) this.scene.add(this.mesh);
 
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < this.max; i++) {
       this.effects.push({
         active: false,
@@ -155,10 +155,11 @@ export class ImpactEffectPool {
         color: new THREE.Color(0xffe29a),
         type: 'spark',
       });
-      this.mesh.setMatrixAt(i, zero);
+      this.mesh.setMatrixAt(i, ZERO_MATRIX);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     this._tmpObj = new THREE.Object3D();
+    this._tmpColor = new THREE.Color();
   }
 
   spawn(position, normal, config = {}) {
@@ -257,15 +258,14 @@ export class ImpactEffectPool {
       effect.life -= safeDt;
       if (effect.life <= 0) {
         effect.active = false;
-        const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-        this.mesh.setMatrixAt(i, zero);
+        this.mesh.setMatrixAt(i, ZERO_MATRIX);
       } else {
         this._writeMatrix(effect, i);
         if (this.mesh.instanceColor) {
           const progress = 1 - effect.life / Math.max(0.001, effect.maxLife);
           const alpha = effect.type === 'debris' ? Math.max(0.3, 1 - progress) : Math.max(0, 1 - progress * 1.5);
-          const color = effect.color.clone().multiplyScalar(alpha);
-          this.mesh.setColorAt(i, color);
+          this._tmpColor.copy(effect.color).multiplyScalar(alpha);
+          this.mesh.setColorAt(i, this._tmpColor);
         }
       }
     }

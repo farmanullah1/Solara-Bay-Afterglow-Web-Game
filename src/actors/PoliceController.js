@@ -75,10 +75,21 @@ export class PoliceUnit {
     this.suppressionTimer = 0;
     this.patrolLaneCoord = [-60, -30, 0, 30, 60][index % 5];
     this.patrolDir = index % 2 === 0 ? 1 : -1;
+    this._targetPosVec = new THREE.Vector3();
+    this._lastKnownPosVec = new THREE.Vector3();
+    this._safeDir = new THREE.Vector3();
+    this._toTarget = new THREE.Vector3();
+    this._fwd = new THREE.Vector3();
+    this._next = new THREE.Vector3();
+    this._aim = new THREE.Vector3();
+    this._sweep = new THREE.Vector3();
+    this._wp = new THREE.Vector3();
   }
 
   spawnNear(pos, dir, role = 'pursue') {
-    const safeDir = dir && dir.lengthSq() > 0.001 ? dir.clone().normalize() : v3(0, 0, 1);
+    const safeDir = dir && dir.lengthSq() > 0.001
+      ? this._safeDir.copy(dir).normalize()
+      : this._safeDir.set(0, 0, 1);
     const sideOffset = (this.index % 3 - 1) * 8;
     const distBack = role === 'roadblock' ? 46 : (36 + (this.index % 3) * 6);
     const sx = clamp(pos.x - safeDir.x * distBack - safeDir.z * sideOffset, -112, 112);
@@ -89,8 +100,10 @@ export class PoliceUnit {
     this.state = role;
     this.aiState = role === 'roadblock' ? AI_STATES.PATROL : AI_STATES.CHASE;
     this.velocity = role === 'roadblock' ? 0 : 6;
-    this.targetPos = pos.clone();
-    this.lastKnownPos = pos.clone();
+    this._targetPosVec.copy(pos);
+    this.targetPos = this._targetPosVec;
+    this._lastKnownPosVec.copy(pos);
+    this.lastKnownPos = this._lastKnownPosVec;
     this.searchTimer = 0;
     this.arrestTimer = 0;
     this.roadblockTimer = 0;
@@ -121,20 +134,21 @@ export class PoliceUnit {
     this.hasLOS = res.visible;
     this.lastPerceptionDist = res.distance;
     if (res.visible) {
-      this.lastKnownPos = playerPos.clone();
+      this._lastKnownPosVec.copy(playerPos);
+      this.lastKnownPos = this._lastKnownPosVec;
     }
     return res;
   }
 
   _driveToward(dt, destPos, maxSpeed, turnRate = 1.6, worldBuilder = null) {
-    const toTarget = v3(destPos.x - this.mesh.position.x, 0, destPos.z - this.mesh.position.z);
+    const toTarget = this._toTarget.set(destPos.x - this.mesh.position.x, 0, destPos.z - this.mesh.position.z);
     const distance = toTarget.length();
     if (distance > 1.0) {
       const desiredYaw = Math.atan2(toTarget.x, toTarget.z);
       this.mesh.rotation.y = lerpAngle(this.mesh.rotation.y, desiredYaw, clamp(dt * turnRate, 0, 1));
       this.velocity = Math.min(this.velocity + dt * 7.5, maxSpeed);
-      const forward = v3(Math.sin(this.mesh.rotation.y), 0, Math.cos(this.mesh.rotation.y));
-      const next = this.mesh.position.clone().addScaledVector(forward, this.velocity * dt);
+      const forward = this._fwd.set(Math.sin(this.mesh.rotation.y), 0, Math.cos(this.mesh.rotation.y));
+      const next = this._next.copy(this.mesh.position).addScaledVector(forward, this.velocity * dt);
       if (worldBuilder && worldBuilder.collidesWithBuildings(next, 1.35)) {
         // Steer around corner obstacle rather than sticking
         this.mesh.rotation.y += (this.index % 2 === 0 ? 1 : -1) * 1.9 * dt;
@@ -159,11 +173,12 @@ export class PoliceUnit {
     const suppressionTurnScale = 1 - sup * 0.35;
     const maxSpeed = (14 + heatLevel * 3.1) * speedMulti * suppressionSpeedScale;
 
-    let aimPos = targetPos.clone();
+    const aimPos = this._aim.copy(targetPos);
     if (this.state === 'intercept' && targetVel) {
-      aimPos = aimPos.addScaledVector(targetVel, 0.75);
+      aimPos.addScaledVector(targetVel, 0.75);
     }
-    this.targetPos = aimPos;
+    this._targetPosVec.copy(aimPos);
+    this.targetPos = this._targetPosVec;
     return this._driveToward(dt, aimPos, maxSpeed, 1.65 * this.pursuitAggression * aggMulti * suppressionTurnScale, worldBuilder);
   }
 
@@ -182,12 +197,13 @@ export class PoliceUnit {
     // Sweep circular search pattern around last-known position instead of cheating toward real player pos
     this.searchOrbitAngle += dt * 0.48;
     const radius = 16 + (this.index % 3) * 8;
-    const sweepPoint = v3(
+    const sweepPoint = this._sweep.set(
       clamp(center.x + Math.cos(this.searchOrbitAngle) * radius, -114, 114),
       0,
       clamp(center.z + Math.sin(this.searchOrbitAngle) * radius, -114, 114),
     );
-    this.targetPos = sweepPoint;
+    this._targetPosVec.copy(sweepPoint);
+    this.targetPos = this._targetPosVec;
     this._driveToward(dt, sweepPoint, 11.5, 1.4, worldBuilder);
   }
 
@@ -195,8 +211,9 @@ export class PoliceUnit {
     this.aiState = AI_STATES.PATROL;
     const nextZ = this.mesh.position.z + this.patrolDir * 8.5 * dt;
     if (Math.abs(nextZ) > 102) this.patrolDir *= -1;
-    const wp = v3(this.patrolLaneCoord, 0, clamp(nextZ, -104, 104));
-    this.targetPos = wp;
+    const wp = this._wp.set(this.patrolLaneCoord, 0, clamp(nextZ, -104, 104));
+    this._targetPosVec.copy(wp);
+    this.targetPos = this._targetPosVec;
     this._driveToward(dt, wp, 8.5, 1.2, worldBuilder);
   }
 
@@ -262,6 +279,11 @@ export class PoliceController {
     this.roadblockUnits = 0;
     this.backupTimer = 0;
     this.lastTierInfo = computePerformanceResponseTier({}, 0);
+    this._safeDir = new THREE.Vector3();
+    this._negDir = new THREE.Vector3();
+    this._aheadPos = new THREE.Vector3();
+    this._spawnDir = new THREE.Vector3();
+    this._roadDir = new THREE.Vector3();
   }
 
   addUnit(mesh) {
@@ -294,13 +316,16 @@ export class PoliceController {
   }
 
   spawnRoadblock(pos, dir) {
-    const safeDir = dir && dir.lengthSq() > 0.001 ? dir.clone().normalize() : v3(0, 0, 1);
-    const aheadPos = pos.clone().addScaledVector(safeDir, 52);
+    const safeDir = dir && dir.lengthSq() > 0.001
+      ? this._safeDir.copy(dir).normalize()
+      : this._safeDir.set(0, 0, 1);
+    const aheadPos = this._aheadPos.copy(pos).addScaledVector(safeDir, 52);
     aheadPos.x = clamp(aheadPos.x, -108, 108);
     aheadPos.z = clamp(aheadPos.z, -108, 108);
+    const negDir = this._negDir.copy(safeDir).negate();
     for (const unit of this.units) {
       if (unit.state === 'idle' || unit.state === 'cooldown') {
-        unit.spawnNear(aheadPos, safeDir.clone().negate(), 'roadblock');
+        unit.spawnNear(aheadPos, negDir, 'roadblock');
         unit.mesh.position.copy(aheadPos);
         unit.mesh.rotation.y = Math.atan2(pos.x - aheadPos.x, pos.z - aheadPos.z) + Math.PI * 0.5;
         this.roadblockUnits++;
@@ -318,11 +343,13 @@ export class PoliceController {
     for (const unit of this.units) {
       if (unit.state === 'idle' || unit.state === 'patrol') {
         if (unit.state === 'idle') {
-          unit.spawnNear(pos, v3(-1, 0, 1), 'investigate');
+          this._spawnDir.set(-1, 0, 1);
+          unit.spawnNear(pos, this._spawnDir, 'investigate');
         } else {
           unit.state = 'investigate';
           unit.aiState = AI_STATES.INVESTIGATE;
-          unit.targetPos = pos.clone();
+          unit._targetPosVec.copy(pos);
+          unit.targetPos = unit._targetPosVec;
           unit.investigateTimer = 0;
         }
         return true;
@@ -339,7 +366,11 @@ export class PoliceController {
     const searchPos = lastKnownOrTargetPos || realPos;
 
     // Sync active roadblock count in case units transitioned or deactivated
-    this.roadblockUnits = this.units.filter((u) => u.state === 'roadblock').length;
+    let rbCount = 0;
+    for (let i = 0; i < this.units.length; i++) {
+      if (this.units[i].state === 'roadblock') rbCount++;
+    }
+    this.roadblockUnits = rbCount;
 
     if (heatLevel === 0) {
       let cooldownRemaining = 0;
@@ -383,8 +414,8 @@ export class PoliceController {
       this.backupTimer += dt;
       if (activeCount === 0 || this.backupTimer >= tierInfo.backupCooldown) {
         this.backupTimer = 0;
-        const dir = v3(-1, 0, 1).normalize();
-        this.spawnUnits(tierInfo.maxUnits - activeCount, searchPos, dir);
+        this._spawnDir.set(-1, 0, 1).normalize();
+        this.spawnUnits(tierInfo.maxUnits - activeCount, searchPos, this._spawnDir);
       }
     } else {
       this.backupTimer = 0;
@@ -392,7 +423,9 @@ export class PoliceController {
 
     // Performance-aware roadblocks at Heat 4+
     if (heatLevel >= 4 && this.roadblockUnits < tierInfo.maxRoadblocks && searchPos) {
-      const roadDir = playerVel && playerVel.lengthSq() > 0.5 ? playerVel.clone().normalize() : v3(0, 0, 1);
+      const roadDir = playerVel && playerVel.lengthSq() > 0.5
+        ? this._roadDir.copy(playerVel).normalize()
+        : this._roadDir.set(0, 0, 1);
       if (activeCount < this.units.length) {
         this.spawnRoadblock(searchPos, roadDir);
       }
@@ -478,8 +511,14 @@ export class PoliceController {
       if (unit.state !== 'idle' && unit.state !== 'roadblock') {
         unit.state = 'search';
         unit.aiState = AI_STATES.INVESTIGATE;
-        unit.lastKnownPos = pos ? pos.clone() : unit.lastKnownPos;
-        unit.targetPos = pos ? pos.clone() : null;
+        if (pos) {
+          unit._lastKnownPosVec.copy(pos);
+          unit.lastKnownPos = unit._lastKnownPosVec;
+          unit._targetPosVec.copy(pos);
+          unit.targetPos = unit._targetPosVec;
+        } else {
+          unit.targetPos = null;
+        }
         unit.searchTimer = 0;
       }
     }
