@@ -41,14 +41,17 @@ const waterNormalTex = createWaterNormalMap(256);
 
 const shared = {
   ground: mat(0x636c70, 0.94),
-  road: new THREE.MeshStandardMaterial({
+  road: new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: asphaltTex.map,
     roughnessMap: asphaltTex.roughnessMap,
     bumpMap: asphaltTex.bumpMap,
     bumpScale: 0.035,
-    roughness: 0.65,
+    roughness: 0.68,
     metalness: 0.12,
+    clearcoat: 0.0,
+    clearcoatRoughness: 0.42,
+    reflectivity: 0.85,
   }),
   sidewalk: new THREE.MeshStandardMaterial({
     color: 0xffffff,

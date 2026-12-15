@@ -73,6 +73,11 @@ export class PoliceUnit {
     this.lastPerceptionDist = Infinity;
     this.suppression = 0;
     this.suppressionTimer = 0;
+    this.stagger = 0;
+    this.staggerTimer = 0;
+    this.attackTelegraphTimer = 0;
+    this.attackCooldown = 0;
+    this.telegraphActive = false;
     this.patrolLaneCoord = [-60, -30, 0, 30, 60][index % 5];
     this.patrolDir = index % 2 === 0 ? 1 : -1;
     this._targetPosVec = new THREE.Vector3();
@@ -113,6 +118,11 @@ export class PoliceUnit {
     this.hasLOS = false;
     this.suppression = 0;
     this.suppressionTimer = 0;
+    this.stagger = 0;
+    this.staggerTimer = 0;
+    this.attackTelegraphTimer = 0;
+    this.attackCooldown = 0;
+    this.telegraphActive = false;
     this.mesh.userData.health = 100;
   }
 
@@ -264,6 +274,11 @@ export class PoliceUnit {
     this.pursuitAggression = 1.0;
     this.suppression = 0;
     this.suppressionTimer = 0;
+    this.stagger = 0;
+    this.staggerTimer = 0;
+    this.attackTelegraphTimer = 0;
+    this.attackCooldown = 0;
+    this.telegraphActive = false;
     this.mesh.userData.health = 100;
     const [red, blue] = this.mesh.userData.siren || [];
     if (red) red.visible = false;
@@ -442,6 +457,14 @@ export class PoliceController {
         unit.suppressionTimer = Math.max(0, unit.suppressionTimer - dt);
       } else if (unit.suppression > 0) {
         unit.suppression = Math.max(0, unit.suppression - dt * 0.38);
+      }
+      if (unit.staggerTimer > 0) {
+        unit.staggerTimer = Math.max(0, unit.staggerTimer - dt);
+      } else if (unit.stagger > 0) {
+        unit.stagger = Math.max(0, unit.stagger - dt * 22);
+      }
+      if (unit.attackCooldown > 0) {
+        unit.attackCooldown = Math.max(0, unit.attackCooldown - dt);
       }
 
       const perc = unit.evaluatePerception(realPos, worldBuilder);

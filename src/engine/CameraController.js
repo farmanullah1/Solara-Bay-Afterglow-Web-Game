@@ -109,6 +109,13 @@ export class CameraController {
     return this.shoulderSide;
   }
 
+  setAimFov(fov = 46) {
+    const num = Number(fov);
+    if (Number.isFinite(num) && num >= 22 && num <= 64) {
+      this.aimFov = num;
+    }
+  }
+
   setAiming(aiming) {
     this.aiming = !this.inVehicle && Boolean(aiming);
   }

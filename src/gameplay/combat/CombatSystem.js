@@ -12,6 +12,7 @@ import { BulletDecals } from '../../engine/BulletDecals.js';
 import { BulletSystem } from '../../engine/BulletSystem.js';
 import { getSafehouses } from '../../data/economy/shop-catalog.js';
 import { eventBus } from '../../app/EventBus.js';
+import { attachWeaponToHumanoid, getWeaponMuzzleWorldPosition } from '../../actors/CharacterModel.js';
 
 export const HOSPITAL_SPAWNS = Object.freeze([
   { id: 'hospital.solara-clinic', name: 'Solara Medical Clinic', position: [-42, 0, -42] },
@@ -53,6 +54,12 @@ export class CombatSystem {
 
     this.bloom = 0;
     this.recoilVisualBoost = 0;
+    this.recoilShotIndex = 0;
+    this.recoilResetTimer = 0;
+    this.isGuarding = false;
+    this.guardHoldElapsed = 0;
+    this.counterWindowTimer = 0;
+    this.hitstopTimer = 0;
     this.coverSystem = new CoverSystem();
 
     this.playerInvulnTimer = 0;
@@ -105,6 +112,7 @@ export class CombatSystem {
 
     this._onMouseDown = this._onMouseDown.bind(this);
     this._onKeyDown = this._onKeyDown.bind(this);
+    this.syncHeldWeapon();
   }
 
   install() {
@@ -163,13 +171,26 @@ export class CombatSystem {
     const input = this.app.input;
     const swapMatch = input?.matchesAction ? input.matchesAction('weapon_swap', e.code) : e.code === 'KeyQ';
     if (swapMatch && !e.repeat) {
-      this.cycleWeapon();
+      // Weapon wheel handles Q hold/tap when installed; keep fallback when wheel absent
+      if (!this.app.weaponWheel) {
+        this.cycleWeapon();
+      }
       return;
     }
     if (this.app.playerState.inVehicle || this.app.playerState.inBoat || this.app.playerState.inPlane) return;
     const reloadMatch = input?.matchesAction ? input.matchesAction('reload', e.code) : e.code === 'KeyR';
     if (reloadMatch && !e.repeat) {
       this.reload();
+      return;
+    }
+    const dodgeMatch = input?.matchesAction ? input.matchesAction('dodge', e.code) : e.code === 'ControlLeft';
+    if (dodgeMatch && !e.repeat) {
+      this.attemptDodgeRoll();
+      return;
+    }
+    const jumpMatch = input?.matchesAction ? input.matchesAction('jump_brake', e.code) : e.code === 'Space';
+    if (jumpMatch && !e.repeat && this.app.cameraController?.aiming) {
+      this.attemptDodgeRoll();
       return;
     }
     const coverMatch = input?.matchesAction ? input.matchesAction('cover', e.code) : e.code === 'KeyG';
@@ -254,6 +275,28 @@ export class CombatSystem {
     this.reloadWeaponId = null;
   }
 
+  syncHeldWeapon() {
+    const weapon = getWeapon(this.weaponId);
+    if (this.app?.player) {
+      attachWeaponToHumanoid(this.app.player, this.weaponId);
+    }
+    if (this.app?.cameraController?.setAimFov) {
+      this.app.cameraController.setAimFov(weapon.adsFov || 46);
+    }
+    if (this.app?.characterAnimator?.setTwoHanded) {
+      this.app.characterAnimator.setTwoHanded(Boolean(weapon.twoHanded));
+    }
+  }
+
+  _emitWeaponChanged() {
+    const weapon = getWeapon(this.weaponId);
+    eventBus.emit('weapon:changed', {
+      weaponId: weapon.id,
+      name: weapon.name,
+      type: weapon.type,
+    });
+  }
+
   cycleWeapon() {
     const weapons = Object.values(equipmentCatalog.weapons).filter(w => w.owned);
     if (weapons.length <= 1) {
@@ -263,10 +306,82 @@ export class CombatSystem {
     const idx = weapons.findIndex(w => w.id === this.weaponId);
     const next = weapons[(idx + 1) % weapons.length];
     this.interruptAttack({ cancelReload: true });
+    this.setGuard(false);
     this.weaponId = next.id;
     this.bloom = 0;
+    this.recoilShotIndex = 0;
+    this.syncHeldWeapon();
+    this._emitWeaponChanged();
     this.app?.hud?.toast?.(`WEAPON · ${next.name.toUpperCase()}`);
     this._syncHudWeapon();
+  }
+
+  setGuard(active) {
+    const weapon = getWeapon(this.weaponId);
+    const canGuard = Boolean(
+      active
+      && weapon.type === 'melee'
+      && this.enabled
+      && !this.app?.playerState?.inVehicle
+      && !this.app?.playerState?.inBoat
+      && !this.app?.playerState?.inPlane
+      && !this.app?.playerState?.swimming,
+    );
+    if (canGuard && !this.isGuarding) {
+      this.guardHoldElapsed = 0;
+    }
+    this.isGuarding = canGuard;
+    if (this.app?.characterAnimator?.setGuard) {
+      this.app.characterAnimator.setGuard(canGuard);
+    }
+    return this.isGuarding;
+  }
+
+  attemptDodgeRoll(dirVec = null) {
+    if (!this.enabled || !this.app?.character || !this.app?.playerState) return false;
+    if (this.app.playerState.inVehicle || this.app.playerState.inBoat || this.app.playerState.inPlane || this.app.playerState.swimming) {
+      return false;
+    }
+    const cfg = equipmentCatalog.combat.dodgeRoll || { duration: 0.38, iFrameDuration: 0.34, staminaCost: 18, speed: 12.2, cooldown: 0.55 };
+    const curStam = this.app.playerState.stamina ?? 100;
+    if (curStam < cfg.staminaCost * 0.65) {
+      audio.playBeep(140, 'sine', 0.05);
+      this.app?.hud?.toast?.('LOW STAMINA');
+      return false;
+    }
+    const started = this.app.character.dodgeRoll(dirVec, cfg);
+    if (!started) return false;
+
+    this.app.playerState.stamina = Math.max(0, curStam - cfg.staminaCost);
+    this.meleeStaminaRegenTimer = equipmentCatalog.combat.melee.staminaRegenDelay || 0.45;
+    this.playerInvulnTimer = Math.max(this.playerInvulnTimer, cfg.iFrameDuration);
+    this.setGuard(false);
+    this.interruptAttack({ cancelReload: false });
+    if (this.app.characterAnimator?.triggerDodgeRoll) {
+      this.app.characterAnimator.triggerDodgeRoll(cfg.duration);
+    }
+    audio.playBeep(240, 'triangle', 0.09);
+    if (this.app.particles && this.app.player) {
+      this.app.particles.emitSparks(this.app.player.position, 0.35);
+    }
+    this._syncHudWeapon();
+    return true;
+  }
+
+  healPlayerConsumable(healAmount = 35, staminaAmount = 30) {
+    if (!this.app?.playerState) return false;
+    const prevHp = this.app.playerState.health ?? 100;
+    const prevStam = this.app.playerState.stamina ?? 100;
+    if (prevHp >= 100 && prevStam >= 100) {
+      this.app?.hud?.toast?.('VITALS ALREADY FULL');
+      return false;
+    }
+    this.app.playerState.health = Math.min(100, prevHp + healAmount);
+    this.app.playerState.stamina = Math.min(100, prevStam + staminaAmount);
+    audio.playBeep(660, 'triangle', 0.11);
+    this.app?.hud?.toast?.(`COLADA STIM · +${Math.round(this.app.playerState.health - prevHp)} HP`);
+    this._syncHudWeapon();
+    return true;
   }
 
   toggleCover() {
@@ -332,6 +447,9 @@ export class CombatSystem {
     this.reloadWeaponId = weapon.id;
     this.reloadDuration = Math.max(0.3, weapon.reloadTime || 1.25);
     this.reloadTimer = this.reloadDuration;
+    if (this.app?.characterAnimator?.triggerReload) {
+      this.app.characterAnimator.triggerReload(this.reloadDuration);
+    }
     audio.playBeep(360, 'triangle', 0.05);
     this._syncHudWeapon();
     return true;
@@ -452,10 +570,19 @@ export class CombatSystem {
       this.muzzleLight.color.setHex(weapon.muzzleColor || 0xffcf7a);
       this.muzzleLight.intensity = (reducedMotion ? 4.5 : 10.5) * vis;
 
-      const aiming = Boolean(this.app.cameraController?.aiming);
+    const aiming = Boolean(this.app.cameraController?.aiming);
+      const weaponPattern = Array.isArray(weapon.recoilPattern) ? weapon.recoilPattern : null;
+      const patternYaw = weaponPattern && weaponPattern.length > 0
+        ? weaponPattern[this.recoilShotIndex % weaponPattern.length]
+        : (weapon.recoilYaw || 0.008);
+      this.recoilShotIndex += 1;
+      this.recoilResetTimer = weapon.recoil?.resetTime || 0.45;
       const recoilScale = (aiming ? 0.72 : 1.0) * (this.coverSystem.active && !this.coverSystem.peeking ? 1.15 : 1.0);
       if (this.app.cameraController && typeof this.app.cameraController.addRecoil === 'function') {
-        this.app.cameraController.addRecoil((weapon.recoilPitch || 0.025) * recoilScale, (weapon.recoilYaw || 0.008) * recoilScale);
+        this.app.cameraController.addRecoil((weapon.recoilPitch || 0.025) * recoilScale, patternYaw * recoilScale);
+      }
+      if (this.app.characterAnimator?.addRecoilImpulse) {
+        this.app.characterAnimator.addRecoilImpulse((weapon.recoilPitch || 0.025) * 4.2, patternYaw * 2.5);
       }
       if (this.app.cameraController) {
         this.app.cameraController.addShake(0.14 * Math.min(1.2, vis), 0.11);
@@ -533,6 +660,8 @@ export class CombatSystem {
       const origin = _origin.copy(this.app.player.position);
       if (this.coverSystem.active) {
         origin.add(this.coverSystem.getMuzzleOffset(yaw));
+      } else if (this.app.player?.userData?.weaponMesh) {
+        getWeaponMuzzleWorldPosition(this.app.player, origin);
       } else {
         origin.addScaledVector(forward, 0.58);
         origin.y += 1.28;
@@ -557,6 +686,7 @@ export class CombatSystem {
         vehicles,
         worldBuilder: this.app.worldBuilder,
         damage: weapon.damage,
+        headMult: weapon.headMult || 2.0,
         impulse: Math.max(6, (weapon.knockback || 2) * 3.2),
         muzzleScale: weapon.muzzleScale || 1.0,
         muzzleColor: weapon.muzzleColor || 0xffd27d,
@@ -574,17 +704,58 @@ export class CombatSystem {
 
       if (hit.type === 'npc' && hit.target && !this._hitTargetsThisAttack.has(hit.target)) {
         this._hitTargetsThisAttack.add(hit.target);
-        this.applyDamageToNPC(hit.target, weapon, shotDir);
+        const scaledDmg = Math.max(1, Math.round(weapon.damage * (hit.damageMult || 1.0)));
+        const rangedWep = hit.damageMult && hit.damageMult !== 1.0 ? { ...weapon, damage: scaledDmg } : weapon;
+        const hitRes = this.applyDamageToNPC(hit.target, rangedWep, shotDir, hit.hitzone);
+        this._triggerImpactFeedback({
+          damage: scaledDmg,
+          hitzone: hit.hitzone,
+          killed: Boolean(hitRes?.killed),
+          point: hit.point,
+        });
         hitSomething = true;
       } else if (hit.type === 'police' && hit.target && !this._hitTargetsThisAttack.has(hit.target)) {
         this._hitTargetsThisAttack.add(hit.target);
-        this.applyDamageToPolice(hit.target, weapon);
+        const scaledDmg = Math.max(1, Math.round(weapon.damage * (hit.damageMult || 1.0)));
+        const rangedWep = hit.damageMult && hit.damageMult !== 1.0 ? { ...weapon, damage: scaledDmg } : weapon;
+        const hitRes = this.applyDamageToPolice(hit.target, rangedWep, hit.hitzone);
+        this._triggerImpactFeedback({
+          damage: scaledDmg,
+          hitzone: hit.hitzone,
+          killed: Boolean(hitRes?.killed),
+          point: hit.point,
+        });
+        hitSomething = true;
+      } else if (hit.type === 'vehicle' && hit.target) {
+        const vehDmg = Math.max(1, Math.round(weapon.damage * 0.45 * (hit.damageMult || 1.0)));
+        if (hit.target === this.app.playerCar && this.app.vehicle?.takeDamage) {
+          this.app.vehicle.takeDamage(vehDmg);
+        }
+        this._triggerImpactFeedback({
+          damage: vehDmg,
+          hitzone: hit.hitzone,
+          killed: false,
+          point: hit.point,
+          isArmor: hit.hitzone === 'vehicleEngine',
+        });
         hitSomething = true;
       } else if (hit.type === 'prop') {
         hitSomething = true;
       }
     } else {
-      const mult = (weapon.comboMultipliers && weapon.comboMultipliers[this.comboStep - 1]) || 1.0;
+      this.setGuard(false);
+      if (this.app.particles?.emitMeleeSlash && this.app.player) {
+        this.app.particles.emitMeleeSlash(this.app.player.position, yaw, {
+          color: weapon.slashColor || 0xe8f4ff,
+          sweep: weapon.slashSweep || 1.65,
+          step: this.comboStep,
+        });
+      }
+
+      const finCfg = equipmentCatalog.combat.melee || {};
+      const staggerThreshold = finCfg.finisherStaggerThreshold || 85;
+      const counterBonus = this.counterWindowTimer > 0 ? (finCfg.parryCounterMult || 1.6) : 1.0;
+      const mult = ((weapon.comboMultipliers && weapon.comboMultipliers[this.comboStep - 1]) || 1.0) * counterBonus;
       const meleeDamage = Math.round(weapon.damage * mult);
       const meleeKnockback = (weapon.knockback || 1.5) * (this.comboStep === 3 ? 1.45 : 1.0);
       const meleeWeapon = { ...weapon, damage: meleeDamage, knockback: meleeKnockback };
@@ -600,7 +771,23 @@ export class CombatSystem {
         if (this.app.worldBuilder.collidesWithBuildings(_midProbe, 0.4)) continue;
 
         this._hitTargetsThisAttack.add(npc);
-        this.applyDamageToNPC(npc, meleeWeapon, forward);
+        const isFinisher = (npc.stagger || 0) >= staggerThreshold && dist <= (finCfg.finisherRange || 2.8);
+        const strikeWeapon = isFinisher
+          ? { ...meleeWeapon, damage: Math.round(meleeWeapon.damage * (finCfg.finisherDamageMult || 2.35)), staggerPower: 0 }
+          : meleeWeapon;
+        if (isFinisher) {
+          this.app.characterAnimator?.triggerFinisher?.(0.55);
+          this.app.playerState.stamina = Math.min(100, (this.app.playerState.stamina ?? 100) + (finCfg.finisherStaminaRefund || 25));
+          this.app.hud?.toast?.('FINISHER TAKEDOWN');
+        }
+        const hitRes = this.applyDamageToNPC(npc, strikeWeapon, forward, isFinisher ? 'head' : 'torso');
+        this._triggerImpactFeedback({
+          damage: strikeWeapon.damage,
+          hitzone: isFinisher ? 'head' : 'torso',
+          killed: Boolean(hitRes?.killed),
+          heavy: isFinisher || this.comboStep >= (weapon.comboMax || 2) || this.counterWindowTimer > 0,
+        });
+        this.counterWindowTimer = 0;
         hitSomething = true;
         break;
       }
@@ -617,7 +804,23 @@ export class CombatSystem {
           if (this.app.worldBuilder.collidesWithBuildings(_midProbe, 0.4)) continue;
 
           this._hitTargetsThisAttack.add(unit);
-          this.applyDamageToPolice(unit, meleeWeapon);
+          const isFinisher = (unit.stagger || 0) >= staggerThreshold && dist <= (finCfg.finisherRange || 2.8);
+          const strikeWeapon = isFinisher
+            ? { ...meleeWeapon, damage: Math.round(meleeWeapon.damage * (finCfg.finisherDamageMult || 2.35)), staggerPower: 0 }
+            : meleeWeapon;
+          if (isFinisher) {
+            this.app.characterAnimator?.triggerFinisher?.(0.55);
+            this.app.playerState.stamina = Math.min(100, (this.app.playerState.stamina ?? 100) + (finCfg.finisherStaminaRefund || 25));
+            this.app.hud?.toast?.('FINISHER TAKEDOWN');
+          }
+          const hitRes = this.applyDamageToPolice(unit, strikeWeapon, isFinisher ? 'head' : 'torso');
+          this._triggerImpactFeedback({
+            damage: strikeWeapon.damage,
+            hitzone: isFinisher ? 'head' : 'torso',
+            killed: Boolean(hitRes?.killed),
+            heavy: isFinisher || this.comboStep >= (weapon.comboMax || 2) || this.counterWindowTimer > 0,
+          });
+          this.counterWindowTimer = 0;
           hitSomething = true;
           break;
         }
@@ -648,15 +851,36 @@ export class CombatSystem {
     return true;
   }
 
-  applyDamageToNPC(npc, weapon, hitDir = null) {
-    if (npc.dead) return;
+  _triggerImpactFeedback({ damage = 0, hitzone = 'torso', killed = false, heavy = false, isArmor = false } = {}) {
+    const isCrit = hitzone === 'head';
+    const kind = isArmor ? 'armorBreak' : (isCrit ? 'headshot' : (killed ? 'kill' : 'body'));
+    if (isCrit || killed || heavy) {
+      const stopDuration = heavy ? 0.052 : 0.038;
+      if (!this._isReducedMotion()) {
+        this.hitstopTimer = Math.max(this.hitstopTimer, stopDuration);
+      }
+    }
+    this.app.hud?.showHitmarker?.(kind);
+    eventBus.emit('combat:hitmarker', {
+      kind,
+      damage: Math.round(damage),
+      hitzone: hitzone || 'torso',
+      critical: Boolean(isCrit || heavy),
+    });
+  }
+
+  applyDamageToNPC(npc, weapon, hitDir = null, hitzone = 'torso') {
+    if (npc.dead) return { killed: false };
     if (npc.missionCritical) {
       this.app.hud?.toast?.('PROTECTED MISSION CONTACT');
-      return;
+      return { killed: false };
     }
     const health = npc.health ?? getTargetHealth('pedestrian');
     const newHealth = Math.max(0, health - weapon.damage);
     npc.health = newHealth;
+    const stagGain = (weapon.staggerPower ?? 20) * (hitzone === 'head' ? 1.8 : 1.0);
+    npc.stagger = Math.min(100, (npc.stagger || 0) + stagGain);
+    npc.staggerTimer = 2.0;
 
     if (hitDir) {
       _away.copy(hitDir).setY(0).normalize();
@@ -690,18 +914,26 @@ export class CombatSystem {
       if (npc.fleeFrom && typeof npc.fleeFrom.copy === 'function') npc.fleeFrom.copy(this.app.player.position);
       else npc.fleeFrom = this.app.player.position.clone();
       audio.playBeep(300, 'sine', 0.15);
-      this.app.hud?.showDamageNumber?.(weapon.damage, npc.position);
+      this.app.hud?.showDamageNumber?.(weapon.damage, npc.position, hitzone === 'head');
     }
     if (this.app.particles) {
-      _sparkPos.set(npc.position.x, npc.position.y + 0.7, npc.position.z);
+      _sparkPos.set(npc.position.x, npc.position.y + (hitzone === 'head' ? 1.5 : 0.7), npc.position.z);
       this.app.particles.emitSparks(_sparkPos, this._getVisualIntensity() * 0.75);
     }
+    return { killed: newHealth <= 0, stagger: npc.stagger };
   }
 
-  applyDamageToPolice(unit, weapon) {
+  applyDamageToPolice(unit, weapon, hitzone = 'torso') {
     const health = unit.mesh.userData.health ?? getTargetHealth('police');
     const newHealth = Math.max(0, health - weapon.damage);
     unit.mesh.userData.health = newHealth;
+    const stagGain = (weapon.staggerPower ?? 20) * (hitzone === 'head' ? 1.85 : 1.0);
+    unit.stagger = Math.min(100, (unit.stagger || 0) + stagGain);
+    unit.staggerTimer = 2.2;
+    if (unit.stagger >= 85) {
+      unit.attackTelegraphTimer = 0;
+      unit.telegraphActive = false;
+    }
 
     wantedSystem.addHeat(equipmentCatalog.combat.wantedOnAssault * 2, unit.mesh.position, 'officer_attacked');
     wantedSystem.setWanted(Math.min(5, wantedSystem.getLevel() + 1), 'officer_attacked');
@@ -723,24 +955,73 @@ export class CombatSystem {
       this.app.hud?.toast?.('UNIT DISABLED');
     } else {
       audio.playBeep(250, 'sine', 0.2);
-      this.app.hud?.showDamageNumber?.(weapon.damage, unit.mesh.position);
+      this.app.hud?.showDamageNumber?.(weapon.damage, unit.mesh.position, hitzone === 'head');
     }
     if (this.bulletDecals) {
       _decalPos.set(unit.mesh.position.x, unit.mesh.position.y + 1.0, unit.mesh.position.z);
       _decalNorm.set(unit.mesh.position.x - this.app.player.position.x, 0, unit.mesh.position.z - this.app.player.position.z).normalize();
       this.bulletDecals.addPoint(_decalPos.x, _decalPos.y, _decalPos.z, _decalNorm);
     }
+    return { killed: newHealth <= 0, stagger: unit.stagger };
   }
 
-  takeDamage(amount, sourcePos) {
+  takeDamage(amount, sourcePos, attackerUnit = null) {
+    if (this.app?.character?.hasDodgeIFrames?.()) return;
     if (this.playerInvulnTimer > 0) return;
     if (!this.app.playerState) return;
+
+    const meleeCfg = equipmentCatalog.combat.melee || {};
+    const parryWindow = meleeCfg.perfectParryWindow || 0.2;
+    if (this.isGuarding && this.guardHoldElapsed <= parryWindow) {
+      // Timed perfect parry!
+      const refund = meleeCfg.parryStaminaRefund || 20;
+      this.app.playerState.stamina = Math.min(100, (this.app.playerState.stamina ?? 100) + refund);
+      this.playerInvulnTimer = 0.38;
+      this.counterWindowTimer = meleeCfg.parryCounterWindow || 1.1;
+      if (attackerUnit) {
+        attackerUnit.stagger = 100;
+        attackerUnit.staggerTimer = 3.0;
+        attackerUnit.suppression = 1.0;
+        attackerUnit.suppressionTimer = 3.0;
+        attackerUnit.attackTelegraphTimer = 0;
+        attackerUnit.telegraphActive = false;
+      }
+      if (!this._isReducedMotion()) {
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.052);
+      }
+      if (this.app.characterAnimator?.triggerParry) {
+        this.app.characterAnimator.triggerParry(0.28);
+      }
+      if (this.app.cameraController) {
+        this.app.cameraController.addShake(0.18, 0.14);
+      }
+      if (this.app.particles && this.app.player) {
+        _sparkPos.set(this.app.player.position.x, this.app.player.position.y + 1.25, this.app.player.position.z);
+        this.app.particles.emitSparks(_sparkPos, 1.3);
+      }
+      audio.playBeep(780, 'triangle', 0.12);
+      this.app.hud?.showHitmarker?.('parry');
+      this.app.hud?.toast?.('PARRY! COUNTER WINDOW');
+      eventBus.emit('combat:parry', {
+        staminaRefund: refund,
+        attackerId: attackerUnit?.id || 'unknown',
+      });
+      eventBus.emit('combat:hitmarker', { kind: 'parry', damage: 0, hitzone: 'guard', critical: true });
+      this._syncHudWeapon();
+      return;
+    }
 
     // Interruption-safe cleanup so incoming hit-reaction never leaves attack lock
     this.interruptAttack({ cancelReload: false });
 
+    const guardMult = this.isGuarding ? (1 - (meleeCfg.blockReduction || 0.6)) : 1.0;
+    if (this.isGuarding) {
+      this.app.playerState.stamina = Math.max(0, (this.app.playerState.stamina ?? 100) - 8);
+      audio.playBeep(210, 'square', 0.07);
+    }
+
     const coverMult = this.coverSystem ? this.coverSystem.getDamageMultiplier() : 1.0;
-    const multipliedAmount = amount * this.app.difficulty.damageMultiplier * coverMult;
+    const multipliedAmount = amount * this.app.difficulty.damageMultiplier * coverMult * guardMult;
     const curArmor = Math.max(0, Number(this.app.playerState.armor || 0));
     let remainingDamage = multipliedAmount;
     if (curArmor > 0) {
@@ -756,11 +1037,12 @@ export class CombatSystem {
 
     if (sourcePos) {
       wantedSystem.addHeat(0.05, sourcePos);
+      this.app.hud?.showDirectionalDamage?.(sourcePos, this.app.cameraController?.yaw || 0, this.app.player?.position || null);
     }
 
     audio.playBeep(100, 'sawtooth', 0.2);
-    if (this.app.cameraController) this.app.cameraController.addShake(0.32 * coverMult, 0.24);
-    if (this.app.characterAnimator && !this.app.playerState.inVehicle) {
+    if (this.app.cameraController) this.app.cameraController.addShake(0.32 * coverMult * guardMult, 0.24);
+    if (this.app.characterAnimator && !this.app.playerState.inVehicle && !this.isGuarding) {
       this.app.characterAnimator.triggerOneShot('hit_reaction', 0.35);
     }
     this.app.hud?.showDamageNumber?.(multipliedAmount, this.app.player.position, true);
@@ -948,6 +1230,19 @@ export class CombatSystem {
       }
     }
 
+    if (this.isGuarding) {
+      this.guardHoldElapsed += safeDt;
+    } else {
+      this.guardHoldElapsed = 0;
+    }
+    if (this.counterWindowTimer > 0) {
+      this.counterWindowTimer = Math.max(0, this.counterWindowTimer - safeDt);
+    }
+    if (this.recoilResetTimer > 0) {
+      this.recoilResetTimer = Math.max(0, this.recoilResetTimer - safeDt);
+      if (this.recoilResetTimer === 0) this.recoilShotIndex = 0;
+    }
+
     // Bloom & visual recoil decay
     const decayRate = weapon.bloomDecay || 0.065;
     this.bloom = Math.max(0, this.bloom - decayRate * safeDt);
@@ -1052,30 +1347,58 @@ export class CombatSystem {
       this.playerRegenDelayTimer -= safeDt;
     }
 
-    // Police retaliation against on-foot player (affected by suppression & cover)
+    // Police retaliation against on-foot player with readable 0.42s telegraph before strike
     if (this.policeAttackTimer > 0) this.policeAttackTimer -= safeDt;
-    if (!this.app.playerState.inVehicle && !this.app.playerState.inBoat && this.policeAttackTimer <= 0 && this.app.police) {
+    if (!this.app.playerState.inVehicle && !this.app.playerState.inBoat && this.app.police) {
       const playerPos = this.app.player.position;
       for (const unit of this.app.police.getUnits()) {
-        if (unit.state === 'pursue' && unit.mesh.position.distanceTo(playerPos) < 5.5) {
-          const sup = Math.max(0, Math.min(1, unit.suppression || 0));
-          this.policeAttackTimer = 1.2 + sup * 1.2;
-          if (sup > 0.25 && Math.random() < sup * 0.55) {
-            // Suppressed shot goes wide
-            if (this.app.particles) this.app.particles.emitSparks(playerPos, this._getVisualIntensity() * 0.6);
-            audio.playBeep(180, 'sine', 0.04);
-          } else {
-            this.takeDamage(10, unit.mesh.position);
+        if (unit.state !== 'pursue') continue;
+        if ((unit.stagger || 0) >= 85) {
+          unit.telegraphActive = false;
+          unit.attackTelegraphTimer = 0;
+          continue;
+        }
+        const dist = unit.mesh.position.distanceTo(playerPos);
+        if (unit.telegraphActive) {
+          unit.attackTelegraphTimer -= safeDt;
+          if (unit.attackTelegraphTimer <= 0) {
+            unit.telegraphActive = false;
+            const sup = Math.max(0, Math.min(1, unit.suppression || 0));
+            unit.attackCooldown = 1.15 + sup * 1.1;
+            this.policeAttackTimer = 1.0 + sup * 1.1;
+            if (dist < 6.8) {
+              if (sup > 0.25 && Math.random() < sup * 0.55) {
+                if (this.app.particles) this.app.particles.emitSparks(playerPos, this._getVisualIntensity() * 0.6);
+                audio.playBeep(180, 'sine', 0.04);
+              } else {
+                this.takeDamage(10, unit.mesh.position, unit);
+              }
+            }
+          }
+          break;
+        }
+        if (this.policeAttackTimer <= 0 && (unit.attackCooldown || 0) <= 0 && dist < 5.5) {
+          unit.telegraphActive = true;
+          unit.attackTelegraphTimer = 0.42;
+          audio.playBeep(620, 'sine', 0.04);
+          if (this.app.particles) {
+            _sparkPos.set(unit.mesh.position.x, unit.mesh.position.y + 1.35, unit.mesh.position.z);
+            this.app.particles.emitSparks(_sparkPos, 0.55);
           }
           break;
         }
       }
     }
 
-    // Update NPC & police health defaults
+    // Update NPC & police health and stagger decay
     if (this.app.pedestrianAI) {
       for (const npc of this.app.pedestrianAI.getNPCs()) {
         if (npc.health === undefined) npc.health = getTargetHealth('pedestrian');
+        if (npc.staggerTimer > 0) {
+          npc.staggerTimer = Math.max(0, npc.staggerTimer - safeDt);
+        } else if (npc.stagger > 0) {
+          npc.stagger = Math.max(0, npc.stagger - safeDt * 24);
+        }
       }
     }
     if (this.app.police) {
@@ -1097,8 +1420,12 @@ export class CombatSystem {
     const weapon = getWeapon(weaponId);
     if (!weapon || !weapon.owned) return false;
     this.interruptAttack({ cancelReload: true });
+    this.setGuard(false);
     this.weaponId = weaponId;
     this.bloom = 0;
+    this.recoilShotIndex = 0;
+    this.syncHeldWeapon();
+    this._emitWeaponChanged();
     return true;
   }
 
@@ -1170,6 +1497,7 @@ export class CombatSystem {
     if (equippedId && equipmentCatalog.weapons[equippedId]?.owned) {
       this.weaponId = equippedId;
     }
+    this.syncHeldWeapon();
   }
 }
 

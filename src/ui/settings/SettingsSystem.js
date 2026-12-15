@@ -504,6 +504,7 @@ export class SettingsSystem {
         this.settings.keybindings = this.app.input.resetKeybindings();
       }
       this.renderKeybindings();
+      if (this.app?.hud?.syncKeybindingHints) this.app.hud.syncKeybindingHints(this.app.input);
       this.save();
       if (this.app?.hud) this.app.hud.toast('KEYBINDINGS RESET TO DEFAULTS');
     });
@@ -757,6 +758,7 @@ export class SettingsSystem {
   _applyKeybindings() {
     if (this.settings.keybindings && this.app?.input?.fromSaveData) {
       this.app.input.fromSaveData({ keybindings: this.settings.keybindings });
+      this.app.hud?.syncKeybindingHints?.(this.app.input);
     }
   }
 
@@ -829,6 +831,7 @@ export class SettingsSystem {
           if (ev.code !== 'Escape') {
             this.app.input.setKeybinding(item.action, ev.code);
             this.settings.keybindings = this.app.input.getAllBindings();
+            this.app.hud?.syncKeybindingHints?.(this.app.input);
             this.save();
           }
           this.renderKeybindings();

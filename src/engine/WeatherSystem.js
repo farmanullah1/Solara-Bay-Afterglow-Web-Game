@@ -110,11 +110,15 @@ export class WeatherSystem {
     this.overcast = lerp(this.overcast, targetOvercast, clamp(dt * 0.35, 0, 1));
     this.wetness = lerp(this.wetness, targetWetness, clamp(dt * (targetWetness > this.wetness ? 0.25 : 0.08), 0, 1));
 
-    // Wet-road reflections: lower roughness & boost metalness when wet
+    // Wet-road reflections: lower roughness & boost clearcoat puddle film when wet
     const roadMat = this.worldBuilder.getRoadMaterial ? this.worldBuilder.getRoadMaterial() : null;
     if (roadMat) {
       roadMat.roughness = lerp(0.68, 0.15, this.wetness);
-      roadMat.metalness = lerp(0.10, 0.38, this.wetness);
+      roadMat.metalness = lerp(0.10, 0.36, this.wetness);
+      if ('clearcoat' in roadMat) {
+        roadMat.clearcoat = lerp(0.0, 0.84, this.wetness);
+        roadMat.clearcoatRoughness = lerp(0.42, 0.08, this.wetness);
+      }
     }
 
     // Update rain particles around focus position

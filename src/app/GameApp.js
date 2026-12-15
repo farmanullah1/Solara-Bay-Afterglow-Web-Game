@@ -11,7 +11,7 @@ import { SeededRandom, SIM_SEEDS } from '../engine/SeededRandom.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, makeVehicleMesh, makeVehicleLOD, CharacterController, VehicleController, resolveVehicleExitPosition } from '../actors/CharacterController.js';
 import { MOVEMENT_CONFIG } from '../data/movement-config.js';
-import { applyOutfitToHumanoid, characterOutfitCatalog } from '../actors/CharacterModel.js';
+import { applyOutfitToHumanoid, characterOutfitCatalog, attachWeaponToHumanoid } from '../actors/CharacterModel.js';
 import { disposeObject3DResources } from '../world/WorldStreamer.js';
 import { CharacterAnimator } from '../actors/CharacterAnimator.js';
 import { makeBoat, BoatController } from '../actors/BoatController.js';
@@ -29,6 +29,7 @@ import { eventBus } from './EventBus.js';
 import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
 import { DialogueSystem } from '../ui/Dialogue.js';
+import { WeaponWheel } from '../ui/WeaponWheel.js';
 import { getMission, getMissionIds, isMissionUnlocked } from '../data/missions/index.js';
 import { getVehicleDef, vehicleCatalog } from '../data/vehicles/vehicle-catalog.js';
 import { getVehiclePrice, getPaintColor, getSafehouses, getFoodItems, shopCatalog } from '../data/economy/shop-catalog.js';
@@ -197,6 +198,7 @@ export class GameApp {
         const applied = applyOutfitToHumanoid(this.player, targetId);
         this.playerOutfit = applied.id;
         if (this.economy) this.economy.setActiveOutfit(this.playerOutfit);
+        if (this.combat?.syncHeldWeapon) this.combat.syncHeldWeapon();
         return;
       }
       const oldPlayer = this.player;
@@ -217,6 +219,7 @@ export class GameApp {
       }
       this.playerOutfit = newPlayer.userData.outfitId || targetId;
       if (this.economy) this.economy.setActiveOutfit(this.playerOutfit);
+      if (this.combat?.syncHeldWeapon) this.combat.syncHeldWeapon();
     };
 
     const coupeDef = getVehicleDef('vehicle.coupe');
@@ -389,6 +392,9 @@ export class GameApp {
     // Lifecycle flags
     this.running = false;
     this.paused = false;
+    this.timeScale = 1.0;
+    this._shopPreviewMode = null;
+    this._shopOrbitAngle = 0;
 
     // Difficulty multipliers (from SettingsSystem)
     this.difficulty = {
@@ -449,6 +455,10 @@ export class GameApp {
     this._wantedUpdateOpts = { ownedSafehouses: this._ownedSafehousesCache, hasPoliceLOS: false };
     this._nextVirtual = { KeyW: false, KeyS: false, KeyA: false, KeyD: false, ShiftLeft: false, Space: false };
     this._animOpts = { cameraHeight: 1.6, velocityYaw: 0, slipAngleDeg: 0 };
+    this._showcaseCamPos = new THREE.Vector3();
+    this._showcaseLookAt = new THREE.Vector3();
+    this._projVec = new THREE.Vector3();
+    this._moveAxesScratch = { forward: 0, right: 0 };
     this._charAnimOpts = {
       prone: false,
       stumble: 0,
@@ -457,6 +467,9 @@ export class GameApp {
       traversalType: null,
       cover: false,
       peeking: false,
+      aimPitch: 0,
+      strafeX: 0,
+      strafeZ: 0,
     };
     this._gpPollOpts = {
       menuOpen: false,
@@ -619,6 +632,21 @@ export class GameApp {
       this.combat = new CombatSystem(this);
       this.character.setCoverSystem(this.combat.coverSystem);
       this.combat.install();
+      this.weaponWheel = new WeaponWheel(this.ui, this.combat, this.input, {
+        onTimeScaleChange: (scale) => { this.timeScale = scale; },
+        canOpen: () => Boolean(
+          this.running
+          && !this.paused
+          && !this.mapSystem?.isVisible?.()
+          && !this.settings?.isVisible?.()
+          && !this.dialogue?.isActive?.()
+          && !(this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden'))
+          && !(this.ui.activitiesScreen && !this.ui.activitiesScreen.classList.contains('hidden'))
+          && !(this.ui.missionBriefScreen && !this.ui.missionBriefScreen.classList.contains('hidden'))
+          && !(this.ui.complete && !this.ui.complete.classList.contains('hidden')),
+        ),
+      });
+      this.weaponWheel.install();
       this.audioManager = new AudioManager();
       this.audioManager.setSubtitleListener((cue) => {
         if (this.subtitleOverlay) this.subtitleOverlay.pushCue(cue);
@@ -644,6 +672,7 @@ export class GameApp {
       }
       await this.saveManager.init();
       this.loadGame();
+      this.hud.syncKeybindingHints(this.input);
       this.renderer.cameraYaw = this.playerState.yaw;
 
       // Configure SSR selective targets + CSM material shadow shaders once world is built
@@ -1351,10 +1380,14 @@ export class GameApp {
   openVehicleShop() {
     if (!this.ui.shopScreen || !this.ui.shopItems) return;
     if (document.pointerLockElement) document.exitPointerLock();
+    if (this.weaponWheel) this.weaponWheel.close(false);
     this.paused = true;
     this._clearHeldInputs();
     this.hud.hidePrompt();
     this._shopMode = 'shop';
+    this._shopPreviewMode = 'shop';
+    this._shopOrbitAngle = (this.carState?.yaw || 0) + 0.72;
+    this.ui.shopScreen.classList.add('shop-showcase-mode');
     this.ui.shopScreen.classList.remove('hidden');
     this._renderShop('shop');
     if (this.focusManager) this.focusManager.activate(this.ui.shopScreen);
@@ -1366,10 +1399,14 @@ export class GameApp {
   openWardrobe() {
     if (!this.ui.shopScreen || !this.ui.shopItems) return;
     if (document.pointerLockElement) document.exitPointerLock();
+    if (this.weaponWheel) this.weaponWheel.close(false);
     this.paused = true;
     this._clearHeldInputs();
     this.hud.hidePrompt();
     this._shopMode = 'wardrobe';
+    this._shopPreviewMode = 'wardrobe';
+    this._shopOrbitAngle = (this.playerState?.yaw || 0) + 0.35;
+    this.ui.shopScreen.classList.add('shop-showcase-mode');
     this.ui.shopScreen.classList.remove('hidden');
     this._renderShop('wardrobe');
     if (this.focusManager) this.focusManager.activate(this.ui.shopScreen);
@@ -1379,7 +1416,23 @@ export class GameApp {
    * Close the vehicle shop screen.
    */
   closeShop() {
-    if (this.ui.shopScreen) this.ui.shopScreen.classList.add('hidden');
+    this._shopPreviewMode = null;
+    if (this.ui.shopScreen) {
+      this.ui.shopScreen.classList.remove('shop-showcase-mode');
+      this.ui.shopScreen.classList.add('hidden');
+    }
+    // Restore equipped outfit, weapon, and saved vehicle paint after any hover preview
+    if (this.player && this.player.userData?.rig) {
+      applyOutfitToHumanoid(this.player, this.playerOutfit || 'outfit.default');
+    }
+    if (this.combat?.syncHeldWeapon) this.combat.syncHeldWeapon();
+    if (this.playerCar?.userData?.defId) {
+      const defId = this.playerCar.userData.defId;
+      const paintId = this.economy?.getVehiclePaint?.(defId);
+      const paintDef = paintId ? getPaintColor(defId, paintId) : null;
+      const baseDef = getVehicleDef(defId);
+      this._applyVehiclePaint(defId, paintDef ? paintDef.color : baseDef.color);
+    }
     if (this.focusManager && this.ui.shopScreen) this.focusManager.deactivate(this.ui.shopScreen);
     this.paused = false;
   }
@@ -1410,6 +1463,14 @@ export class GameApp {
         const row = document.createElement('div');
         row.className = 'shop-item';
         row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${outfit.name}</span><span class="shop-item-desc">${outfit.description}</span></div>`;
+        row.addEventListener('mouseenter', () => {
+          this._shopPreviewMode = 'wardrobe';
+          if (this.player?.userData?.rig) applyOutfitToHumanoid(this.player, outfit.id);
+        });
+        row.addEventListener('mouseleave', () => {
+          if (this.player?.userData?.rig) applyOutfitToHumanoid(this.player, this.playerOutfit || 'outfit.default');
+          if (this.combat?.syncHeldWeapon) this.combat.syncHeldWeapon();
+        });
         const btn = document.createElement('button');
         btn.className = 'shop-btn';
         if (owned) {
@@ -1502,6 +1563,13 @@ export class GameApp {
       const ammoRec = (w.type === 'ranged' && this.combat) ? this.combat.getAmmoRecord(w.id) : null;
       const ammoDesc = ammoRec ? ` · Ammo ${ammoRec.mag}/${ammoRec.reserve}` : '';
       row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${w.name}</span><span class="shop-item-desc">${w.description}${ammoDesc}</span></div>`;
+      row.addEventListener('mouseenter', () => {
+        this._shopPreviewMode = 'wardrobe';
+        if (this.player) attachWeaponToHumanoid(this.player, w.id);
+      });
+      row.addEventListener('mouseleave', () => {
+        if (this.combat?.syncHeldWeapon) this.combat.syncHeldWeapon();
+      });
       const actions = document.createElement('div');
       actions.className = 'shop-actions-col';
       const btn = document.createElement('button');
@@ -1726,6 +1794,16 @@ export class GameApp {
       btn.textContent = owned ? c.name : `BUY $${c.cost}`;
       btn.disabled = owned || cash < c.cost;
       if (!owned && c.cost === 0) btn.disabled = false;
+      btn.addEventListener('mouseenter', () => {
+        this._shopPreviewMode = 'shop';
+        this._applyVehiclePaint(vehicleId, c.color);
+      });
+      btn.addEventListener('mouseleave', () => {
+        const curId = this.economy?.getVehiclePaint?.(vehicleId);
+        const curDef = curId ? getPaintColor(vehicleId, curId) : null;
+        const baseDef = getVehicleDef(vehicleId);
+        this._applyVehiclePaint(vehicleId, curDef ? curDef.color : baseDef.color);
+      });
       btn.addEventListener('click', () => {
         const res = this.economy.buyPaint(vehicleId, c.id);
         if (res.success) {
@@ -2601,6 +2679,12 @@ export class GameApp {
     if (this.touchControls) {
       this.touchControls.clear();
     }
+    if (this.combat?.isGuarding) {
+      this.combat.setGuard(false);
+    }
+    if (this.weaponWheel?.isOpen?.()) {
+      this.weaponWheel.close(false);
+    }
     this._virtualKeys = Object.create(null);
   }
 
@@ -2929,10 +3013,28 @@ export class GameApp {
     }
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('mousedown', (e) => {
-      if (e.button === 2 && this.running && !this.paused) this.cameraController.setAiming(true);
+      if (e.button === 2 && this.running && !this.paused) {
+        const modalOpen = Boolean(
+          this.mapSystem?.isVisible?.()
+          || this.settings?.isVisible?.()
+          || (ui.shopScreen && !ui.shopScreen.classList.contains('hidden'))
+          || this.weaponWheel?.isOpen?.(),
+        );
+        if (modalOpen) return;
+        const onFootMelee = !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane
+          && this.combat?.getWeapon?.().type === 'melee';
+        if (onFootMelee) {
+          this.combat.setGuard(true);
+        } else {
+          this.cameraController.setAiming(true);
+        }
+      }
     });
     window.addEventListener('mouseup', (e) => {
-      if (e.button === 2) this.cameraController.setAiming(false);
+      if (e.button === 2) {
+        this.cameraController.setAiming(false);
+        if (this.combat?.isGuarding) this.combat.setGuard(false);
+      }
     });
     this.canvas.addEventListener('click', () => {
       audio.start();
@@ -3882,8 +3984,17 @@ export class GameApp {
       const gp = this.focusManager
         ? this.focusManager.pollGamepad(dt, this._gpPollOpts)
         : null;
+      if (this.weaponWheel) {
+        this.weaponWheel.update(dt, gp);
+      }
+      let simScale = this.timeScale || 1.0;
+      if (this.combat && this.combat.hitstopTimer > 0) {
+        this.combat.hitstopTimer = Math.max(0, this.combat.hitstopTimer - dt);
+        simScale = 0.04;
+      }
+      const simDt = dt * simScale;
       if (this.touchControls) {
-        this.touchControls.refreshVisibility(this.running && !this.paused && !modalOpen);
+        this.touchControls.refreshVisibility(this.running && !this.paused && !modalOpen && !this.weaponWheel?.isOpen?.());
       }
       if (this.subtitleOverlay && !this.paused) {
         this.subtitleOverlay.update(dt);
@@ -3892,11 +4003,20 @@ export class GameApp {
         if (gp) {
           if (gp.vehicle) this.toggleVehicle();
           if (gp.interact) this.interact();
-          if (gp.attack && this.combat) this.combat.attemptAttack();
+          if (gp.attack && this.combat && !this.weaponWheel?.isOpen?.()) this.combat.attemptAttack();
           if (this.cameraController) {
-            this.cameraController.setAiming(gp.aim);
-            if (Math.abs(gp.lookX) > 0.01) this.input.cameraYaw -= gp.lookX * dt * 2.4;
-            if (Math.abs(gp.lookY) > 0.01) this.input.cameraPitch = clamp(this.input.cameraPitch + gp.lookY * dt * 1.4, -0.05, 0.58);
+            const gpMelee = !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane
+              && this.combat?.getWeapon?.().type === 'melee';
+            if (gpMelee) {
+              this.combat.setGuard(Boolean(gp.aim));
+              this.cameraController.setAiming(false);
+            } else {
+              this.cameraController.setAiming(gp.aim);
+            }
+            if (!this.weaponWheel?.isOpen?.()) {
+              if (Math.abs(gp.lookX) > 0.01) this.input.cameraYaw -= gp.lookX * dt * 2.4;
+              if (Math.abs(gp.lookY) > 0.01) this.input.cameraPitch = clamp(this.input.cameraPitch + gp.lookY * dt * 1.4, -0.05, 0.58);
+            }
           }
         }
         if (this.touchControls) {
@@ -3919,9 +4039,10 @@ export class GameApp {
         }
 
         const { dt: fixedDt, steps } = this.timer.tick(timeMs);
+        const stepDt = fixedDt * simScale;
         const wetness = this.weather ? this.weather.getWetness() : 0;
         for (let s = 0; s < steps; s++) {
-          this.input.update(fixedDt);
+          this.input.update(stepDt);
           // Merge direct keyboard input + touch/gamepad virtual axes cleanly (zero alloc)
           const tx = this.touchControls ? this.touchControls.axis.x : 0;
           const ty = this.touchControls ? this.touchControls.axis.y : 0;
@@ -3949,7 +4070,7 @@ export class GameApp {
           }
           if (!this.playerState.inBoat && !this.playerState.inPlane) {
             this.character.setWetness(wetness);
-            this.character.update(fixedDt, this.input, this.input.cameraYaw);
+            this.character.update(stepDt, this.input, this.input.cameraYaw);
             if (this.playerState.lastLanding) {
               const land = this.playerState.lastLanding;
               if (this.particles) {
@@ -3987,6 +4108,7 @@ export class GameApp {
               const aim = this.characterAnimator.aimLayerSupported
                 && !this.playerState.inVehicle
                 && Boolean(this.cameraController && this.cameraController.aiming);
+              this.input.moveAxes(this._moveAxesScratch);
               this._charAnimOpts.prone = Boolean(this.playerState.prone);
               this._charAnimOpts.stumble = Number(this.playerState.stumble || 0);
               this._charAnimOpts.turnRate = Number(this.playerState.turnRate || 0);
@@ -3994,8 +4116,11 @@ export class GameApp {
               this._charAnimOpts.traversalType = this.playerState.traversalType || null;
               this._charAnimOpts.cover = Boolean(this.playerState.inCover);
               this._charAnimOpts.peeking = Boolean(this.playerState.peeking);
+              this._charAnimOpts.aimPitch = this.input.cameraPitch || 0;
+              this._charAnimOpts.strafeX = this._moveAxesScratch.right || 0;
+              this._charAnimOpts.strafeZ = this._moveAxesScratch.forward || 0;
               this.characterAnimator.update(
-                fixedDt,
+                stepDt,
                 speed,
                 this.input.sprintHeld() && this.character && this.character.state.stamina !== undefined && this.character.state.stamina > 0 && speed > 0.35,
                 grounded,
@@ -4007,7 +4132,7 @@ export class GameApp {
               );
             // Surface-aware footsteps tied to character stride cadence and speed
             if (!this.playerState.inVehicle && grounded && !this.playerState.swimming && speed > 0.55) {
-              this._strideTimer += fixedDt * Math.max(1.2, speed / 2.25);
+              this._strideTimer += stepDt * Math.max(1.2, speed / 2.25);
               if (this._strideTimer >= 1.0) {
                 this._strideTimer -= 1.0;
                 const inside = Boolean(this.interiorManager?.isInside?.());
@@ -4020,13 +4145,13 @@ export class GameApp {
               this._strideTimer = 0.65;
             }
           }
-          this.vehicle.update(fixedDt, this.input, wetness);
+          this.vehicle.update(stepDt, this.input, wetness);
         }
-        this.boat.update(fixedDt, this.input, this.totalTime);
-        if (this.aircraft) this.aircraft.update(fixedDt, this.input);
-        if (this.physics) this.physics.step(fixedDt);
-        if (this.worldBuilder && this.worldBuilder.updateDoors) this.worldBuilder.updateDoors(fixedDt);
-        if (this.interiorManager) this.interiorManager.update(fixedDt);
+        this.boat.update(stepDt, this.input, this.totalTime);
+        if (this.aircraft) this.aircraft.update(stepDt, this.input);
+        if (this.physics) this.physics.step(stepDt);
+        if (this.worldBuilder && this.worldBuilder.updateDoors) this.worldBuilder.updateDoors(stepDt);
+        if (this.interiorManager) this.interiorManager.update(stepDt);
       }
       if (this.playerState.inVehicle && this.carState.waterDamaged) {
         this.vehicle.takeDamage(35);
@@ -4078,8 +4203,11 @@ export class GameApp {
         audio.updateSiren(dt);
         const slipping = Math.abs(this.carState.velocity) > 7 && ((this.carState.slipAngleDeg || 0) > 14 || this.input.handbrakeHeld() || Math.abs(this.carState.steer) > 0.55);
         audio.setTireScreech(slipping, Math.min(1.4, (this.carState.slipAngleDeg || 16) / 28));
-        if (this.particles && slipping && Math.random() < 0.7) {
-          this.particles.emitTireSmoke(this.playerCar.position, this.carState.yaw);
+        if (slipping && Math.random() < 0.7) {
+          if (this.particles) this.particles.emitTireSmoke(this.playerCar.position, this.carState.yaw);
+          if (this.combat?.bulletDecals?.addSkidSegment) {
+            this.combat.bulletDecals.addSkidSegment(this.playerCar.position.x, this.playerCar.position.y, this.playerCar.position.z, this.carState.yaw, 1.0);
+          }
         }
         if (this.particles && this.carState.emittingSmoke && Math.random() < 0.55) {
           this.particles.emitEngineSmoke(this.playerCar.position, this.carState.yaw, this.carState.health <= 20);
@@ -4128,13 +4256,13 @@ export class GameApp {
         }
       }
       if (!(this.interiorManager && this.interiorManager.isInside())) {
-        this.updateTraffic(dt);
-        this.updatePedestrians(dt);
+        this.updateTraffic(simDt);
+        this.updatePedestrians(simDt);
       }
       if (this.combat) {
-        this.combat.update(dt);
+        this.combat.update(simDt);
       }
-      this.updateDensity(dt);
+      this.updateDensity(simDt);
       this.dialogue.update(dt);
 
       // Witness-gated Traffic Law evaluation via SpatialGrid2D
@@ -4142,7 +4270,7 @@ export class GameApp {
       if (this.trafficLaw) {
         const witnesses = this.playerState.inVehicle ? this._collectLawWitnesses(focus, 28) : [];
         const lawOut = this.trafficLaw.evaluateDriving({
-          dt,
+          dt: simDt,
           nowSec: this.totalTime,
           pos: this.playerState.inVehicle ? focus : null,
           velVec: this.vehicle ? this.vehicle.velVec : null,
@@ -4157,10 +4285,10 @@ export class GameApp {
         this.hud.setLawStatus(lawOut.label);
       }
 
-      this.updatePolice(dt);
-      this.updateMission(dt);
+      this.updatePolice(simDt);
+      this.updateMission(simDt);
       if (this.activitySystem) {
-        const actEvt = this.activitySystem.update(dt, this.totalTime, focus, {
+        const actEvt = this.activitySystem.update(simDt, this.totalTime, focus, {
           economy: this.economy,
           rewardMultiplier: this.difficulty.rewardMultiplier,
         });
@@ -4190,11 +4318,11 @@ export class GameApp {
         }
       }
       if (this.collectibles) {
-        this.collectibles.update(dt, this.totalTime, this.getFocusPosition(), this._onCollectibleFound);
+        this.collectibles.update(simDt, this.totalTime, this.getFocusPosition(), this._onCollectibleFound);
       }
       if (this.pickupSystem) {
         this.pickupSystem.update(
-          dt,
+          simDt,
           this.totalTime,
           this.getFocusPosition(),
           { playerState: this.playerState, economy: this.economy, combat: this.combat },
@@ -4204,9 +4332,9 @@ export class GameApp {
     }
     markerAnimate(this.mission.getContact(), this.totalTime, 0);
     markerAnimate(this.mission.getCheckpointMarker(), this.totalTime, 1.7);
-    this.updateWorldLighting(this.paused ? 0 : dt);
-    if (this.weather) this.weather.update(this.paused ? 0 : dt, this.getFocusPosition());
-    if (this.particles) this.particles.update(this.paused ? 0 : dt);
+    this.updateWorldLighting(this.paused ? 0 : simDt);
+    if (this.weather) this.weather.update(this.paused ? 0 : simDt, this.getFocusPosition());
+    if (this.particles) this.particles.update(this.paused ? 0 : simDt, this.renderer?.camera || null);
     // Update player car headlight beam
     if (this.carHeadlight && this.playerCar) {
       const lightsOn = this.playerState.inVehicle && (this.headlightsManual !== null ? this.headlightsManual : (this.day < 0.45 || (this.weather && this.weather.getWeather() === 'rain')));
@@ -4236,7 +4364,27 @@ export class GameApp {
         this.audioManager.updateDynamicMusic(wantedSystem.getLevel(), this.mission.isActive());
       }
     }
-    if (this.running && !this.paused && !modalOpen) {
+    if (this._shopPreviewMode && this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden') && this.renderer?.camera) {
+      // Live 3D Shop / Wardrobe Showcase Orbit Camera
+      this._shopOrbitAngle += dt * 0.42;
+      const isWardrobe = this._shopPreviewMode === 'wardrobe' || !this.playerCar?.visible;
+      const subject = isWardrobe ? this.player : this.playerCar;
+      if (subject) {
+        const radius = isWardrobe ? 2.55 : 4.45;
+        const height = isWardrobe ? 1.28 : 1.55;
+        const lookY = isWardrobe ? 1.05 : 0.85;
+        const camX = subject.position.x + Math.sin(this._shopOrbitAngle) * radius;
+        const camZ = subject.position.z + Math.cos(this._shopOrbitAngle) * radius;
+        // Shift lookAt slightly left in camera space so subject renders in the right 55% of viewport
+        const sideOffset = isWardrobe ? 0.52 : 0.95;
+        const rx = Math.cos(this._shopOrbitAngle) * sideOffset;
+        const rz = -Math.sin(this._shopOrbitAngle) * sideOffset;
+        this._showcaseCamPos.set(camX, subject.position.y + height, camZ);
+        this._showcaseLookAt.set(subject.position.x - rx, subject.position.y + lookY, subject.position.z - rz);
+        this.renderer.camera.position.lerp(this._showcaseCamPos, Math.min(1, dt * 7));
+        this.renderer.camera.lookAt(this._showcaseLookAt);
+      }
+    } else if (this.running && !this.paused && !modalOpen) {
       this.updateCamera(dt);
     } else if (!this.running && this.attractCurve) {
       let t;
@@ -4254,6 +4402,47 @@ export class GameApp {
       this.renderer.camera.position.copy(pos);
       this._attractLook.set(look.x * 0.45, 7, look.z * 0.45);
       this.renderer.camera.lookAt(this._attractLook);
+    }
+    // Project active mission/activity/GPS objective to HUD distance badge + 3D chevron
+    if (this.running && !this.paused && !modalOpen && this.renderer?.camera && this.hud?.updateObjectiveWaypoint) {
+      let tx = null;
+      let ty = 2.4;
+      let tz = null;
+      if (this.mission?.isActive?.()) {
+        const obj = this.mission.getCurrentObjective();
+        if (obj?.position) {
+          tx = obj.position.x;
+          ty = (obj.position.y || 0) + 2.5;
+          tz = obj.position.z;
+        }
+      } else if (this.activitySystem?.isActive?.()) {
+        const cp = this.activitySystem.getHudState()?.checkpoint;
+        if (Array.isArray(cp)) {
+          tx = cp[0];
+          ty = (cp[1] || 0) + 2.5;
+          tz = cp[2];
+        }
+      } else {
+        const gps = this.mapSystem?.getGpsRoute?.();
+        if (gps && Number.isFinite(gps.x) && Number.isFinite(gps.z)) {
+          tx = gps.x;
+          ty = 2.4;
+          tz = gps.z;
+        }
+      }
+      if (tx !== null && tz !== null) {
+        const distM = Math.hypot(tx - focus.x, tz - focus.z);
+        this._projVec.set(tx, ty, tz).project(this.renderer.camera);
+        let sx = (this._projVec.x * 0.5 + 0.5) * 100;
+        let sy = (-this._projVec.y * 0.5 + 0.5) * 100;
+        if (this._projVec.z > 1) {
+          sx = 100 - sx;
+          sy = 82;
+        }
+        this.hud.updateObjectiveWaypoint({ distanceMeters: distM, screenX: sx, screenY: sy, visible: distM > 6 });
+      } else {
+        this.hud.updateObjectiveWaypoint({ distanceMeters: null, visible: false });
+      }
     }
     // Update THREE.LOD hero structures and parked vehicle LODs against active camera
     if (this.renderer && this.renderer.camera) {
@@ -4321,6 +4510,7 @@ export class GameApp {
       this.aiDebug.dispose();
       this.aiDebug = null;
     }
+    if (this.weaponWheel) this.weaponWheel.uninstall();
     if (this.combat) this.combat.uninstall();
     if (this.touchControls) this.touchControls.dispose();
     if (this.focusManager) this.focusManager.uninstall();

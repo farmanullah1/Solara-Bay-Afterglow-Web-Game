@@ -41,6 +41,18 @@ export const EVENT_CONTRACTS = Object.freeze({
     required: { amount: 'number', health: 'number' },
     optional: { armor: 'number' },
   },
+  'combat:hitmarker': {
+    required: { kind: 'string', damage: 'number' },
+    optional: { hitzone: 'string', critical: 'boolean' },
+  },
+  'combat:parry': {
+    required: { staminaRefund: 'number' },
+    optional: { attackerId: 'string' },
+  },
+  'weapon:changed': {
+    required: { weaponId: 'string', name: 'string' },
+    optional: { type: 'string' },
+  },
   'combat:playerRespawned': {
     required: { location: 'string', fee: 'number' },
     optional: {},

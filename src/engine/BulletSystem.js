@@ -13,6 +13,8 @@ const _center = new THREE.Vector3();
 const _bestPoint = new THREE.Vector3();
 const _bestNormal = new THREE.Vector3();
 const _propImpulse = new THREE.Vector3();
+const _headCenter = new THREE.Vector3();
+const _hitPtTmp = new THREE.Vector3();
 
 function raySphereIntersect(origin, dir, center, radius, maxRange) {
   const ocX = origin.x - center.x;
@@ -180,6 +182,7 @@ export class BulletSystem {
     worldBuilder = null,
     damage = 25,
     impulse = 7.5,
+    headMult = 2.0,
     muzzleScale = 1.0,
     muzzleColor = 0xffd27d,
     reducedMotion = false,
@@ -195,6 +198,8 @@ export class BulletSystem {
       point: _bestPoint,
       normal: _bestNormal,
       target: null,
+      hitzone: null,
+      damageMult: 1.0,
     };
 
     // 1. Rapier raycast against static world & destructible props
@@ -254,37 +259,79 @@ export class BulletSystem {
       }
     }
 
-    // 3. NPCs
+    // 3. NPCs (head + torso/limb hitzones)
     for (let i = 0; i < npcs.length; i++) {
       const npc = npcs[i];
       if (!npc || npc.dead) continue;
-      _center.set(npc.position.x, npc.position.y + 0.95, npc.position.z);
-      const d = raySphereIntersect(origin, dir, _center, 0.55, bestHit.distance);
+      _headCenter.set(npc.position.x, npc.position.y + 1.6, npc.position.z);
+      const dHead = raySphereIntersect(origin, dir, _headCenter, 0.27, bestHit.distance);
+      _center.set(npc.position.x, npc.position.y + 0.92, npc.position.z);
+      const dBody = raySphereIntersect(origin, dir, _center, 0.56, bestHit.distance);
+      let d = null;
+      let forceHead = false;
+      if (dHead !== null && (dBody === null || dHead <= dBody + 0.08)) {
+        d = dHead;
+        forceHead = true;
+      } else if (dBody !== null) {
+        d = dBody;
+      }
       if (d !== null && d < bestHit.distance) {
         bestHit.type = 'npc';
         bestHit.distance = d;
         _bestPoint.copy(origin).addScaledVector(dir, d);
         _bestNormal.copy(_negDir);
         bestHit.target = npc;
+        const relY = _bestPoint.y - npc.position.y;
+        if (forceHead || relY >= 1.44) {
+          bestHit.hitzone = 'head';
+          bestHit.damageMult = headMult;
+        } else if (relY < 0.72) {
+          bestHit.hitzone = 'limb';
+          bestHit.damageMult = 0.78;
+        } else {
+          bestHit.hitzone = 'torso';
+          bestHit.damageMult = 1.0;
+        }
       }
     }
 
-    // 4. Police units
+    // 4. Police units (head + torso/limb hitzones)
     for (let i = 0; i < policeUnits.length; i++) {
       const unit = policeUnits[i];
       if (!unit || unit.state === 'idle' || !unit.mesh) continue;
+      _headCenter.set(unit.mesh.position.x, unit.mesh.position.y + 1.62, unit.mesh.position.z);
+      const dHead = raySphereIntersect(origin, dir, _headCenter, 0.28, bestHit.distance);
       _center.set(unit.mesh.position.x, unit.mesh.position.y + 0.95, unit.mesh.position.z);
-      const d = raySphereIntersect(origin, dir, _center, 1.55, bestHit.distance);
+      const dBody = raySphereIntersect(origin, dir, _center, 1.55, bestHit.distance);
+      let d = null;
+      let forceHead = false;
+      if (dHead !== null && (dBody === null || dHead <= dBody + 0.15)) {
+        d = dHead;
+        forceHead = true;
+      } else if (dBody !== null) {
+        d = dBody;
+      }
       if (d !== null && d < bestHit.distance) {
         bestHit.type = 'police';
         bestHit.distance = d;
         _bestPoint.copy(origin).addScaledVector(dir, d);
         _bestNormal.copy(_negDir);
         bestHit.target = unit;
+        const relY = _bestPoint.y - unit.mesh.position.y;
+        if (forceHead || relY >= 1.45) {
+          bestHit.hitzone = 'head';
+          bestHit.damageMult = headMult;
+        } else if (relY < 0.68) {
+          bestHit.hitzone = 'limb';
+          bestHit.damageMult = 0.8;
+        } else {
+          bestHit.hitzone = 'torso';
+          bestHit.damageMult = 1.0;
+        }
       }
     }
 
-    // 5. Parked / world vehicles
+    // 5. Parked / world vehicles (engine / tire / body hitzones)
     for (let i = 0; i < vehicles.length; i++) {
       const v = vehicles[i];
       const vPos = v && (v.position || v.mesh?.position);
@@ -297,6 +344,17 @@ export class BulletSystem {
         _bestPoint.copy(origin).addScaledVector(dir, d);
         _bestNormal.copy(_negDir);
         bestHit.target = v;
+        _hitPtTmp.copy(_bestPoint).sub(vPos);
+        if (_hitPtTmp.y < 0.52) {
+          bestHit.hitzone = 'vehicleTire';
+          bestHit.damageMult = 1.35;
+        } else if (Math.abs(_hitPtTmp.z) > 1.05 || Math.abs(_hitPtTmp.x) > 1.05) {
+          bestHit.hitzone = 'vehicleEngine';
+          bestHit.damageMult = 1.55;
+        } else {
+          bestHit.hitzone = 'vehicleBody';
+          bestHit.damageMult = 1.0;
+        }
       }
     }
 

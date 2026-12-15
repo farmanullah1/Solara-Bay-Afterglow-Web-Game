@@ -121,6 +121,11 @@ export class Renderer {
     this.moon.castShadow = false;
     this.scene.add(this.moon);
 
+    this.rimLight = new THREE.DirectionalLight(0x6bd4ea, 0.24);
+    this.rimLight.position.set(55, 28, -68);
+    this.rimLight.castShadow = false;
+    this.scene.add(this.rimLight);
+
     if (!this.isSoftwareGl) {
       this._initCSM();
     } else {

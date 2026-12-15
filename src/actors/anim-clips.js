@@ -22,6 +22,15 @@ export const CLIP = {
   melee3: 'melee_3',
   coverIdle: 'cover_idle',
   coverPeek: 'cover_peek',
+  dodgeRoll: 'dodge_roll',
+  guard: 'guard',
+  parry: 'parry',
+  reload: 'reload',
+  finisher: 'finisher',
+  strafeLeft: 'strafe_left',
+  strafeRight: 'strafe_right',
+  walkBack: 'walk_back',
+  telegraphWindup: 'telegraph_windup',
 };
 
 export const UPPER_BODY_BONES = [
@@ -54,6 +63,10 @@ export const LOCOMOTION = {
   [CLIP.exitVehicle]:  { min: 0, max: 10, cycleRate: 0, swingAmp: 0,   transition: 0.20 },
   [CLIP.coverIdle]:    { min: 0, max: 10, cycleRate: 4, swingAmp: 0.18,transition: 0.18 },
   [CLIP.coverPeek]:    { min: 0, max: 10, cycleRate: 4, swingAmp: 0.16,transition: 0.14 },
+  [CLIP.dodgeRoll]:    { min: 0, max: 18, cycleRate: 0, swingAmp: 0,   transition: 0.10 },
+  [CLIP.strafeLeft]:   { min: 0, max: 8,  cycleRate: 8.5, swingAmp: 0.42, transition: 0.20 },
+  [CLIP.strafeRight]:  { min: 0, max: 8,  cycleRate: 8.5, swingAmp: 0.42, transition: 0.20 },
+  [CLIP.walkBack]:     { min: 0, max: 8,  cycleRate: 8.5, swingAmp: 0.48, transition: 0.22 },
 };
 
 const _e = new THREE.Euler();
@@ -101,8 +114,21 @@ function makeCycleClip(name, duration, ampLeg, ampArm, leanX = 0.04, hipDrop = 0
   ]);
 }
 
+function makeStrafeClip(name, duration, dirSign) {
+  const t = [0, duration * 0.25, duration * 0.5, duration * 0.75, duration];
+  const roll = 0.24 * dirSign;
+  return new THREE.AnimationClip(name, duration, [
+    posTrack('Hips', t, [[0, 0.84, 0], [0, 0.80, 0], [0, 0.84, 0], [0, 0.80, 0], [0, 0.84, 0]]),
+    qTrack('Spine', t, [[0.06, 0, 0], [0.06, 0, 0.05 * dirSign], [0.06, 0, 0], [0.06, 0, -0.05 * dirSign], [0.06, 0, 0]]),
+    qTrack('UpperLeg_L', t, [[-0.14, 0, 0.06], [-0.16, 0, roll], [-0.14, 0, 0.06], [-0.12, 0, -roll * 0.55], [-0.14, 0, 0.06]]),
+    qTrack('UpperLeg_R', t, [[-0.14, 0, -0.06], [-0.12, 0, -roll * 0.55], [-0.14, 0, -0.06], [-0.16, 0, roll], [-0.14, 0, -0.06]]),
+    qTrack('LowerLeg_L', t, [[0.22, 0, 0], [0.36, 0, 0], [0.22, 0, 0], [0.28, 0, 0], [0.22, 0, 0]]),
+    qTrack('LowerLeg_R', t, [[0.22, 0, 0], [0.28, 0, 0], [0.22, 0, 0], [0.36, 0, 0], [0.22, 0, 0]]),
+  ]);
+}
+
 /**
- * Generates real THREE.AnimationClip definitions for all 15 required character states
+ * Generates real THREE.AnimationClip definitions for all procedural character states
  * targeting our articulated rig skeleton hierarchy.
  */
 export function buildProceduralAnimationClips() {
@@ -240,6 +266,52 @@ export function buildProceduralAnimationClips() {
       qTrack('UpperLeg_R', [0, 0.45], [[-0.55, 0, 0], [-0.55, 0, 0]]),
       qTrack('LowerLeg_R', [0, 0.45], [[0.82, 0, 0], [0.82, 0, 0]]),
     ]),
+    [CLIP.dodgeRoll]: new THREE.AnimationClip(CLIP.dodgeRoll, 0.46, [
+      posTrack('Hips', [0, 0.14, 0.28, 0.46], [[0, 0.78, 0], [0, 0.42, 0], [0, 0.50, 0], [0, 0.86, 0]]),
+      qTrack('Spine', [0, 0.14, 0.28, 0.46], [[0.55, 0, 0], [1.35, 0, 0], [0.75, 0, 0], [0.02, 0, 0]]),
+      qTrack('Chest', [0, 0.14, 0.28, 0.46], [[0.4, 0, 0], [0.8, 0, 0], [0.45, 0, 0], [0.02, 0, 0]]),
+      qTrack('UpperLeg_L', [0, 0.14, 0.28, 0.46], [[-0.6, 0, 0], [-1.35, 0, 0], [-0.85, 0, 0], [0, 0, 0]]),
+      qTrack('LowerLeg_L', [0, 0.14, 0.28, 0.46], [[0.9, 0, 0], [1.65, 0, 0], [1.1, 0, 0], [0.04, 0, 0]]),
+      qTrack('UpperLeg_R', [0, 0.14, 0.28, 0.46], [[-0.6, 0, 0], [-1.35, 0, 0], [-0.85, 0, 0], [0, 0, 0]]),
+      qTrack('LowerLeg_R', [0, 0.14, 0.28, 0.46], [[0.9, 0, 0], [1.65, 0, 0], [1.1, 0, 0], [0.04, 0, 0]]),
+    ]),
+    // Upper-body combat guard & parry overlays
+    [CLIP.guard]: new THREE.AnimationClip(CLIP.guard, 0.5, [
+      qTrack('Chest', [0, 0.5], [[0.10, -0.22, 0], [0.10, -0.22, 0]]),
+      qTrack('UpperArm_L', [0, 0.5], [[-1.08, -0.45, 0.22], [-1.08, -0.45, 0.22]]),
+      qTrack('LowerArm_L', [0, 0.5], [[-1.18, 0, -0.3], [-1.18, 0, -0.3]]),
+      qTrack('UpperArm_R', [0, 0.5], [[-0.95, 0.35, -0.18], [-0.95, 0.35, -0.18]]),
+      qTrack('LowerArm_R', [0, 0.5], [[-1.12, 0, 0.28], [-1.12, 0, 0.28]]),
+    ]),
+    [CLIP.parry]: new THREE.AnimationClip(CLIP.parry, 0.32, [
+      qTrack('Chest', [0, 0.12, 0.32], [[0.08, -0.35, 0], [0.06, 0.28, 0], [0, 0, 0]]),
+      qTrack('UpperArm_L', [0, 0.12, 0.32], [[-1.1, -0.35, 0.2], [-1.35, -0.65, -0.4], [-0.2, 0, 0.1]]),
+      qTrack('LowerArm_L', [0, 0.12, 0.32], [[-1.0, 0, 0], [-0.25, 0, 0], [-0.15, 0, 0]]),
+      qTrack('UpperArm_R', [0, 0.12, 0.32], [[-0.85, 0.2, -0.15], [-1.2, 0.5, 0.25], [0.04, 0, -0.06]]),
+    ]),
+    [CLIP.reload]: new THREE.AnimationClip(CLIP.reload, 1.2, [
+      qTrack('Chest', [0, 0.35, 0.85, 1.2], [[0.08, -0.12, 0], [0.14, 0.12, 0], [0.10, -0.15, 0], [0.06, -0.18, 0]]),
+      qTrack('UpperArm_R', [0, 0.35, 0.85, 1.2], [[-1.2, 0.1, -0.05], [-0.95, 0.18, -0.12], [-1.25, 0.08, -0.05], [-1.42, 0.08, -0.05]]),
+      qTrack('LowerArm_R', [0, 0.35, 0.85, 1.2], [[-0.35, 0, 0], [-0.65, 0, 0], [-0.30, 0, 0], [-0.22, 0, 0]]),
+      qTrack('UpperArm_L', [0, 0.35, 0.85, 1.2], [[-0.35, -0.15, 0.15], [0.18, -0.1, 0.18], [-1.05, -0.35, 0.12], [-1.12, -0.38, 0.12]]),
+      qTrack('LowerArm_L', [0, 0.35, 0.85, 1.2], [[-0.75, 0, 0], [-0.95, 0, 0], [-0.62, 0, 0], [-0.55, 0, 0]]),
+    ]),
+    [CLIP.finisher]: new THREE.AnimationClip(CLIP.finisher, 0.56, [
+      qTrack('Spine', [0, 0.16, 0.34, 0.56], [[-0.12, 0.38, 0], [0.42, -0.45, 0], [0.30, -0.25, 0], [0, 0, 0]]),
+      qTrack('Chest', [0, 0.16, 0.34, 0.56], [[-0.18, 0.42, 0], [0.36, -0.58, 0], [0.22, -0.20, 0], [0, 0, 0]]),
+      qTrack('UpperArm_R', [0, 0.16, 0.34, 0.56], [[-2.3, -0.28, -0.32], [-1.1, 0.38, 0.22], [-0.85, 0.18, 0.1], [0.04, 0, -0.06]]),
+      qTrack('LowerArm_R', [0, 0.16, 0.34, 0.56], [[-0.7, 0, 0], [-0.08, 0, 0], [-0.24, 0, 0], [-0.14, 0, 0]]),
+      qTrack('UpperArm_L', [0, 0.16, 0.34, 0.56], [[-0.6, 0, 0.25], [-1.35, -0.25, 0.2], [-0.9, -0.1, 0.12], [0.04, 0, 0.06]]),
+    ]),
+    [CLIP.strafeLeft]: makeStrafeClip(CLIP.strafeLeft, 0.72, -1),
+    [CLIP.strafeRight]: makeStrafeClip(CLIP.strafeRight, 0.72, 1),
+    [CLIP.walkBack]: makeCycleClip(CLIP.walkBack, 0.85, -0.44, -0.32, -0.04, 0.02),
+    // Upper-body enemy/police pre-attack telegraph raise
+    [CLIP.telegraphWindup]: new THREE.AnimationClip(CLIP.telegraphWindup, 0.45, [
+      qTrack('Chest', [0, 0.28, 0.45], [[0, 0, 0], [-0.18, 0.35, 0], [-0.12, 0.28, 0]]),
+      qTrack('UpperArm_R', [0, 0.28, 0.45], [[0, 0, 0], [-2.25, -0.15, -0.25], [-2.05, -0.12, -0.22]]),
+      qTrack('LowerArm_R', [0, 0.28, 0.45], [[-0.2, 0, 0], [-0.75, 0, 0], [-0.65, 0, 0]]),
+    ]),
   };
 }
 
@@ -256,16 +328,22 @@ export function locomotionClipForState(
   grounded,
   crouch,
   jump,
-  { prone = false, stumble = false, turnRate = 0, enterExit = null, cover = false, peeking = false } = {},
+  { prone = false, stumble = false, turnRate = 0, enterExit = null, cover = false, peeking = false, dodge = false, aim = false, strafeX = 0, strafeZ = 0 } = {},
 ) {
   if (enterExit === 'enter') return CLIP.enterVehicle;
   if (enterExit === 'exit') return CLIP.exitVehicle;
+  if (dodge) return CLIP.dodgeRoll;
   if (stumble) return CLIP.stumble;
   if (!grounded || jump) return CLIP.jump;
   if (prone) return CLIP.prone;
   if (cover) return peeking ? CLIP.coverPeek : CLIP.coverIdle;
   if (crouch) return CLIP.crouch;
   if (speed > 0.35) {
+    if (aim && !sprint) {
+      if (strafeZ < -0.35 && Math.abs(strafeZ) >= Math.abs(strafeX)) return CLIP.walkBack;
+      if (strafeX < -0.35 && Math.abs(strafeX) > Math.abs(strafeZ)) return CLIP.strafeLeft;
+      if (strafeX > 0.35 && Math.abs(strafeX) > Math.abs(strafeZ)) return CLIP.strafeRight;
+    }
     if (sprint) return CLIP.sprint;
     if (speed > 4.2) return CLIP.jog;
     return CLIP.walk;

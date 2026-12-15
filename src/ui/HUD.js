@@ -6,6 +6,8 @@ export class HUD {
     this._cache = Object.create(null);
     this._damagePool = [];
     this._damageCursor = 0;
+    this._hitmarkerTimer = null;
+    this._arcTimers = [null, null, null, null, null, null];
   }
 
   _setText(key, el, text) {
@@ -37,7 +39,7 @@ export class HUD {
     }
     const mounted = Boolean(playerState.inVehicle || playerState.inBoat || playerState.inPlane);
     if (mounted) {
-      const pct = clamp(carState.health ?? 100, 0, 100);
+      const pct = clamp(carState?.health ?? 100, 0, 100);
       this._setWidth('hpW', ui.health, `${pct.toFixed(1)}%`);
       this._setText('hpT', ui.healthValue, `${Math.round(pct)}%`);
       this._setBg('hpBg', ui.health, pct < 40 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#ffb48a,#be9cff)');
@@ -52,17 +54,17 @@ export class HUD {
     this._setWidth('arW', ui.armor, `${armor.toFixed(1)}%`);
     this._setText('arT', ui.armorValue, `${Math.round(armor)}%`);
 
-    const speed = mounted ? Math.abs(carState.velocity) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
+    const speed = mounted ? Math.abs(carState?.velocity || 0) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
     this._setText('spd', ui.speed, String(Math.round(speed)).padStart(2, '0'));
     const vState = mounted
-      ? (carState.defName || 'COUPE / SPORT')
+      ? (carState?.defName || 'COUPE / SPORT')
       : (playerState.swimming ? 'SWIMMING' : 'ON FOOT');
     this._setText('vState', ui.vehicleState, vState);
 
     if (ui.boostFill) {
-      const boostPct = playerState.inVehicle && typeof carState.boost === 'number' ? clamp(carState.boost, 0, 100) : 0;
+      const boostPct = playerState.inVehicle && typeof carState?.boost === 'number' ? clamp(carState.boost, 0, 100) : 0;
       this._setWidth('boostW', ui.boostFill, `${Math.round(boostPct)}%`);
-      const boosting = Boolean(playerState.inVehicle && carState.boosting);
+      const boosting = Boolean(playerState.inVehicle && carState?.boosting);
       if (this._cache.boosting !== boosting) {
         this._cache.boosting = boosting;
         ui.boostFill.classList.toggle('boosting', boosting);
@@ -72,21 +74,21 @@ export class HUD {
       let gearText = '-';
       if (mounted) {
         if (playerState.inPlane) {
-          gearText = `ALT ${Math.round(carState.altitude || 0)}M`;
-        } else if (carState.velocity < -0.5) {
+          gearText = `ALT ${Math.round(carState?.altitude || 0)}M`;
+        } else if ((carState?.velocity || 0) < -0.5) {
           gearText = 'GR';
         } else {
-          const kmh = Math.abs(carState.velocity) * 3.6;
-          gearText = kmh < 2 ? 'GN' : `G${carState.gear || Math.min(5, Math.max(1, Math.ceil(kmh / 32)))}`;
+          const kmh = Math.abs(carState?.velocity || 0) * 3.6;
+          gearText = kmh < 2 ? 'GN' : `G${carState?.gear || Math.min(5, Math.max(1, Math.ceil(kmh / 32)))}`;
         }
       }
       this._setText('gear', ui.gearValue, gearText);
     }
     this._setText('district', ui.district, district);
     this._setText('mapDistrict', ui.mapDistrict, district);
-    if (missionState.active) {
+    if (missionState?.active) {
       this._setText('mCount', ui.missionCount, `ACTIVE JOB · ${Math.ceil(missionState.getTimeLeft())} SEC LEFT`);
-    } else {
+    } else if (missionState) {
       this.updateMission(missionState, activityHud);
     }
   }
@@ -97,10 +99,14 @@ export class HUD {
     let label = 'CLEAR';
     let isAlert = false;
     let isActive = false;
+    let searchProgress = 0;
+    let searching = false;
     if (input && typeof input === 'object') {
       label = input.text || 'CLEAR';
       isAlert = Boolean(input.alert);
       isActive = Boolean(input.active ?? (label !== 'CLEAR'));
+      searchProgress = Number(input.cooldownProgress ?? input.escapeProgress ?? 0);
+      searching = Boolean(input.searching || (isActive && !isAlert && searchProgress > 0));
     } else {
       label = input || 'CLEAR';
       isAlert = Boolean(label && label !== 'CLEAR');
@@ -114,6 +120,21 @@ export class HUD {
     if (this._cache.lawActive !== isActive) {
       this._cache.lawActive = isActive;
       el.classList.toggle('hidden', !isActive);
+    }
+    this.updateWantedSearchProgress(searchProgress, searching);
+  }
+
+  updateWantedSearchProgress(progress = 0, visible = false) {
+    const bar = this.ui.wantedSearchBar;
+    const fill = this.ui.wantedSearchFill;
+    if (!bar || !fill) return;
+    const show = Boolean(visible && progress > 0);
+    if (this._cache.wsVis !== show) {
+      this._cache.wsVis = show;
+      bar.classList.toggle('hidden', !show);
+    }
+    if (show) {
+      this._setWidth('wsW', fill, `${Math.round(clamp(progress, 0, 1) * 100)}%`);
     }
   }
 
@@ -160,6 +181,101 @@ export class HUD {
     const fill = this.ui.crosshairReloadFill || (typeof document !== 'undefined' ? document.getElementById('crosshair-reload-fill') : null);
     if (fill) {
       this._setWidth('chReload', fill, `${Math.round(Math.max(0, Math.min(1, reloadProgress)) * 100)}%`);
+    }
+  }
+
+  showHitmarker(kind = 'body') {
+    const el = this.ui.hitmarker || (typeof document !== 'undefined' ? document.getElementById('hitmarker') : null);
+    if (!el) return;
+    el.dataset.kind = kind;
+    el.classList.remove('hidden');
+    el.classList.add('active');
+    if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function' && typeof window.setTimeout === 'function') {
+      window.clearTimeout(this._hitmarkerTimer);
+      this._hitmarkerTimer = window.setTimeout(() => {
+        el.classList.remove('active');
+        el.classList.add('hidden');
+      }, 160);
+    }
+  }
+
+  showDirectionalDamage(sourcePos, cameraYaw = 0, playerPos = null) {
+    const container = this.ui.directionalDamage || (typeof document !== 'undefined' ? document.getElementById('directional-damage') : null);
+    if (!container || !sourcePos) return;
+    let slot = 0;
+    if (playerPos) {
+      const dx = (sourcePos.x || 0) - (playerPos.x || 0);
+      const dz = (sourcePos.z || 0) - (playerPos.z || 0);
+      const rel = Math.atan2(dx, dz) - (cameraYaw || 0);
+      const deg = ((rel * 180) / Math.PI + 360) % 360;
+      slot = Math.round(deg / 60) % 6;
+    } else {
+      const deg = (((Math.atan2(sourcePos.x || 0, sourcePos.z || 0) - (cameraYaw || 0)) * 180) / Math.PI + 360) % 360;
+      slot = Math.round(deg / 60) % 6;
+    }
+    const arc = container.querySelector(`.arc-${slot}`);
+    if (!arc) return;
+    arc.classList.add('active');
+    if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function' && typeof window.setTimeout === 'function') {
+      window.clearTimeout(this._arcTimers[slot]);
+      this._arcTimers[slot] = window.setTimeout(() => arc.classList.remove('active'), 620);
+    }
+  }
+
+  updateObjectiveWaypoint({ distanceMeters = null, screenX = 50, screenY = 24, visible = false } = {}) {
+    const distEl = this.ui.objectiveDistance;
+    if (distEl) {
+      const showDist = Number.isFinite(distanceMeters) && distanceMeters >= 0;
+      if (this._cache.objDistVis !== showDist) {
+        this._cache.objDistVis = showDist;
+        distEl.classList.toggle('hidden', !showDist);
+      }
+      if (showDist) {
+        this._setText('objDist', distEl, `${Math.round(distanceMeters)} M`);
+      }
+    }
+
+    const chev = this.ui.objectiveChevron;
+    const chevDist = this.ui.objectiveChevronDist;
+    if (!chev) return;
+    if (this._cache.chevVis !== Boolean(visible)) {
+      this._cache.chevVis = Boolean(visible);
+      chev.classList.toggle('hidden', !visible);
+    }
+    if (!visible) return;
+    const xPct = `${clamp(screenX, 8, 92).toFixed(1)}%`;
+    const yPct = `${clamp(screenY, 12, 82).toFixed(1)}%`;
+    if (this._cache.chevX !== xPct) {
+      this._cache.chevX = xPct;
+      chev.style.left = xPct;
+    }
+    if (this._cache.chevY !== yPct) {
+      this._cache.chevY = yPct;
+      chev.style.top = yPct;
+    }
+    if (chevDist && Number.isFinite(distanceMeters)) {
+      this._setText('chevDist', chevDist, `${Math.round(distanceMeters)} M`);
+    }
+  }
+
+  syncKeybindingHints(inputManager) {
+    if (!inputManager || typeof inputManager.getBindingLabel !== 'function') return;
+    const sc = this.ui.startControls || (typeof document !== 'undefined' ? document.getElementById('start-controls') : null);
+    if (sc) {
+      const nodes = sc.querySelectorAll('kbd[data-bind]');
+      nodes.forEach((kbd) => {
+        const action = kbd.dataset.bind;
+        if (action) kbd.textContent = inputManager.getBindingLabel(action);
+      });
+    }
+    if (this.ui.pauseMapButton) {
+      this._setText('pmBtn', this.ui.pauseMapButton, `CITY MAP (${inputManager.getBindingLabel('map')})`);
+    }
+    if (this.ui.pauseSettingsButton) {
+      this._setText('psBtn', this.ui.pauseSettingsButton, `SETTINGS (${inputManager.getBindingLabel('settings')})`);
+    }
+    if (this.ui.pauseHint) {
+      this._setText('pHint', this.ui.pauseHint, `Press ${inputManager.getBindingLabel('pause')} to return to the streets.`);
     }
   }
 
@@ -253,11 +369,12 @@ export class HUD {
   }
 
   showCombatHit(hit) {
-    const { ui } = this;
-    ui.combatFeedback.textContent = hit ? 'HIT' : 'MISS';
-    ui.combatFeedback.className = `combat-feedback ${hit ? 'hit' : 'miss'}`;
-    ui.combatFeedback.classList.remove('hidden');
-    window.clearTimeout(ui._combatTimer);
-    ui._combatTimer = window.setTimeout(() => ui.combatFeedback.classList.add('hidden'), 400);
+    // Legacy compatibility hook: route confirmed hits into clean 4-tick reticle hitmarker instead of noisy HIT/MISS popups
+    if (hit) {
+      this.showHitmarker('body');
+    }
+    if (this.ui?.combatFeedback) {
+      this.ui.combatFeedback.classList.add('hidden');
+    }
   }
 }

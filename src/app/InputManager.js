@@ -14,6 +14,7 @@ export const DEFAULT_KEYBINDINGS = Object.freeze({
   reload: 'KeyR',
   weapon_swap: 'KeyQ',
   crouch: 'KeyC',
+  dodge: 'ControlLeft',
   prone: 'KeyZ',
   shoulder_swap: 'KeyV',
   map: 'KeyM',
@@ -39,6 +40,7 @@ export const REBINDABLE_ACTIONS = Object.freeze([
   { action: 'reload', label: 'Reload Weapon' },
   { action: 'weapon_swap', label: 'Swap Weapon' },
   { action: 'crouch', label: 'Crouch' },
+  { action: 'dodge', label: 'Dodge Roll' },
   { action: 'prone', label: 'Prone' },
   { action: 'shoulder_swap', label: 'Shoulder Swap' },
   { action: 'map', label: 'City Map' },
@@ -114,6 +116,10 @@ export class InputManager {
 
   getBinding(action) {
     return this.bindings[action] || DEFAULT_KEYBINDINGS[action] || null;
+  }
+
+  getBindingLabel(action) {
+    return formatKeyCode(this.getBinding(action));
   }
 
   getAllBindings() {
@@ -296,6 +302,10 @@ export class InputManager {
 
   proneHeld() {
     return this.isActionPressed('prone');
+  }
+
+  dodgeHeld() {
+    return this.isActionPressed('dodge');
   }
 
   pitchDownHeld() {

@@ -30,10 +30,10 @@
 │   ├── actors/                 # Player/vehicle/boat/plane controllers, Animator/Model, Pedestrian/Traffic/Police AI
 │   ├── gameplay/               # MissionSystem, ActivitySystem, PickupSystem, Collectibles, Wanted, TrafficLaw, Combat, Economy, Safehouses
 │   ├── audio/                  # Web Audio 8-bus AudioManager + vehicle/siren synthesizer AudioSystem
-│   ├── ui/                     # HUD, Minimap, MapSystem, SettingsSystem, Dialogue, SubtitleOverlay, TouchControls, MenuFocusManager, debug
+│   ├── ui/                     # HUD, WeaponWheel, Minimap, MapSystem, SettingsSystem, Dialogue, SubtitleOverlay, TouchControls, MenuFocusManager, debug
 │   ├── persistence/            # SaveManager (IndexedDB v3 + backup slots + client prefs) & ContentValidator
 │   └── data/                   # Catalogs for missions, activities, vehicles, weapons/armor, shops/food/safehouses, audio, movement
-├── tests/core.test.js          # 51 automated tests (unit, Section 14 contract tests, & 5 seeded golden scenarios) using node:test
+├── tests/core.test.js          # 53 automated tests (unit, Section 14 contract tests, & 5 seeded golden scenarios) using node:test
 ├── tools/                      # Python asset manifest validator (validate_project_assets.py) & CJS diagnostic scripts
 ├── docs/                       # performance-gate-report.md, physics/blender docs, V1–V6 design specs & archives
 ├── prompts/                    # Project prompt packs (non-runtime)
@@ -57,7 +57,7 @@
 | State & Routing | Custom ES6 classes + DOM + `EventBus` | Single-page SPA (`index.html`), URL query flags `?autostart=1`, `?safeMode=1` |
 | Persistence | Browser `IndexedDB` + `localStorage` fallback | Centralized in `src/persistence/SaveManager.js` (`solara-bay-db` / `saves`, 4 slots + rotating backups + pref helpers) |
 | Audio | Browser Web Audio API | Procedural 8-bus mixer, `ConvolverNode` reverb, 3D `PannerNode` (`AudioManager.js`, `AudioSystem.js`) |
-| Testing | Node built-in test runner | `node --test tests/*.test.js` (51 passing tests incl. 5 golden scenarios) + `node --check` syntax checks |
+| Testing | Node built-in test runner | `node --test tests/*.test.js` (53 passing tests incl. 5 golden scenarios) + `node --check` syntax checks |
 | Linting / Formatting | None configured | No ESLint, Prettier, or `"lint"` npm script in `package.json` |
 | Asset Validation | Python 3 stdlib (`tools/validate_project_assets.py`) | Verifies file existence, byte sizes, SHA-256 against `public/assets/asset-manifest.json`, and SVG XML |
 | Backend / Cloud DB | None | 100% client-side; no backend API server, auth, or external telemetry endpoints |
@@ -94,7 +94,7 @@
   - *Persistence:* `src/persistence/SaveManager.js` (single storage boundary: Schema v3 validation/migration, IndexedDB multi-slot store, rotating backup recovery, fragile-transition autosave locking, and `readClientPref`/`writeClientPref`/`removeClientPref`/`readJsonPref`/`writeJsonPref` helpers).
 - **Cross-System Interaction Contracts (Sections 14–19):**
   - *Atmosphere Ownership:* `DayNightSystem` is the single owner of `skyDome.uniforms`, sun/moon orbits, fog color/density, PMREM environment maps, and emissive signage (`WeatherSystem` never writes sky uniforms directly).
-  - *Contract-Validated `EventBus`:* `src/app/EventBus.js` enforces 18 typed `EVENT_CONTRACTS` via `validatePayload()` in dev/strict mode and records malformed/undeclared events to a bounded `violations` ring buffer (`getViolations()`).
+  - *Contract-Validated `EventBus`:* `src/app/EventBus.js` enforces 21 typed `EVENT_CONTRACTS` via `validatePayload()` in dev/strict mode and records malformed/undeclared events to a bounded `violations` ring buffer (`getViolations()`).
   - *Semantic Input Intents:* `InputManager` exposes `moveAxes(out)`, `crouchHeld()`, `proneHeld()`, `pitchDownHeld()`, `sprintHeld()`, `walkHeld()`, and `brakeHeld()`, consumed by `CharacterController` and `AircraftController` (with `isPressed` fallback only for minimal unit-test mocks).
   - *Police Heat Boundary:* `WantedSystem` provides `suppressHeat(reason, durationSec)`, `clearHeatSuppression(reason)`, `isHeatSuppressed()`, and `forceHeat(level, reason)` so missions never mutate police internals directly.
   - *Zero Direct Storage Outside `SaveManager.js`:* All `localStorage` and `indexedDB` accesses in `src/` are funneled exclusively through `SaveManager.js`.
@@ -111,19 +111,19 @@
 | --- | --- | --- | --- |
 | Procedural 3D City & Streaming | 7-district coastal city (`252×252m` grid + Coral Keys islands), 4×4 spatial chunks (`near`/`mid`/`far` impostors) | ✅ Working | `src/world/WorldBuilder.js`, `WorldStreamer.js`, `DistrictRegistry.js`, `DistrictKit.js`, `RoadNetwork.js` |
 | Day/Night & Weather | Continuous 24h lighting/sky/PMREM cycle + clear/overcast/rain/fog weather states | ✅ Working | `src/engine/DayNightSystem.js`, `src/engine/WeatherSystem.js` |
-| On-Foot Locomotion & Rig | Movement, sprint/stamina, crouch, prone, swim, vault/ledge climb, procedural articulated rig | ✅ Working | `src/actors/CharacterController.js`, `CharacterAnimator.js`, `AnimationGraph.js`, `anim-clips.js`, `CharacterModel.js` |
-| Vehicles, Boats & Aircraft | Catalog cars/motorcycles, coastal speedboat, Sunbird light plane, boost, gears, damage tiers | ✅ Working | `src/actors/CharacterController.js`, `RaycastVehicleController.js`, `BoatController.js`, `AircraftController.js` |
+| On-Foot Locomotion & Rig | Movement, sprint/stamina, crouch, prone, dodge roll, swim, vault, 29 clips + 2-bone IK rig & held weapons | ✅ Working | `src/actors/CharacterController.js`, `CharacterAnimator.js`, `AnimationGraph.js`, `anim-clips.js`, `CharacterModel.js` |
+| Vehicles, Boats & Aircraft | Catalog cars/motorcycles (clearcoat paint), speedboat, Sunbird light plane, boost, gears, damage tiers | ✅ Working | `src/actors/CharacterController.js`, `RaycastVehicleController.js`, `BoatController.js`, `AircraftController.js` |
 | Pedestrian AI & Crowd Panic | 5-state FSM, `SIDEWALK_GRAPH` (23 nodes), distance simulation LOD, bounded panic | ✅ Working | `src/actors/PedestrianAI.js`, `AgentPerception.js`, `src/engine/SpatialGrid.js` |
 | Traffic AI & Law Enforcement | Multi-lane spline/grid traffic, signal obeying, yielding, hijacking, traffic-law tracking | ✅ Working | `src/actors/TrafficAISystem.js`, `src/world/RoadNetwork.js`, `src/gameplay/TrafficLawSystem.js` |
 | Wanted, Arrest & Death Respawn | 0–5★ pursuit, witness delay, roadblocks, hide spots, clinic respawn, precinct arrest + impound | ✅ Working | `src/gameplay/WantedSystem.js`, `src/actors/PoliceController.js`, `src/gameplay/combat/CombatSystem.js`, `src/app/GameApp.js` |
-| Melee & Ranged Combat | 3 melee styles, 3 firearms, cover/peek, hitscan bullets, ragdolls, pooled decals/muzzle flashes | ✅ Working | `src/gameplay/combat/CombatSystem.js`, `MeleeComboSystem.js`, `CoverSystem.js`, `src/engine/BulletSystem.js`, `MuzzleFlashPool.js`, `BulletDecals.js`, `RagdollPool.js` |
+| Hybrid Melee & Ranged Combat | Dodge i-frames, melee guard/parry, finishers, telegraphs, recoil patterns, hitzones, hitstop & textured FX | ✅ Working | `src/gameplay/combat/CombatSystem.js`, `MeleeComboSystem.js`, `CoverSystem.js`, `src/engine/BulletSystem.js`, `ParticleEffects.js`, `MuzzleFlashPool.js`, `BulletDecals.js`, `RagdollPool.js` |
 | Story Campaign (7 Jobs) | Contract brief modal, preconditions, 12 objective types, optional bonuses, S/A/B/C rank, checkpoint retry | ✅ Working | `src/gameplay/MissionSystem.js`, `src/data/missions/*.js`, `src/persistence/ContentValidator.js` |
 | Replayable Side Activities (7) | Race, time trial, courier, taxi, cargo, speedboat regatta, sky rings; `#activities-screen` & world gates | ✅ Working | `src/gameplay/ActivitySystem.js`, `src/data/activities/activity-catalog.js`, `src/app/GameApp.js` |
 | World Pickups & Collectibles | 9 health/armor/ammo/cash pickups with caps/cooldowns + 10 vinyl collectibles | ✅ Working | `src/gameplay/PickupSystem.js`, `src/gameplay/CollectiblesSystem.js` |
 | 4 Enterable 3D Interiors | Isolated rooms (`Marina Auto Works`, `Marina Loft`, `Boardwalk Armory`, `Club Afterglow`) with stations | ✅ Working | `src/world/InteriorManager.js`, `InteriorSystem.js`, `src/app/GameApp.js` |
-| Economy, Shops & Safehouses | Atomic `ledger`, `rewardOnce`, vehicles, paint/upgrades, weapons/ammo, food/clinic, outfits, safehouses | ✅ Working | `src/gameplay/economy/EconomySystem.js`, `SafehouseSystem.js`, `src/data/economy/shop-catalog.js` |
+| Economy, Shops & Safehouses | Atomic `ledger`, `rewardOnce`, vehicles/paint/upgrades, live 3D shop showcase, outfits, safehouses | ✅ Working | `src/gameplay/economy/EconomySystem.js`, `SafehouseSystem.js`, `src/data/economy/shop-catalog.js`, `src/app/GameApp.js` |
 | Procedural 8-Bus Audio & Radio | Web Audio synth music, 3 radio stations, 3D SFX, 5-surface footsteps, reverb, ducking | ⚠️ Partial | `src/audio/AudioManager.js`, `AudioSystem.js`, `src/data/audio/audio-catalog.js`, `ASSET_LICENSES.md` |
-| HUD, Maps & Controls | Rotating minimap, full GPS map, keyboard/gamepad focus nav, remappable keys, mobile touch controls | ✅ Working | `src/ui/HUD.js`, `Minimap.js`, `MapSystem.js`, `TouchControls.js`, `InputManager.js`, `MenuFocusManager.js` |
+| HUD, Wheel, Maps & Controls | Hitmarkers, damage arcs, hold-`Q` `WeaponWheel`, minimap, GPS map, synced keybinds, gamepad, touch | ✅ Working | `src/ui/HUD.js`, `WeaponWheel.js`, `Minimap.js`, `MapSystem.js`, `TouchControls.js`, `InputManager.js`, `MenuFocusManager.js` |
 | Quality Presets & Multi-Slot Saves | `auto`/`low`/`medium`/`high`/`ultra`/`custom`, CSM/Post-FX, adaptive scale, recovery modal, v3 saves | ✅ Working | `src/engine/Renderer.js`, `PostProcessor.js`, `PerformanceTelemetry.js`, `SettingsSystem.js`, `SaveManager.js` |
 
 ---
@@ -145,9 +145,9 @@
 - **Status:** ✅ Working
 
 ### 4.3 On-Foot Locomotion & Procedural Character Rig
-- **Summary:** Third-person character controller supporting multi-posture movement, stamina, swimming, vaulting, and procedural animation.
-- **User-facing behavior:** Players can walk (`X` toggle), run/sprint (`Shift`), jump (`Space`), crouch (`C`), prone (`Z`), swim when entering coastal water, vault low obstacles/ledges, and swap camera shoulder (`V`), driven by an articulated procedural rig with surface-aware footstep events.
-- **Files / components involved:** `src/actors/CharacterController.js`, `src/actors/CharacterAnimator.js`, `src/actors/AnimationGraph.js`, `src/actors/anim-clips.js`, `src/actors/CharacterModel.js`, `src/data/movement-config.js`, `src/app/InputManager.js`.
+- **Summary:** Third-person character controller supporting multi-posture movement, dodge rolls, stamina, swimming, vaulting, 29 animation clips, and 2-bone off-hand IK.
+- **User-facing behavior:** Players walk (`X` toggle), run/sprint (`Shift`), jump (`Space`), crouch (`C`), prone (`Z`), dodge roll (`L-Ctrl` or `Space` while aiming), swim in coastal water, vault low obstacles, and swap camera shoulder (`V`), driven by an articulated procedural rig with beveled silhouettes, held 3D weapons (`attachWeaponToHumanoid`), recoil spring impulses, and surface-aware footstep events.
+- **Files / components involved:** `src/actors/CharacterController.js`, `src/actors/CharacterAnimator.js`, `src/actors/AnimationGraph.js`, `src/actors/anim-clips.js` (29 `CLIP` entries), `src/actors/CharacterModel.js` (`buildWeaponMesh`, `attachWeaponToHumanoid`), `src/data/movement-config.js`, `src/app/InputManager.js`.
 - **Data / APIs it depends on:** `MOVEMENT_CONFIG`, `InputManager` semantic intents (`moveAxes`, `crouchHeld`, `proneHeld`, `sprintHeld`, `walkHeld`), `PhysicsWorld`, and `characterOutfitCatalog`.
 - **Edge cases and current limitations:** An optional GLTF rig slot (`public/assets/characters/player_rig.glb`) is marked `PENDING` in `ASSET_LICENSES.md`, so the procedural articulated humanoid model is always used.
 - **Status:** ✅ Working
@@ -184,12 +184,12 @@
 - **Edge cases and current limitations:** On death, `CombatSystem.respawn()` selects the nearest clinic or owned safehouse outside active search radius and clear of buildings *before* clearing wanted heat, fails active missions/activities (`'player-dead'`), applies difficulty-scaled medical fees (`easy`/`normal`/`hard`), and locks autosave across the fragile transition. Missions regulate heat strictly via `WantedSystem.suppressHeat()` / `clearHeatSuppression()` / `forceHeat()`.
 - **Status:** ✅ Working
 
-### 4.8 Melee & Ranged Combat, Cover & Pooled FX
-- **Summary:** Third-person melee combos and hitscan firearms with cover peeking, ragdolls, and pooled combat VFX.
-- **User-facing behavior:** Players cycle (`Q`) between melee (`Bare Hands`, `Crowbar`, `Baseball Bat`) and firearms (`Service Pistol`, `Compact SMG`, `Marksman Rifle`), aim down sights (`Right-Click`), take cover/peek (`G`), reload (`R`), and see dynamic crosshair spread, reload progress, floating damage numbers, muzzle flashes, shell/hit decals, and enemy ragdolls.
-- **Files / components involved:** `src/gameplay/combat/CombatSystem.js`, `src/gameplay/combat/MeleeComboSystem.js`, `src/gameplay/combat/CoverSystem.js`, `src/data/combat/equipment-catalog.js`, `src/engine/BulletSystem.js`, `src/engine/MuzzleFlashPool.js`, `src/engine/BulletDecals.js`, `src/engine/RagdollPool.js`, `src/ui/HUD.js`.
-- **Data / APIs it depends on:** `equipmentCatalog`, `InputManager`, `PhysicsWorld` raycasts, `HUD` 12-node `#damage-numbers` pool, `EventBus` (`'combat:playerDamaged'`, `'combat:playerRespawned'`).
-- **Edge cases and current limitations:** Uses hitscan raycasts and fixed-capacity object pools to prevent runtime GC spikes. Difficulty selection in Settings is locked while combat or heat is active.
+### 4.8 Hybrid Melee & Ranged Combat, Cover & Textured Pooled VFX
+- **Summary:** Third-person tactical melee (dodge i-frames, guard, timed parry, finishers) and hitscan firearms with hitzones, recoil patterns, cover peeking, hitstop, and textured GPU-pooled FX.
+- **User-facing behavior:** Players tap `Q` to cycle or hold `Q` to open the slow-motion `WeaponWheel` (including `Colada Stim` healing) between melee (`Bare Hands`, `Crowbar`, `Baseball Bat`) and firearms (`Service Pistol`, `Compact SMG`, `Marksman Rifle`), hold `Right-Click` to guard/timed-parry in melee or ADS with per-weapon FOV zoom in ranged, press `L-Ctrl` to dodge-roll with i-frames, execute finisher takedowns on staggered enemies, take cover/peek (`G`), reload (`R`), and see hitzone-scaled 4-tick hitmarkers, 6-arc directional damage indicators, floating damage numbers, melee slash ribbons, crossed muzzle flashes, spark streaks, tire skid marks, and ragdolls.
+- **Files / components involved:** `src/gameplay/combat/CombatSystem.js`, `MeleeComboSystem.js`, `CoverSystem.js`, `src/data/combat/equipment-catalog.js`, `src/engine/BulletSystem.js`, `src/engine/ParticleEffects.js`, `MuzzleFlashPool.js`, `BulletDecals.js`, `RagdollPool.js`, `src/ui/HUD.js`, `src/ui/WeaponWheel.js`.
+- **Data / APIs it depends on:** `equipmentCatalog`, `InputManager`, `PhysicsWorld` raycasts, `HUD` 12-node `#damage-numbers` pool, `EventBus` (`'combat:playerDamaged'`, `'combat:hitmarker'`, `'combat:parry'`, `'weapon:changed'`, `'combat:playerRespawned'`).
+- **Edge cases and current limitations:** Uses hitscan raycasts, zero-alloc scratch vectors, and fixed-capacity object pools (all `CanvasTexture` generators guard headless Node environments cleanly). Difficulty selection in Settings is locked while combat or heat is active.
 - **Status:** ✅ Working
 
 ### 4.9 Story Campaign (7 Missions)
@@ -240,10 +240,10 @@
 - **Edge cases and current limitations:** Audio must unlock on user gesture. **Limitation:** Recorded studio voice-over stems (`voice/*.ogg`) and commissioned radio music stems (`radio/*.ogg`) remain `PENDING` in `ASSET_LICENSES.md`; procedural synthesis and subtitled dialogue cues serve as the active implementation.
 - **Status:** ⚠️ Partial
 
-### 4.15 HUD, Circular Minimap, Full GPS Map & Controls (Keyboard / Gamepad / Touch)
-- **Summary:** Real-time corner HUD, rotating minimap, interactive GPS map, focus-trapped modals, remappable keys, gamepad support, and mobile touch controls.
-- **User-facing behavior:** Players track cash, health/armor bars, weapon, 5 wanted stars, radio/law badges, speed/gear/boost, objective progress, and a zoomable rotating minimap; open the full map (`M`) to pan/zoom and set A* GPS routes via mouse or `Arrows + Space`; customize keybindings and gamepad deadzone/sensitivity; or play on touch devices via a virtual joystick, `#touch-look-zone` camera drag pad, and 7 action buttons.
-- **Files / components involved:** `src/ui/HUD.js`, `src/ui/Minimap.js`, `src/ui/map/MapSystem.js`, `src/ui/MenuFocusManager.js`, `src/ui/TouchControls.js`, `src/ui/Dialogue.js`, `src/app/InputManager.js`.
+### 4.15 HUD, Weapon Wheel, Minimap, GPS Map & Controls (Keyboard / Gamepad / Touch)
+- **Summary:** Clean 1986 HUD with hitmarkers, directional damage arcs, search cooldown bar, projected objective chevron/distance, slow-motion radial `WeaponWheel`, rotating minimap, interactive GPS map, synced keybind hints, gamepad, and mobile touch controls.
+- **User-facing behavior:** Players track cash, health/armor bars, weapon/ammo, 5 wanted stars + `#wanted-search-bar`, radio/law badges, speed/gear/boost, objective distance + projected `#objective-chevron`, 4-tick `#hitmarker`, and 6-slot `#directional-damage`; hold `Q` for `WeaponWheel` (`0.35×` slow-motion); open the full map (`M`) to pan/zoom and set A* GPS routes via mouse or `Arrows + Space`; customize keybindings (`HUD.syncKeybindingHints()` updates `#start-controls`, `#interaction-prompt`, and `#pause-hint` live) and gamepad calibration; or play on touch devices via `#touch-controls`.
+- **Files / components involved:** `src/ui/HUD.js`, `src/ui/WeaponWheel.js`, `src/ui/Minimap.js`, `src/ui/map/MapSystem.js`, `src/ui/MenuFocusManager.js`, `src/ui/TouchControls.js`, `src/ui/Dialogue.js`, `src/app/InputManager.js`.
 - **Data / APIs it depends on:** `RoadNetwork` (GPS routing), `REBINDABLE_ACTIONS`, browser Gamepad API, Pointer/Touch Events, `index.html`, `src/style.css`.
 - **Edge cases and current limitations:** `MenuFocusManager` traps keyboard focus inside active modals and handles gamepad menu navigation. Conflict-swapping remapping prevents duplicate key assignments. Mobile touch layout has CSS breakpoints and a prior headless mobile viewport pass, but physical touch-device ergonomics remain unverified.
 - **Status:** ✅ Working
@@ -267,12 +267,12 @@
 | `#loading-screen` | Startup overlay (`z-index: 20`) | Initial asset/shader warm-up (`SB / BUILDING THE CITY`), hidden after `GameApp.init()` |
 | `#attract-banner` | Flyover banner (`z-index: 11`) | Shown on first run (`readClientPref('solara-bay-intro-seen') !== '1'`); skips on any key/click |
 | `#start-screen` | Title overlay (`z-index: 10`) | Key art backdrop (`--start-image`), `ENTER SOLARA` (`#start-button`), control keycaps, `#start-footnote` |
-| `#game-shell` HUD | Live overlay (`z-index: 1–8`) | `.topbar` (clock `#clock-readout`, `#district-label`, `#pause-button`), `.hud-left` mission card, `.hud-right` (`#minimap-frame` + `#minimap-zoom-badge` + `#map-district`), `.hud-bottom-left` (cash/health/armor/weapon), `.hud-bottom-right` (`#radio-badge`, `#law-badge`, `#wanted-row` 5 stars, speed/gear/`#boost-fill`), `#crosshair`, `#combat-feedback`, `#damage-numbers`, `#interaction-prompt`, `#toast`, `#fps-counter`, `#subtitle-box`, `#dialogue-box` |
+| `#game-shell` HUD | Live overlay (`z-index: 1–8`) | `.topbar` (`#clock-readout`, `#district-label`, `#pause-button`), `.hud-left` (`#objective-distance`, mission card), `.hud-right` (`#minimap-frame` + `#minimap-zoom-badge` + `#map-district`), `.hud-bottom-left` (cash/health/armor/weapon), `.hud-bottom-right` (`#radio-badge`, `#law-badge`, `#wanted-row`, `#wanted-search-bar`, speed/gear/`#boost-fill`), `#crosshair`, `#hitmarker`, `#directional-damage`, `#objective-chevron`, `#weapon-wheel`, `#damage-numbers`, `#interaction-prompt`, `#toast`, `#fps-counter`, `#subtitle-box`, `#dialogue-box` |
 | `#pause-screen` | Modal (`Esc`, `z-index: 10`) | Resume (`#resume-button`), City Map (`M`), Side Activities (`#pause-activities-button`), Settings (`/`), Save Progress (`#save-button`), Export Diagnostics JSON (`#pause-diag-button`) |
 | `#activities-screen` | Modal (`z-index: 10`) | Lists all 7 side activities (`#activities-list`) with district, reward, completions, best time/rank, Start/Abort buttons, and Close (`#activities-close-button`) |
 | `#map-screen` | Modal (`M`, `z-index: 10`) | Interactive 760×540 canvas map (`MapSystem.js`), legend, Center (`C`), Clear GPS, pan/zoom/GPS waypoint click or keyboard (`Arrows + Space`) |
 | `#settings-screen` | Modal (`/`, `z-index: 10`) | Graphics presets, shadow/AA/post-FX toggles, 8-bus audio sliders + music/radio selectors, accessibility/subtitles, camera tuning, gamepad calibration, `#keybindings-list` + `#reset-keybindings-button`, locked-in-combat difficulty selector, `#telemetry-summary`, 4-slot Save Manager (`#select-save-slot`, Save/Load/Clear/Export/Import JSON), Export Log |
-| `#shop-screen` | Modal (`E` at garage/armory/wardrobe) | Dynamic `#shop-items` list + `#shop-cash` for vehicles, paints, upgrades, weapons, ammo, armor, food & clinic items (`shopCatalog.foodItems`), outfits, and impound release |
+| `#shop-screen` | Modal (`E` at garage/armory/wardrobe; `.shop-docked` 3D showcase) | Docked side drawer `#shop-items` + `#shop-cash` with live 3D showcase orbit camera and paint/outfit hover previews |
 | `#mission-brief-screen` | Modal (`E` at contact) | Contract `#brief-title`, `#brief-copy`, `#brief-objectives`, `#brief-reward`, Accept (`#brief-accept-button`) / Decline (`#brief-decline-button`) |
 | `#mission-complete` | Modal | `#completion-title`, `#completion-copy`, `#completion-objectives`, `#completion-bonus`, `#completion-reward`, Back to City (`#continue-button`) |
 | `#context-recovery-screen` | Recovery modal | Shown on `webglcontextlost`; offers Reload in Low Safe Mode (`#recovery-safe-button`) or Reload Page (`#recovery-reload-button`) |
@@ -336,7 +336,7 @@ No external component library (React, Tailwind, shadcn) is used; UI components a
 ### Storage, APIs, Event Contracts & Auth
 
 - **Backend / Network APIs:** None. All persistence is local through `SaveManager.js` (`solara-bay-db`/`saves` IndexedDB plus `readClientPref` / `writeClientPref` / `removeClientPref` / `readJsonPref` / `writeJsonPref`). `vite.config.js` outputs static client files with no server routes.
-- **Typed `EventBus` Contracts (`src/app/EventBus.js`):** Local pub/sub bus (`on`, `off`, `emit`, `validatePayload`, `getViolations`, `clearViolations`) enforcing 18 events: `weather:changed`, `world:districtChanged`, `mission:started`, `mission:completed`, `mission:failed`, `activity:started`, `activity:completed`, `activity:failed`, `wanted:changed`, `combat:playerDamaged`, `combat:playerRespawned`, `vehicle:collision`, `vehicle:entered`, `vehicle:exited`, `economy:transaction`, `pickup:collected`, `save:completed`, and `game:paused`.
+- **Typed `EventBus` Contracts (`src/app/EventBus.js`):** Local pub/sub bus (`on`, `off`, `emit`, `validatePayload`, `getViolations`, `clearViolations`) enforcing 21 events: `weather:changed`, `world:districtChanged`, `mission:started`, `mission:completed`, `mission:failed`, `activity:started`, `activity:completed`, `activity:failed`, `wanted:changed`, `combat:playerDamaged`, `combat:hitmarker`, `combat:parry`, `weapon:changed`, `combat:playerRespawned`, `vehicle:collision`, `vehicle:entered`, `vehicle:exited`, `economy:transaction`, `pickup:collected`, `save:completed`, and `game:paused`.
 - **Auth / Permissions Model:** None (single-player offline client; imported save JSON is bounded to `512 KB` and sanitized/clamped by `validateSaveData()`).
 
 ---
@@ -362,7 +362,7 @@ npm run dev
 # 3. Syntax-check all JS modules & tests
 for f in $(find src tests -name '*.js'); do node --check "$f" || exit 1; done
 
-# 4. Run automated unit, contract, and golden-scenario tests (51 tests)
+# 4. Run automated unit, contract, and golden-scenario tests (53 tests)
 npm test
 
 # 5. Validate public asset manifest SHA-256 hashes & SVG XML
@@ -397,7 +397,7 @@ npm run preview
 - **TODO / FIXME / HACK Scan:** `0` `TODO`, `FIXME`, `HACK`, or `XXX` comments found across `src/`, `tests/`, `tools/`, and `index.html`.
 - **Untested on Hardware GPU & Pending Post-Refactor Browser Smoke:** All live telemetry in `docs/performance-gate-report.md` was captured on a prior headless Chromium + SwiftShader software GL pass (`20–23 FPS` composite loop); 60 FPS behavior and `PostProcessor` pass timings (`SSAO`, `SSR`, `SMAA`, `CSM`) on mid-range discrete/mobile GPUs are unverified, and a live Playwright smoke/soak re-run after the Section 14–19 integration refactor has not run in this container (Playwright is not installed).
 - **Pending Production Audio & Character Assets (`ASSET_LICENSES.md`):** Recorded voice-over (`voice/*.ogg`), live radio stems (`radio/*.ogg`), and an authored GLB rig (`public/assets/characters/player_rig.glb`) are marked `PENDING`; procedural synthesis and the procedural articulated rig act as active fallbacks.
-- **God-Object Concentration in `GameApp.js`:** `src/app/GameApp.js` is `4,382` lines long and couples scene setup, vehicle/player/interior transitions, AI loops, UI wiring, and input handling in one class.
+- **God-Object Concentration in `GameApp.js`:** `src/app/GameApp.js` is `4,573` lines long and couples scene setup, vehicle/player/interior transitions, AI loops, UI wiring, and input handling in one class.
 - **No ESLint / Formatter Config:** `package.json` has no `"lint"` or `"format"` script; static validation relies on `node --check` and `npm test`.
 - **Vehicle Physics Overlap (`RaycastVehicleController.js` vs `CharacterController.js`):** `VehicleController` in `src/actors/CharacterController.js` instantiates `RaycastVehicleController` while also executing arcade ground-vehicle integration (`⚠️ UNCLEAR — verify` how much of `RaycastVehicleController` suspension/anti-roll drives live steering vs `VehicleController` fallback math).
 - **WebGL Shader Compile Stall on Preset Switch:** Switching quality presets on SwiftShader causes transient `p95`/`p99` spikes (`49–61 ms`) due to material/pipeline recompilation.
@@ -410,7 +410,7 @@ npm run preview
 ### 🚀 New Feature Ideas
 1. **Safehouse Mission Replay & Ledger Viewer:** Add an interactive terminal inside `Marina Loft` (`src/world/InteriorManager.js`) letting players replay any completed story mission for higher S/A/B/C ranks (`EconomySystem.missionRatings`) and inspect recent `moneyLedger` transactions.
 2. **District Discovery & Landmark Journal:** Expand `CollectiblesSystem.js` and `MapSystem.js` so discovering landmarks in `DistrictRegistry.js` populates a visual checklist with rewards (armor refills or paint unlocks).
-3. **Garage Test-Drive / Dyno Preview:** When browsing vehicles or engine upgrades in `#shop-screen`, preview suspension height, top speed, and paint color live inside `Marina Auto Works` (`interior.garage`).
+3. **Garage Test-Drive / Dyno Mode:** Extend the docked 3D Showcase in `#shop-screen` (`GameApp.openVehicleShop`) with an interactive free-drag turntable and dyno stat comparison chart for engine/handling upgrades.
 
 ### ✨ Existing-Feature Enhancements
 4. **Richer NPC Schedules & Group Conversations:** Extend `PedestrianAI.getDistrictPedestrianSchedule()` so evening districts (`Marina Crescent`, `Old Lantern`) spawn seated/standing plaza clusters (`idle_plaza`, `idle_bench`) with subtle idle animations.
@@ -419,16 +419,16 @@ npm run preview
 
 ### 🎨 UI Polish Opportunities
 7. **De-Overlap Dev `Stats.js` Corner Placement:** In `GameApp.js`, dev `Stats.js` currently sits over the top-right `#district-label` / `#pause-button` when `F3` is toggled; offset it below `#fps-counter` on the left (`top: 56px; left: 12px`).
-8. **Diegetic Wanted / Law Status Indicator:** Animate the `#law-badge` border/progress bar in `HUD.js` (`cooldownTimer` / `searchRadius`) so players visually see how close dispatch is to dropping heat when hidden.
-9. **Weapon Wheel / Quick-Swap Strip:** Currently `Q` cycles weapons (`CombatSystem.js`); add a brief translucent horizontal slot strip near `#weapon-value` showing melee + ranged ammo counts when switching.
+8. **Enemy Stagger & Telegraph World Prompts:** Add subtle diegetic telegraph rings or overhead stagger gauges above alerted `PoliceUnit` actors so timed parries (`<= 0.20s`) and finisher windows (`>= 85` stagger) read even more clearly at range.
+9. **Weapon Wheel Quick-Ammo & Mod Icons:** Add custom SVG weapon silhouettes and armor-plate slots inside `#weapon-wheel-svg` (`src/ui/WeaponWheel.js`) so players can swap consumables and armor refills seamlessly.
 
 ### 🧭 UX Flow Improvements
 10. **Auto-Dismiss Intro Dialogue on Mission End:** In `GameApp.startMission()`, `this.dialogue.say(...)` can linger on screen; ensure `failMission()` clears stale intro dialogue immediately alongside `finishMission()`.
-11. **In-HUD Dynamic Keybind Hints:** Update `#start-screen` control hints and `#interaction-prompt` keys dynamically from `InputManager.getBinding(...)` / `formatKeyCode(...)` so players who remap `interact`, `vehicle`, or `map` always see their custom keys.
-12. **Checkpoint Distance Indicator:** Add distance in meters (`142m`) inside `#hud-left` (`HUD.updateMission`) toward the active mission or activity checkpoint so players navigating by sight know how far away the target is.
+11. **Customizable Aim-Down-Sights / Guard Hold-vs-Toggle:** Add a Settings option in `SettingsSystem.js` allowing players to choose Hold or Toggle for `RMB` ADS / Melee Guard.
+12. **Subtle Off-Screen Waypoint Edge Clamping:** Enhance `HUD.updateObjectiveWaypoint` so `#objective-chevron` displays directional left/right edge arrows when the objective lies behind the player camera.
 
 ### 🐛 Likely Bug Fixes & Refactoring
-13. **Modularize `GameApp.js` (`4,382` lines):** Extract interior/safehouse transitions, traffic/pedestrian spawn + update loops, and mission/activity lifecycle hooks into focused coordinator modules under `src/app/`.
+13. **Modularize `GameApp.js` (`4,573` lines):** Extract interior/safehouse transitions, traffic/pedestrian spawn + update loops, and mission/activity lifecycle hooks into focused coordinator modules under `src/app/`.
 14. **Audit & Unify `RaycastVehicleController.js`:** Clarify and consolidate the live physics responsibilities between `RaycastVehicleController.js` and `VehicleController` in `src/actors/CharacterController.js` so suspension/anti-roll tuning visibly governs every ground vehicle.
 
 ### ⚡ Performance & Code-Quality Wins
@@ -456,12 +456,12 @@ npm run preview
 | Player movement tuning, stamina, postures, car/boat/plane physics | `src/data/movement-config.js`, `src/actors/CharacterController.js`, `RaycastVehicleController.js`, `BoatController.js`, `AircraftController.js` |
 | Pedestrian, Traffic, and Police AI state machines & graphs | `src/actors/PedestrianAI.js`, `TrafficAISystem.js`, `PoliceController.js`, `AgentPerception.js` |
 | Wanted stars, dispatch tiers, hide spots, heat contracts, traffic laws | `src/gameplay/WantedSystem.js`, `src/gameplay/TrafficLawSystem.js` |
-| Weapons, melee combos, hitscan bullets, cover, decals, death/hospital respawn | `src/data/combat/equipment-catalog.js`, `src/gameplay/combat/CombatSystem.js`, `MeleeComboSystem.js`, `CoverSystem.js`, `src/engine/BulletSystem.js` |
+| Weapons, melee combos, guard/parry, finishers, hitscan hitzones, textured VFX & skids, death/respawn | `src/data/combat/equipment-catalog.js`, `src/gameplay/combat/CombatSystem.js`, `MeleeComboSystem.js`, `CoverSystem.js`, `src/engine/BulletSystem.js`, `ParticleEffects.js`, `BulletDecals.js`, `MuzzleFlashPool.js` |
 | Story missions, preconditions, rank & checkpoint retry | `src/data/missions/index.js`, `src/data/missions/*.js`, `src/gameplay/MissionSystem.js` |
 | Side activities, world pickups & collectibles | `src/data/activities/activity-catalog.js`, `src/gameplay/ActivitySystem.js`, `src/gameplay/PickupSystem.js`, `src/gameplay/CollectiblesSystem.js` |
 | Economy ledger, `rewardOnce`, food/shop items, vehicle catalog, safehouses | `src/data/economy/shop-catalog.js`, `src/data/vehicles/vehicle-catalog.js`, `src/gameplay/economy/EconomySystem.js`, `SafehouseSystem.js` |
 | 8-bus audio mixer, radio stations, footsteps, subtitles | `src/audio/AudioManager.js`, `src/audio/AudioSystem.js`, `src/data/audio/audio-catalog.js`, `src/ui/SubtitleOverlay.js`, `ASSET_LICENSES.md` |
-| HUD updates, circular minimap, full interactive map, touch & gamepad nav | `src/ui/HUD.js`, `src/ui/Minimap.js`, `src/ui/map/MapSystem.js`, `src/ui/TouchControls.js`, `src/ui/MenuFocusManager.js` |
+| HUD updates, hitmarkers, `WeaponWheel`, circular minimap, full interactive map, touch & gamepad nav | `src/ui/HUD.js`, `src/ui/WeaponWheel.js`, `src/ui/Minimap.js`, `src/ui/map/MapSystem.js`, `src/ui/TouchControls.js`, `src/ui/MenuFocusManager.js` |
 | IndexedDB multi-slot saves, Schema v3 validation/migration, client prefs, content schemas | `src/persistence/SaveManager.js`, `src/persistence/ContentValidator.js` |
 | Automated unit, contract & golden-scenario tests | `tests/core.test.js` |
 

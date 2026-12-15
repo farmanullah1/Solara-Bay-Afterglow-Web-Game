@@ -24,14 +24,40 @@ function makeScorchTexture() {
   return tex;
 }
 
+function makeSkidTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 64, 64);
+  const drawStrip = (x, w) => {
+    const g = ctx.createLinearGradient(0, 0, 0, 64);
+    g.addColorStop(0, 'rgba(18, 20, 24, 0)');
+    g.addColorStop(0.2, 'rgba(18, 20, 24, 0.72)');
+    g.addColorStop(0.8, 'rgba(18, 20, 24, 0.72)');
+    g.addColorStop(1, 'rgba(18, 20, 24, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, w, 64);
+  };
+  drawStrip(6, 16);
+  drawStrip(42, 16);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
 const SCORCH = makeScorchTexture();
+const SKID_TEX = makeSkidTexture();
 
 /**
- * Pooled bullet impact decal system.
- * Caps total visible decals at `maxDecals` via a circular ring buffer and fades/retires decals over time.
+ * Pooled bullet impact decal and vehicle drift tire skid mark system.
+ * Caps visible decals and skids via ring buffers and fades them cleanly.
  */
 export class BulletDecals {
-  constructor(scene, maxDecals = 48, defaultLife = 4.5) {
+  constructor(scene, maxDecals = 48, defaultLife = 4.5, maxSkids = 96) {
     this.scene = scene;
     this.max = Math.max(1, maxDecals);
     this.defaultLife = defaultLife;
@@ -70,6 +96,42 @@ export class BulletDecals {
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+
+    // Pooled vehicle tire skid marks
+    this.maxSkids = Math.max(8, maxSkids);
+    this.skids = [];
+    this.skidCursor = 0;
+    const skidGeo = new THREE.PlaneGeometry(1.5, 1.15);
+    skidGeo.rotateX(-Math.PI / 2);
+    const skidMat = new THREE.MeshBasicMaterial({
+      map: SKID_TEX,
+      color: 0x1a1e24,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.65,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    this.skidMesh = new THREE.InstancedMesh(skidGeo, skidMat, this.maxSkids);
+    this.skidMesh.frustumCulled = false;
+    this.skidMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    if (this.scene) this.scene.add(this.skidMesh);
+    for (let i = 0; i < this.maxSkids; i++) {
+      this.skids.push({
+        active: false,
+        life: 0,
+        maxLife: 10.0,
+        pos: new THREE.Vector3(),
+        yaw: 0,
+        scale: 1,
+      });
+      this.skidMesh.setMatrixAt(i, ZERO_MATRIX);
+      this.skidMesh.setColorAt(i, white);
+    }
+    this.skidMesh.instanceMatrix.needsUpdate = true;
+    if (this.skidMesh.instanceColor) this.skidMesh.instanceColor.needsUpdate = true;
+
     this._tmpObj = new THREE.Object3D();
   }
 
@@ -94,6 +156,29 @@ export class BulletDecals {
       this.mesh.instanceColor.needsUpdate = true;
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  addSkidSegment(x, y, z, yaw = 0, scale = 1, maxLife = 10.0) {
+    if (!this.skidMesh || this.skids.length === 0) return;
+    const idx = this.skidCursor;
+    const sk = this.skids[idx];
+    this.skidCursor = (this.skidCursor + 1) % this.maxSkids;
+    sk.active = true;
+    sk.life = maxLife;
+    sk.maxLife = maxLife;
+    sk.pos.set(x, (y || 0) + 0.03, z);
+    sk.yaw = yaw;
+    sk.scale = scale;
+    this._tmpObj.position.copy(sk.pos);
+    this._tmpObj.rotation.set(0, yaw, 0);
+    this._tmpObj.scale.set(scale, 1, scale);
+    this._tmpObj.updateMatrix();
+    this.skidMesh.setMatrixAt(idx, this._tmpObj.matrix);
+    if (this.skidMesh.instanceColor) {
+      this.skidMesh.setColorAt(idx, _color.setRGB(1, 1, 1));
+      this.skidMesh.instanceColor.needsUpdate = true;
+    }
+    this.skidMesh.instanceMatrix.needsUpdate = true;
   }
 
   _writeMatrix(item, idx) {
@@ -138,6 +223,30 @@ export class BulletDecals {
     this.activeCount = active;
     if (dirty) this.mesh.instanceMatrix.needsUpdate = true;
     if (colorDirty && this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+
+    if (this.skidMesh) {
+      let skidDirty = false;
+      let skidColorDirty = false;
+      for (let i = 0; i < this.maxSkids; i++) {
+        const sk = this.skids[i];
+        if (!sk.active) continue;
+        sk.life -= safeDt;
+        if (sk.life <= 0) {
+          sk.active = false;
+          this.skidMesh.setMatrixAt(i, ZERO_MATRIX);
+          skidDirty = true;
+          continue;
+        }
+        const progress = 1 - sk.life / Math.max(0.001, sk.maxLife);
+        if (progress > 0.65 && this.skidMesh.instanceColor) {
+          const fade = Math.max(0.08, 1 - (progress - 0.65) / 0.35);
+          this.skidMesh.setColorAt(i, _color.setRGB(fade, fade, fade));
+          skidColorDirty = true;
+        }
+      }
+      if (skidDirty) this.skidMesh.instanceMatrix.needsUpdate = true;
+      if (skidColorDirty && this.skidMesh.instanceColor) this.skidMesh.instanceColor.needsUpdate = true;
+    }
   }
 
   dispose() {
@@ -147,7 +256,14 @@ export class BulletDecals {
       this.mesh.material.dispose();
       this.mesh = null;
     }
+    if (this.skidMesh) {
+      if (this.scene) this.scene.remove(this.skidMesh);
+      this.skidMesh.geometry.dispose();
+      this.skidMesh.material.dispose();
+      this.skidMesh = null;
+    }
     this.items = [];
+    this.skids = [];
     this.activeCount = 0;
   }
 }

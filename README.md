@@ -26,22 +26,22 @@ python3 tools/validate_project_assets.py
 | Input | Action |
 |---|---|
 | W / A / S / D (or Arrows) | Walk or steer/drive (remappable in Settings) |
-| Mouse / Right-Click | Rotate camera / Aim down sights |
+| Mouse / Right-Click | Rotate camera / Aim down sights (ranged) or Guard & timed Parry (melee) |
 | Shift / X / C / Z | Sprint (or vehicle boost) / Walk toggle / Crouch (or dive aircraft) / Prone |
 | F / E / G | Enter or exit car, boat, or plane / Interact, talk, shop, start job / Take cover |
-| R / Q / Left-Click | Reload / Swap weapon / Attack or fire |
-| Space | Jump on foot / Handbrake in vehicle |
+| R / Q / L-Ctrl / Left-Click | Reload / Tap Q swap or Hold Q Weapon Wheel / Dodge roll (i-frames) / Attack or fire |
+| Space | Jump on foot (or dodge while aiming) / Handbrake in vehicle |
 | M / / / Esc | Full interactive GPS map / Settings panel / Pause menu |
 | B / L / H / T / P / F3 | Radio / Headlights / Horn / Cycle weather / Quick-save / Toggle telemetry HUD |
 
 ## Current playable slice
 
 - **7-district procedural coastal city** (`252×252m` urban grid + Coral Keys islands) with `WorldStreamer` 4×4 spatial chunks (`near`/`mid`/`far` impostors), 4 enterable 3D interiors (`Marina Auto Works`, `Marina Loft`, `Boardwalk Armory`, `Club Afterglow`), and day/night + dynamic weather cycles.
-- **On-foot & multi-vehicle locomotion**: walking, sprint/stamina, crouch, prone, swimming, vault/ledge climb, catalog cars/motorcycles (`vehicleCatalog`), coastal speedboat (`BoatController`), and Sunbird light aircraft (`AircraftController`).
-- **AI, law enforcement & combat**: `SIDEWALK_GRAPH` pedestrian AI with schedules and bounded panic, traffic AI with junction signals, witness-gated 0–5★ `WantedSystem` pursuit/roadblocks/hide-spots, clinic/safehouse death respawn, precinct arrest + impound loop, melee combos, hitscan weapons, cover, and pooled ragdolls/decals.
-- **Campaign, activities, pickups & economy**: 7 story missions with `preconditions`, ranks, and checkpoint retry; 7 replayable side activities; health/armor/ammo/cash pickups + 10 vinyl collectibles; atomic cash ledger (`rewardOnce`), vehicle/upgrade/paint/weapon/food/outfit/safehouse shops.
-- **Audio, UI, controls & persistence**: 8-bus Web Audio synthesizer (`AudioManager` / `AudioSystem`), rotating circular minimap, full interactive map + GPS routing, keyboard/gamepad focus management (`MenuFocusManager`), remappable desktop keybinds, gamepad calibration, responsive touch joystick + `#touch-look-zone`, and 4-slot IndexedDB (`solara-bay-db`) Schema v3 saves with rotating backups and JSON import/export.
-- **System contracts & automated checks**: typed `EventBus` schema validation (`EVENT_CONTRACTS`), `DayNightSystem` single-owner atmosphere invariant, `WantedSystem` heat suppression contracts, semantic `InputManager` intents, centralized storage in `SaveManager.js`, and 51 passing tests (`npm test`, including 5 seeded golden scenarios).
+- **On-foot & multi-vehicle locomotion**: walking, sprint/stamina, crouch, prone, dodge roll with i-frames, swimming, vault/ledge climb, 29-clip `CharacterAnimator` with 2-bone off-hand IK and held 3D weapons, catalog cars/motorcycles (`vehicleCatalog`) with clearcoat paint, coastal speedboat (`BoatController`), and Sunbird light aircraft (`AircraftController`).
+- **AI, law enforcement & hybrid combat**: `SIDEWALK_GRAPH` pedestrian AI with schedules and bounded panic, traffic AI with junction signals, witness-gated 0–5★ `WantedSystem` pursuit/roadblocks/hide-spots, clinic/safehouse death respawn, precinct arrest + impound loop, melee combos + guard/timed parry + staggered finisher takedowns, hitscan hitzone firearms with recoil patterns & hitstop, cover, and textured GPU-pooled slash ribbons, muzzle flashes, tire skids, decals, and ragdolls.
+- **Campaign, activities, pickups & economy**: 7 story missions with `preconditions`, ranks, and checkpoint retry; 7 replayable side activities; health/armor/ammo/cash pickups + 10 vinyl collectibles; atomic cash ledger (`rewardOnce`), vehicle/upgrade/paint/weapon/food/outfit/safehouse shops with live 3D showcase orbit previews.
+- **Audio, UI, controls & persistence**: 8-bus Web Audio synthesizer (`AudioManager` / `AudioSystem`), 4-tick hitmarkers, directional damage arcs, wanted search timer bar, projected objective chevron/distance, hold-`Q` slow-motion radial `WeaponWheel`, rotating circular minimap, full interactive map + GPS routing, keyboard/gamepad focus management (`MenuFocusManager`), synced remappable desktop keybinds, gamepad calibration, responsive touch joystick + `#touch-look-zone`, and 4-slot IndexedDB (`solara-bay-db`) Schema v3 saves with rotating backups and JSON import/export.
+- **System contracts & automated checks**: typed `EventBus` schema validation (`EVENT_CONTRACTS`), `DayNightSystem` single-owner atmosphere invariant, `WantedSystem` heat suppression contracts, semantic `InputManager` intents, centralized storage in `SaveManager.js`, and 53 passing tests (`npm test`, including 5 seeded golden scenarios).
 
 ## Source-of-truth documents
 

@@ -380,14 +380,14 @@ test('CharacterModel builds Y=0 articulated skeleton, named materials, live outf
   assert.ok(fallback.model.userData.skeleton);
 });
 
-test('CharacterAnimator drives real AnimationMixer across 20 clips with masked upper-body aim and vehicle cleanup', async () => {
+test('CharacterAnimator drives real AnimationMixer across 29 clips with masked upper-body aim and vehicle cleanup', async () => {
   const { makeHumanoid } = await import('../src/actors/CharacterModel.js');
   const { CharacterAnimator } = await import('../src/actors/CharacterAnimator.js');
   const { CLIP, UPPER_BODY_BONES, buildProceduralAnimationClips } = await import('../src/actors/anim-clips.js');
 
   const clips = buildProceduralAnimationClips();
-  assert.equal(Object.keys(CLIP).length, 20);
-  assert.equal(Object.keys(clips).length, 20);
+  assert.equal(Object.keys(CLIP).length, 29);
+  assert.equal(Object.keys(clips).length, 29);
 
   const player = makeHumanoid('outfit.default', 'face.default', true);
   const animator = new CharacterAnimator(player);
@@ -2909,6 +2909,316 @@ test('Golden Scenarios (seeded, build-stamped): Mission Run, Chase & Escape, Veh
     assert.equal(streamer.offChunkStore.getRecord('vip.tessa')?.missionCritical, true);
   }
 });
+
+test('Held 3D weapons, 2-bone IK + recoil springs, hitzone raycasts, and textured VFX/skid pools work cleanly', async () => {
+  const {
+    makeHumanoid,
+    buildWeaponMesh,
+    attachWeaponToHumanoid,
+    getWeaponMuzzleWorldPosition,
+  } = await import('../src/actors/CharacterModel.js');
+  const { makeVehicleMesh } = await import('../src/actors/CharacterController.js');
+  const { CharacterAnimator } = await import('../src/actors/CharacterAnimator.js');
+  const { BulletSystem } = await import('../src/engine/BulletSystem.js');
+  const { ParticleEffects } = await import('../src/engine/ParticleEffects.js');
+  const { MuzzleFlashPool, ImpactEffectPool } = await import('../src/engine/MuzzleFlashPool.js');
+  const { BulletDecals } = await import('../src/engine/BulletDecals.js');
+
+  // 1) Held 3D weapon socket & muzzle world position
+  const player = makeHumanoid('outfit.default', 'face.default', true);
+  const bat = buildWeaponMesh('weapon.baseball-bat');
+  const rifle = buildWeaponMesh('weapon.marksman-rifle');
+  assert.ok(bat.children.length >= 2);
+  assert.ok(rifle.children.length >= 3);
+
+  const attachedRifle = attachWeaponToHumanoid(player, 'weapon.marksman-rifle');
+  assert.ok(attachedRifle && attachedRifle.visible === true);
+  assert.equal(player.userData.equippedWeaponId, 'weapon.marksman-rifle');
+  const muzzlePos = getWeaponMuzzleWorldPosition(player);
+  assert.ok(muzzlePos && Number.isFinite(muzzlePos.x) && Number.isFinite(muzzlePos.y) && Number.isFinite(muzzlePos.z));
+
+  const clearedHands = attachWeaponToHumanoid(player, 'weapon.bare-hands');
+  assert.equal(clearedHands, null);
+
+  // 2) Vehicle clearcoat paint & wheel structure
+  const coupe = makeVehicleMesh('vehicle.coupe', 0xff7b42, false);
+  assert.ok(coupe.userData.paintMeshes.length >= 2);
+  assert.equal(coupe.userData.paintMeshes[0].material.clearcoat > 0.5, true);
+
+  // 3) CharacterAnimator new combat clips, 2-bone off-hand IK, and recoil spring
+  const animator = new CharacterAnimator(player);
+  animator.setGuard(true);
+  animator.addRecoilImpulse(0.32);
+  assert.ok(animator._recoilSpring > 0.2);
+  for (let i = 0; i < 20; i++) {
+    animator.update(1 / 60, 2.0, false, true, false, false, true, false, {
+      aimPitch: 0.25,
+      strafeX: 0.8,
+      strafeZ: 0.4,
+      weaponId: 'weapon.marksman-rifle',
+    });
+  }
+  assert.ok(animator._recoilSpring < 0.08, 'recoil spring should damp cleanly over time');
+  animator.setGuard(false);
+  animator.triggerDodgeRoll(0.38);
+  assert.equal(animator._oneShotClip, 'dodge_roll');
+  assert.equal(animator.triggerParry(0.28), 'parry');
+  assert.equal(animator.triggerFinisher(0.45), 'finisher');
+  assert.equal(animator.triggerReload(1.0), 'reload');
+  assert.equal(animator.triggerTelegraph(0.42), 'telegraph_windup');
+  assert.ok(animator._overlayTimer > 0.3);
+  animator.update(1 / 60, 0, false, true, false, false, false, false, {});
+
+  // 4) BulletSystem hitzone classification (head vs torso vs limb)
+  const scene = new THREE.Scene();
+  const bs = new BulletSystem(scene, null, null, null, 8, 4);
+  const npcTarget = { position: new THREE.Vector3(0, 0, 10), dead: false };
+  const headHit = bs.fire({
+    origin: new THREE.Vector3(0, 1.62, 0),
+    direction: new THREE.Vector3(0, 0, 1),
+    npcs: [npcTarget],
+    maxRange: 30,
+  });
+  assert.equal(headHit.type, 'npc');
+  assert.equal(headHit.hitzone, 'head');
+  assert.ok(headHit.damageMult >= 1.75);
+
+  const torsoHit = bs.fire({
+    origin: new THREE.Vector3(0, 1.15, 0),
+    direction: new THREE.Vector3(0, 0, 1),
+    npcs: [npcTarget],
+    maxRange: 30,
+  });
+  assert.equal(torsoHit.type, 'npc');
+  assert.equal(torsoHit.hitzone, 'torso');
+  assert.equal(torsoHit.damageMult, 1.0);
+
+  // 5) Textured ParticleEffects (with melee slash ribbons), MuzzleFlashPool, BulletDecals (with tire skids)
+  const particles = new ParticleEffects(scene);
+  const muzzle = new MuzzleFlashPool(scene, 6);
+  const impacts = new ImpactEffectPool(scene, 8);
+  const decals = new BulletDecals(scene, 12, 2.0, 16);
+  const cam = new THREE.PerspectiveCamera(60, 1.5, 0.1, 200);
+  particles.emitSparks(new THREE.Vector3(1, 0.5, 1));
+  const slash = particles.emitMeleeSlash(new THREE.Vector3(0, 0, 0), 0.5, { color: 0x00f0ff, sweep: 1.8, step: 2 });
+  assert.ok(slash && slash.active === true);
+  particles.update(0.016, cam);
+  decals.addSkidSegment(2, 0, 2, 0.4, 1.0, 5.0);
+  assert.equal(decals.skids[0].active, true);
+  decals.update(0.05);
+  muzzle.spawn(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1));
+  impacts.spawn(new THREE.Vector3(1, 1, 1), new THREE.Vector3(0, 1, 0));
+  muzzle.update(0.02);
+  impacts.update(0.02);
+  bs.dispose();
+  particles.dispose();
+  muzzle.dispose();
+  impacts.dispose();
+  decals.dispose();
+});
+
+test('CombatSystem dodge i-frames, guard + timed parry, stagger finisher, police telegraph, HUD hitmarkers & WeaponWheel work cleanly', async () => {
+  const { CombatSystem } = await import('../src/gameplay/combat/CombatSystem.js');
+  const { CharacterController } = await import('../src/actors/CharacterController.js');
+  const { makeHumanoid } = await import('../src/actors/CharacterModel.js');
+  const { PoliceController } = await import('../src/actors/PoliceController.js');
+  const { HUD } = await import('../src/ui/HUD.js');
+  const { WeaponWheel } = await import('../src/ui/WeaponWheel.js');
+  const { InputManager } = await import('../src/app/InputManager.js');
+
+  const scene = new THREE.Scene();
+  const playerMesh = makeHumanoid('outfit.default', 'face.default', true);
+  const wb = {
+    getBuildingCollision: () => [],
+    collidesWithBuildings: () => false,
+    getStuntRamps: () => [],
+    groundHeightAt: () => 0,
+    getWaterDepthAt: () => 0,
+    getWalkableMeshes: () => [],
+    getSurfaceAt: () => ({ surface: 'dry', friction: 1.0 }),
+  };
+  const character = new CharacterController(playerMesh, wb, null);
+  playerMesh.position.set(0, 0, 0);
+  character.state.yaw = 0;
+  const policeCtrl = new PoliceController({});
+  const unitMesh = new THREE.Group();
+  unitMesh.userData = { siren: [new THREE.Mesh(), new THREE.Mesh()] };
+  policeCtrl.addUnit(unitMesh);
+  const unit = policeCtrl.units[0];
+  unit.spawnNear(new THREE.Vector3(0, 0, 1.2), new THREE.Vector3(0, 0, -1), 'pursue');
+  unit.mesh.position.set(0, 0, 1.2);
+
+  const hitmarkers = [];
+  const dirDmgCalls = [];
+  const toasts = [];
+  const makeClassList = () => {
+    const set = new Set(['hidden']);
+    return {
+      _set: set,
+      add(c) { set.add(c); },
+      remove(c) { set.delete(c); },
+      contains(c) { return set.has(c); },
+      toggle(c, f) {
+        if (f === undefined) set.has(c) ? set.delete(c) : set.add(c);
+        else if (f) set.add(c);
+        else set.delete(c);
+      },
+    };
+  };
+  const hmEl = { dataset: {}, classList: makeClassList() };
+  const arcEls = Array.from({ length: 6 }, () => ({ classList: makeClassList() }));
+  const dirDmgEl = { querySelector: (sel) => arcEls[Number(sel.replace('.arc-', ''))] || null };
+  const objDistEl = { textContent: '', classList: makeClassList() };
+  const objChevEl = { style: {}, classList: makeClassList() };
+  const objChevDistEl = { textContent: '' };
+  const combatFeedbackEl = { classList: makeClassList() };
+
+  const hud = new HUD({
+    hitmarker: hmEl,
+    directionalDamage: dirDmgEl,
+    objectiveDistance: objDistEl,
+    objectiveChevron: objChevEl,
+    objectiveChevronDist: objChevDistEl,
+    combatFeedback: combatFeedbackEl,
+    toast: { textContent: '', classList: makeClassList() },
+  });
+  const origHm = hud.showHitmarker.bind(hud);
+  hud.showHitmarker = (kind) => { hitmarkers.push(kind); origHm(kind); };
+  const origDd = hud.showDirectionalDamage.bind(hud);
+  hud.showDirectionalDamage = (src, yaw, ppos) => { dirDmgCalls.push(src); origDd(src, yaw, ppos); };
+  hud.toast = (msg) => { toasts.push(msg); };
+
+  const mockApp = {
+    running: true,
+    paused: false,
+    renderer: { scene },
+    physics: { props: [] },
+    particles: { emitSparks() {}, emitMeleeSlash() {} },
+    worldBuilder: wb,
+    player: playerMesh,
+    character,
+    playerState: character.state,
+    carState: { velocity: 0, health: 100 },
+    mission: { active: false, isActive: () => false, isCompleted: () => false, getDefinition: () => null, state: { completed: 0 }, getProgress: () => 0, getTimeLeft: () => 0 },
+    input: { cameraYaw: 0, cameraPitch: 0, matchesAction: () => false },
+    cameraSettings: { get: () => 1.0 },
+    cameraController: { aiming: false, setAimFov() {}, addRecoil() {}, addShake() {} },
+    characterAnimator: {
+      setTwoHanded() {},
+      setGuard() {},
+      triggerDodgeRoll() {},
+      triggerParry() {},
+      triggerFinisher() {},
+      triggerReload() {},
+      triggerMeleeCombo() {},
+      triggerRecoilKick() {},
+      interruptCombatAction() {},
+      triggerOneShot() {},
+    },
+    pedestrianAI: { getNPCs: () => [], triggerPanic() {} },
+    police: policeCtrl,
+    economy: new EconomySystem(),
+    hud,
+    difficulty: { damageMultiplier: 1.0 },
+  };
+  character.state.cash = 5000;
+  mockApp.economy.addCash(5000);
+
+  const combat = new CombatSystem(mockApp);
+  combat.buyWeapon('weapon.baseball-bat');
+  combat.setWeapon('weapon.baseball-bat');
+
+  // 1) Guard + timed parry reflects incoming hit & grants counter window
+  assert.equal(combat.setGuard(true), true);
+  combat.guardHoldElapsed = 0.08;
+  combat.takeDamage(20, unit.mesh.position, unit);
+  assert.equal(character.state.health, 100);
+  assert.ok(combat.counterWindowTimer > 0.5);
+  assert.ok(unit.stagger >= 60);
+  assert.ok(hitmarkers.includes('parry'));
+
+  // 2) Finisher takedown on staggered target
+  unit.stagger = 90;
+  unit.mesh.userData.health = 50;
+  assert.equal(combat.attemptAttack(), true);
+  assert.ok(combat.hitstopTimer > 0);
+  assert.equal(unit.state, 'idle');
+  assert.equal(unit.mesh.visible, false);
+  assert.ok(toasts.includes('FINISHER TAKEDOWN'));
+  assert.ok(toasts.includes('UNIT DISABLED'));
+
+  // 3) Dodge roll grants invulnerability i-frames
+  character.state.stamina = 100;
+  character.dodgeCooldownTimer = 0;
+  assert.equal(combat.attemptDodgeRoll(new THREE.Vector3(1, 0, 0)), true);
+  assert.equal(character.hasDodgeIFrames(), true);
+  combat.takeDamage(25, unit.mesh.position, unit);
+  assert.equal(character.state.health, 100);
+
+  // 4) Non-dodged/non-guarded hit activates directional screen-edge damage arc
+  combat.setGuard(false);
+  combat.playerInvulnTimer = 0;
+  character.dodgeIFramesTimer = 0;
+  character.dodgeTimer = 0;
+  combat.takeDamage(15, new THREE.Vector3(5, 0, 0));
+  assert.equal(character.state.health, 85);
+  assert.equal(dirDmgCalls.length, 1);
+  assert.ok(arcEls.some((el) => el.classList.contains('active')));
+
+  // 5) HUD hitmarker, objective waypoint, and InputManager-synced keybinding hints
+  hud.showCombatHit(true);
+  assert.equal(combatFeedbackEl.classList.contains('hidden'), true);
+  hud.updateObjectiveWaypoint({ distanceMeters: 42.4, screenX: 62, screenY: 28, visible: true });
+  assert.equal(objDistEl.textContent, '42 M');
+  assert.equal(objDistEl.classList.contains('hidden'), false);
+  assert.equal(objChevEl.classList.contains('hidden'), false);
+
+  const im = new InputManager(null);
+  im.setKeybinding('map', 'KeyN');
+  const pmBtn = { textContent: '' };
+  const psBtn = { textContent: '' };
+  const kbdMap = { dataset: { bind: 'map' }, textContent: 'M' };
+  const scEl = { querySelectorAll: () => [kbdMap] };
+  hud.ui.startControls = scEl;
+  hud.ui.pauseMapButton = pmBtn;
+  hud.ui.pauseSettingsButton = psBtn;
+  hud.syncKeybindingHints(im);
+  assert.equal(kbdMap.textContent, 'N');
+  assert.equal(pmBtn.textContent, 'CITY MAP (N)');
+
+  // 6) WeaponWheel tap vs hold, time dilation, weapon equip & healing stim
+  let scaleVal = 1.0;
+  const wheelEl = { classList: makeClassList() };
+  const wheel = new WeaponWheel(
+    { weaponWheel: wheelEl, wheelCategory: { textContent: '' }, wheelName: { textContent: '' }, wheelMeta: { textContent: '' } },
+    combat,
+    im,
+    { onTimeScaleChange: (s) => { scaleVal = s; }, canOpen: () => true },
+  );
+  // Tap < 160ms cycles weapon
+  wheel._onKeyDown({ code: 'KeyQ', repeat: false });
+  wheel.update(0.05);
+  wheel._onKeyUp({ code: 'KeyQ' });
+  assert.equal(wheel.isOpen(), false);
+  assert.equal(combat.getWeaponId(), 'weapon.service-pistol');
+
+  // Hold >= 160ms opens wheel & applies 0.35x slow-motion; release equips last slice (Colada Stim heal)
+  character.state.health = 60;
+  wheel._onKeyDown({ code: 'KeyQ', repeat: false });
+  wheel.update(0.2);
+  assert.equal(wheel.isOpen(), true);
+  assert.equal(scaleVal, 0.35);
+  const healIdx = wheel._slices.findIndex((s) => s.kind === 'heal');
+  assert.ok(healIdx >= 0);
+  wheel.selectIndex(healIdx);
+  wheel._onKeyUp({ code: 'KeyQ' });
+  assert.equal(wheel.isOpen(), false);
+  assert.equal(scaleVal, 1.0);
+  assert.equal(character.state.health, 95);
+
+  combat.uninstall();
+});
+
 
 
 

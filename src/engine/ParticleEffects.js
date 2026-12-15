@@ -1,40 +1,121 @@
 import * as THREE from 'three';
 
+const ZERO_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
+const UP = new THREE.Vector3(0, 1, 0);
+const _camQuat = new THREE.Quaternion();
+const _spinQuat = new THREE.Quaternion();
+const _velDir = new THREE.Vector3();
+const _zAxis = new THREE.Vector3(0, 0, 1);
+
+function makeSoftSmokeTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 96;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 96, 96);
+  const lobes = [
+    [48, 48, 42, 0.55],
+    [39, 43, 28, 0.35],
+    [58, 44, 26, 0.32],
+    [47, 57, 29, 0.32],
+  ];
+  for (const [cx, cy, r, alpha] of lobes) {
+    const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+    g.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+    g.addColorStop(0.55, `rgba(240, 244, 250, ${alpha * 0.45})`);
+    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeSparkStreakTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(16, 48, 2, 16, 48, 44);
+  g.addColorStop(0, 'rgba(255, 255, 250, 1)');
+  g.addColorStop(0.35, 'rgba(255, 224, 150, 0.85)');
+  g.addColorStop(0.75, 'rgba(255, 160, 72, 0.25)');
+  g.addColorStop(1, 'rgba(255, 120, 40, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 96);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeSlashArcTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createLinearGradient(0, 0, 128, 0);
+  g.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  g.addColorStop(0.28, 'rgba(255, 255, 255, 0.55)');
+  g.addColorStop(0.76, 'rgba(255, 255, 255, 0.96)');
+  g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 64);
+
+  // Soft feather across ribbon width
+  ctx.globalCompositeOperation = 'destination-in';
+  const vGrad = ctx.createLinearGradient(0, 0, 0, 64);
+  vGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  vGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.9)');
+  vGrad.addColorStop(0.85, 'rgba(255, 255, 255, 1)');
+  vGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(0, 0, 128, 64);
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const SOFT_SMOKE_TEX = makeSoftSmokeTexture();
+const SPARK_STREAK_TEX = makeSparkStreakTexture();
+const SLASH_ARC_TEX = makeSlashArcTexture();
+
 /**
- * Particle effects system for tire smoke, water wake, sparks, and other transient effects.
- * Uses instanced meshes for efficient rendering of many small particles.
+ * Textured GPU-pooled particle, spark-streak, and melee slash ribbon effects system.
  */
 export class ParticleEffects {
-  /**
-   * Create a new ParticleEffects instance.
-   * @param {THREE.Scene} scene - Three.js scene to add particles to
-   * @param {number} maxParticles - Maximum number of active particles (default: 160)
-   */
   constructor(scene, maxParticles = 160) {
-    /** @type {THREE.Scene} Scene to add particles to */
     this.scene = scene;
-    /** @type {number} Maximum number of active particles */
     this.max = maxParticles;
-    /** @type {Array} Particle data array */
     this.particles = [];
-    /** @type {number} Circular buffer cursor for particle reuse */
     this.cursor = 0;
     this.budgetScale = 1.0;
     this.visualIntensity = 1.0;
 
-    const geo = new THREE.SphereGeometry(0.26, 6, 5);
+    // 1. Billboarded soft textured quads (smoke, dust, water wake, fire)
+    const geo = new THREE.PlaneGeometry(0.64, 0.64);
     const mat = new THREE.MeshBasicMaterial({
+      map: SOFT_SMOKE_TEX,
       color: 0xffffff,
       transparent: true,
-      opacity: 0.54,
+      opacity: 0.62,
       depthWrite: false,
+      side: THREE.DoubleSide,
     });
-    /** @type {THREE.InstancedMesh} Instanced mesh for particle rendering */
     this.mesh = new THREE.InstancedMesh(geo, mat, this.max);
     this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     const white = new THREE.Color(0xffffff);
     for (let i = 0; i < this.max; i++) {
       this.particles.push({
@@ -45,33 +126,88 @@ export class ParticleEffects {
         vel: new THREE.Vector3(),
         scale: 1,
         grow: 1,
+        rot: Math.random() * Math.PI * 2,
+        spin: (Math.random() - 0.5) * 1.8,
+        baseColor: new THREE.Color(0xdbe6ee),
       });
-      this.mesh.setMatrixAt(i, zero);
+      this.mesh.setMatrixAt(i, ZERO_MATRIX);
       this.mesh.setColorAt(i, white);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    this.scene.add(this.mesh);
+    if (this.scene) this.scene.add(this.mesh);
+
+    // 2. Additive velocity-aligned spark streak pool
+    this.maxSparks = 64;
+    this.sparks = [];
+    this.sparkCursor = 0;
+    const sparkGeo = new THREE.PlaneGeometry(0.14, 0.52);
+    const sparkMat = new THREE.MeshBasicMaterial({
+      map: SPARK_STREAK_TEX,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, this.maxSparks);
+    this.sparkMesh.frustumCulled = false;
+    this.sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < this.maxSparks; i++) {
+      this.sparks.push({
+        active: false,
+        life: 0,
+        maxLife: 0.3,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        scale: 0.3,
+        color: new THREE.Color(0xffc86b),
+      });
+      this.sparkMesh.setMatrixAt(i, ZERO_MATRIX);
+      this.sparkMesh.setColorAt(i, white);
+    }
+    this.sparkMesh.instanceMatrix.needsUpdate = true;
+    if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
+    if (this.scene) this.scene.add(this.sparkMesh);
+
+    // 3. Pooled curved melee slash arc ribbons
+    this.slashPool = [];
+    this.slashCursor = 0;
+    const slashGeo = new THREE.RingGeometry(0.68, 1.38, 18, 1, -Math.PI * 0.36, Math.PI * 0.72);
+    slashGeo.rotateX(-Math.PI / 2);
+    this._sharedSlashGeo = slashGeo;
+    for (let i = 0; i < 6; i++) {
+      const sMat = new THREE.MeshBasicMaterial({
+        map: SLASH_ARC_TEX,
+        color: 0xe8f4ff,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      });
+      const slashMesh = new THREE.Mesh(slashGeo, sMat);
+      slashMesh.visible = false;
+      slashMesh.frustumCulled = false;
+      if (this.scene) this.scene.add(slashMesh);
+      this.slashPool.push({
+        active: false,
+        life: 0,
+        maxLife: 0.18,
+        baseYaw: 0,
+        sweepDir: 1,
+        mesh: slashMesh,
+      });
+    }
+
     this._tempObj = new THREE.Object3D();
     this._tempColor = new THREE.Color();
   }
 
-  /**
-   * Emit a particle at a position with velocity and styling.
-   * @param {number} x - X position
-   * @param {number} y - Y position
-   * @param {number} z - Z position
-   * @param {number} vx - X velocity
-   * @param {number} vy - Y velocity
-   * @param {number} vz - Z velocity
-   * @param {Object} [options] - Particle options
-   * @param {number} [options.color=0xdbe6ee] - Particle color
-   * @param {number} [options.scale=0.6] - Initial scale
-   * @param {number} [options.grow=1.6] - Growth factor
-   * @param {number} [options.life=0.7] - Life time in seconds
-   */
   emit(x, y, z, vx, vy, vz, { color = 0xdbe6ee, scale = 0.6, grow = 1.6, life = 0.7 } = {}) {
-    const p = this.particles[this.cursor];
+    const idx = this.cursor;
+    const p = this.particles[idx];
     this.cursor = (this.cursor + 1) % this.max;
     p.active = true;
     p.life = life;
@@ -80,50 +216,38 @@ export class ParticleEffects {
     p.vel.set(vx, vy, vz);
     p.scale = scale;
     p.grow = grow;
-    const writeIdx = this.cursor === 0 ? this.max - 1 : this.cursor - 1;
-    this._tempColor.setHex(color);
-    this.mesh.setColorAt(writeIdx, this._tempColor);
+    p.rot = Math.random() * Math.PI * 2;
+    p.baseColor.setHex(color);
+    this.mesh.setColorAt(idx, p.baseColor);
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 
-  /**
-   * Emit tire smoke particle at a position near a wheel.
-   * @param {number} x - X position
-   * @param {number} y - Y position
-   * @param {number} z - Z position
-   * @param {number} yaw - Vehicle yaw angle
-   */
   emitTireSmoke(pos, yaw) {
     const side = Math.random() < 0.5 ? -0.72 : 0.72;
     const bx = pos.x - Math.sin(yaw) * 1.48 + Math.cos(yaw) * side;
     const bz = pos.z - Math.cos(yaw) * 1.48 - Math.sin(yaw) * side;
     this.emit(
       bx + (Math.random() - 0.5) * 0.28,
-      0.10,
+      0.16,
       bz + (Math.random() - 0.5) * 0.28,
       (Math.random() - 0.5) * 0.85,
-      0.42 + Math.random() * 0.42,
+      0.48 + Math.random() * 0.42,
       (Math.random() - 0.5) * 0.85,
-      { color: 0xd0d7de, scale: 0.32, grow: 1.5, life: 0.52 }
+      { color: 0xd0d7de, scale: 0.52, grow: 1.8, life: 0.58 },
     );
   }
 
-  /**
-   * Emit water wake particles at boat position.
-   * @param {THREE.Vector3} pos - Boat position
-   * @param {number} yaw - Boat yaw angle
-   */
   emitWaterWake(pos, yaw) {
     const bx = pos.x - Math.sin(yaw) * 2.8;
     const bz = pos.z - Math.cos(yaw) * 2.8;
     this.emit(
       bx + (Math.random() - 0.5) * 1.1,
-      -0.08,
+      0.04,
       bz + (Math.random() - 0.5) * 1.1,
       (Math.random() - 0.5) * 1.5,
       0.35 + Math.random() * 0.4,
       (Math.random() - 0.5) * 1.5,
-      { color: 0xb8f3ff, scale: 0.7, grow: 2.5, life: 0.85 }
+      { color: 0xb8f3ff, scale: 0.95, grow: 2.3, life: 0.85 },
     );
   }
 
@@ -137,27 +261,49 @@ export class ParticleEffects {
     this.visualIntensity = Number.isFinite(n) ? Math.max(0.1, Math.min(1.5, n)) : 1.0;
   }
 
-  /**
-   * Emit restrained impact spark particles at a position (zero gore).
-   * @param {THREE.Vector3} pos - Spark position
-   * @param {number} [intensityOverride] - Optional visual intensity scale
-   */
   emitSparks(pos, intensityOverride = null) {
     if (!pos) return;
     const eff = (intensityOverride !== null ? intensityOverride : this.visualIntensity) * this.budgetScale;
-    const count = Math.max(2, Math.min(9, Math.round(6 * eff)));
-    const sparkScale = Math.max(0.14, 0.24 * Math.min(1.25, eff));
+    const count = Math.max(3, Math.min(11, Math.round(7 * eff)));
+    const sparkScale = Math.max(0.45, 0.85 * Math.min(1.3, eff));
     for (let i = 0; i < count; i++) {
-      this.emit(
-        pos.x,
-        pos.y + 0.45,
-        pos.z,
-        (Math.random() - 0.5) * 6.5,
-        2.2 + Math.random() * 3.6,
-        (Math.random() - 0.5) * 6.5,
-        { color: 0xffc86b, scale: sparkScale, grow: 0.2, life: 0.32 }
+      const idx = this.sparkCursor;
+      this.sparkCursor = (this.sparkCursor + 1) % this.maxSparks;
+      const sp = this.sparks[idx];
+      sp.active = true;
+      sp.maxLife = 0.24 + Math.random() * 0.16;
+      sp.life = sp.maxLife;
+      sp.pos.set(pos.x, (pos.y || 0) + 0.35, pos.z);
+      sp.vel.set(
+        (Math.random() - 0.5) * 7.8,
+        2.6 + Math.random() * 4.4,
+        (Math.random() - 0.5) * 7.8,
       );
+      sp.scale = sparkScale;
+      sp.color.setHex(i % 3 === 0 ? 0xfff0b8 : 0xffaa44);
+      this.sparkMesh.setColorAt(idx, sp.color);
     }
+    if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
+  }
+
+  emitMeleeSlash(pos, yaw = 0, { color = 0xe8f4ff, sweep = 1.65, step = 1 } = {}) {
+    if (!pos || this.slashPool.length === 0) return null;
+    const item = this.slashPool[this.slashCursor];
+    this.slashCursor = (this.slashCursor + 1) % this.slashPool.length;
+    item.active = true;
+    item.maxLife = 0.18;
+    item.life = 0.18;
+    item.baseYaw = yaw;
+    item.sweepDir = step % 2 === 0 ? -1 : 1;
+    item.mesh.position.set(pos.x, (pos.y || 0) + 1.18, pos.z);
+    const tiltZ = step === 3 ? 0.42 : (step % 2 === 0 ? -0.28 : 0.24);
+    item.mesh.rotation.set(0.18, yaw, tiltZ);
+    const s = Math.max(0.75, sweep * 0.68);
+    item.mesh.scale.set(s, 1, s);
+    item.mesh.material.color.setHex(color);
+    item.mesh.material.opacity = 0.85;
+    item.mesh.visible = true;
+    return item;
   }
 
   emitEngineSmoke(pos, yaw = 0, critical = false) {
@@ -170,7 +316,7 @@ export class ParticleEffects {
       (Math.random() - 0.5) * 0.8,
       1.4 + Math.random() * 0.8,
       (Math.random() - 0.5) * 0.8,
-      { color: critical ? 0x262930 : 0x707780, scale: critical ? 0.65 : 0.46, grow: 2.3, life: 0.78 }
+      { color: critical ? 0x262930 : 0x707780, scale: critical ? 0.9 : 0.65, grow: 2.2, life: 0.82 },
     );
   }
 
@@ -185,51 +331,129 @@ export class ParticleEffects {
       (Math.random() - 0.5) * 1.1,
       2.1 + Math.random() * 1.1,
       (Math.random() - 0.5) * 1.1,
-      { color: col, scale: 0.58, grow: 1.35, life: 0.45 }
+      { color: col, scale: 0.78, grow: 1.4, life: 0.46 },
     );
   }
 
-  /**
-   * Update all active particles (positions, scale, lifecycle).
-   * @param {number} dt - Delta time in seconds
-   */
-  update(dt) {
+  update(dt, camera = null) {
+    const safeDt = Math.min(0.05, Math.max(0, dt || 0));
+    if (camera && camera.quaternion) {
+      _camQuat.copy(camera.quaternion);
+    } else {
+      _camQuat.identity();
+    }
+
+    // 1. Billboarded soft quads
     let dirty = false;
+    let colorDirty = false;
     for (let i = 0; i < this.max; i++) {
       const p = this.particles[i];
       if (!p.active) continue;
       dirty = true;
-      p.life -= dt;
+      p.life -= safeDt;
       if (p.life <= 0) {
         p.active = false;
-        this._tempObj.position.set(0, -50, 0);
-        this._tempObj.scale.set(0, 0, 0);
-        this._tempObj.updateMatrix();
-        this.mesh.setMatrixAt(i, this._tempObj.matrix);
+        this.mesh.setMatrixAt(i, ZERO_MATRIX);
         continue;
       }
-      p.pos.addScaledVector(p.vel, dt);
+      p.pos.addScaledVector(p.vel, safeDt);
+      p.rot += p.spin * safeDt;
       const t = 1 - p.life / p.maxLife;
-      const s = p.scale * (1 + t * p.grow) * (1 - t * 0.55);
+      const s = p.scale * (1 + t * p.grow) * (1 - t * 0.35);
+      _spinQuat.setFromAxisAngle(_zAxis, p.rot);
       this._tempObj.position.copy(p.pos);
-      this._tempObj.scale.set(s, s, s);
+      this._tempObj.quaternion.copy(_camQuat).multiply(_spinQuat);
+      this._tempObj.scale.set(s, s, 1);
       this._tempObj.updateMatrix();
       this.mesh.setMatrixAt(i, this._tempObj.matrix);
+      if (this.mesh.instanceColor) {
+        const fade = Math.max(0.08, 1 - t * 0.85);
+        this._tempColor.copy(p.baseColor).multiplyScalar(fade);
+        this.mesh.setColorAt(i, this._tempColor);
+        colorDirty = true;
+      }
     }
-    if (dirty) {
-      this.mesh.instanceMatrix.needsUpdate = true;
+    if (dirty) this.mesh.instanceMatrix.needsUpdate = true;
+    if (colorDirty && this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+
+    // 2. Additive velocity-aligned spark streaks
+    let sparkDirty = false;
+    let sparkColorDirty = false;
+    for (let i = 0; i < this.maxSparks; i++) {
+      const sp = this.sparks[i];
+      if (!sp.active) continue;
+      sparkDirty = true;
+      sp.life -= safeDt;
+      if (sp.life <= 0) {
+        sp.active = false;
+        this.sparkMesh.setMatrixAt(i, ZERO_MATRIX);
+        continue;
+      }
+      sp.vel.y -= 11.5 * safeDt;
+      sp.pos.addScaledVector(sp.vel, safeDt);
+      const t = 1 - sp.life / sp.maxLife;
+      const lenScale = sp.scale * Math.max(0.25, 1 - t * 0.7);
+      _velDir.copy(sp.vel);
+      if (_velDir.lengthSq() > 0.001) {
+        _velDir.normalize();
+        this._tempObj.quaternion.setFromUnitVectors(UP, _velDir);
+      } else {
+        this._tempObj.quaternion.copy(_camQuat);
+      }
+      this._tempObj.position.copy(sp.pos);
+      this._tempObj.scale.set(lenScale * 0.75, lenScale * 1.45, 1);
+      this._tempObj.updateMatrix();
+      this.sparkMesh.setMatrixAt(i, this._tempObj.matrix);
+      if (this.sparkMesh.instanceColor) {
+        this._tempColor.copy(sp.color).multiplyScalar(Math.max(0, 1 - t * 1.1));
+        this.sparkMesh.setColorAt(i, this._tempColor);
+        sparkColorDirty = true;
+      }
+    }
+    if (sparkDirty) this.sparkMesh.instanceMatrix.needsUpdate = true;
+    if (sparkColorDirty && this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
+
+    // 3. Melee slash ribbons
+    for (let i = 0; i < this.slashPool.length; i++) {
+      const item = this.slashPool[i];
+      if (!item.active) continue;
+      item.life -= safeDt;
+      if (item.life <= 0) {
+        item.active = false;
+        item.mesh.visible = false;
+        item.mesh.material.opacity = 0;
+        continue;
+      }
+      const progress = 1 - item.life / item.maxLife;
+      item.mesh.rotation.y = item.baseYaw + item.sweepDir * (progress - 0.45) * 1.15;
+      item.mesh.material.opacity = Math.max(0, (1 - progress) * 0.9);
     }
   }
 
-  /**
-   * Dispose of particle system resources.
-   */
   dispose() {
     if (this.mesh) {
-      this.scene.remove(this.mesh);
+      if (this.scene) this.scene.remove(this.mesh);
       this.mesh.geometry.dispose();
       this.mesh.material.dispose();
       this.mesh = null;
     }
+    if (this.sparkMesh) {
+      if (this.scene) this.scene.remove(this.sparkMesh);
+      this.sparkMesh.geometry.dispose();
+      this.sparkMesh.material.dispose();
+      this.sparkMesh = null;
+    }
+    for (let i = 0; i < this.slashPool.length; i++) {
+      const s = this.slashPool[i];
+      if (s.mesh) {
+        if (this.scene) this.scene.remove(s.mesh);
+        s.mesh.material.dispose();
+      }
+    }
+    if (this._sharedSlashGeo) {
+      this._sharedSlashGeo.dispose();
+      this._sharedSlashGeo = null;
+    }
+    this.slashPool = [];
   }
 }
