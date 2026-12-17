@@ -11,6 +11,9 @@ const VALID_MISSION_OBJECTIVE_TYPES = new Set([
   'use-vehicle',
   'survive',
   'timed-challenge',
+  'destroy-target',
+  'assassinate',
+  'pickup',
 ]);
 
 const VALID_ACTIVITY_TYPES = new Set([
@@ -22,6 +25,8 @@ const VALID_ACTIVITY_TYPES = new Set([
   'hidden-find',
   'regatta',
   'sky-rings',
+  'assassination',
+  'smuggling',
 ]);
 
 const VALID_PICKUP_KINDS = new Set(['health', 'armor', 'ammo', 'cash']);
@@ -95,6 +100,9 @@ export function validateMissionDefinition(raw) {
       radius: clampFinite(o.radius, 1.5, 40, 5.2),
       duration: o.duration !== undefined ? clampFinite(o.duration, 1, 600, 15) : undefined,
       requiredVehicleId: cleanStr(o.requiredVehicleId, 64, '') || undefined,
+      targetVehicleId: cleanStr(o.targetVehicleId, 64, '') || undefined,
+      targetHp: o.targetHp !== undefined ? clampFinite(o.targetHp, 20, 5000, 200) : undefined,
+      enemyCount: o.enemyCount !== undefined ? clampFinite(o.enemyCount, 0, 24, 0) : undefined,
       optional: Boolean(o.optional),
       bonusCash: clampFinite(o.bonusCash, 0, 50000, 0),
     });

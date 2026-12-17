@@ -18,12 +18,21 @@ const KEYFRAMES = [
 
 const DISTRICT_FOG_TUNING = {
   'MARINA CRESCENT': 0.0029,
+  'OCEAN MIRAGE STRIP': 0.0029,
   'OLD LANTERN': 0.0031,
+  'HAVANA QUARTER': 0.0031,
   'GLASSLINE': 0.0025,
+  'MIRAGE DOWNTOWN': 0.0025,
   'PALMETTO HEIGHTS': 0.0026,
+  'ESTATE HEIGHTS': 0.0026,
+  "SALAZAR'S MANSION": 0.0027,
   'BREAKWATER WORKS': 0.0034,
+  'BREAKWATER DOCKS': 0.0034,
   'SUNFIELD': 0.0024,
+  'GATOR MIST & AIRSTRIP': 0.0028,
+  'GATOR MIST BAYOU': 0.0068,
   'CORAL KEYS': 0.0028,
+  'CORAL CAYS': 0.0028,
   default: 0.0027,
 };
 
@@ -134,6 +143,10 @@ export class DayNightSystem {
 
     // Match fog color strictly to skybox horizon color for seamless blending
     this.fogColor.copy(this.skyHorizon);
+    if (district === 'GATOR MIST BAYOU') {
+      COLOR_SCRATCH_A.setHex(0x284d42).lerp(COLOR_SCRATCH_B.setHex(0x6c8c78), this.dayFactor);
+      this.fogColor.lerp(COLOR_SCRATCH_A, 0.52);
+    }
 
     const baseDistrictDensity = DISTRICT_FOG_TUNING[district] ?? DISTRICT_FOG_TUNING.default;
     const nightMist = (1 - this.dayFactor) * 0.00035;

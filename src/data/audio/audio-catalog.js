@@ -1,77 +1,205 @@
+export const RADIO_STATION_LIST = Object.freeze([
+  'none',
+  'radio.wave-85',
+  'radio.sunset-shred',
+  'radio.mirage-beat',
+  'radio.fuego-107',
+]);
+
+export const RADIO_STATION_LABELS = Object.freeze({
+  none: 'OFF',
+  'radio.wave-85': 'WAVE 85 FM · SYNTH-POP',
+  'radio.sunset-shred': 'SUNSET SHRED 104 · GLAM',
+  'radio.mirage-beat': 'MIRAGE BEAT 98 · HIP-HOP',
+  'radio.fuego-107': 'FUEGO 107 FM · FREESTYLE',
+  'radio.solara-fm': 'WAVE 85 FM',
+  'radio.marina-waves': 'FUEGO 107 FM',
+  'radio.coastal-rock': 'SUNSET SHRED 104',
+});
+
+export const SATIRICAL_ADS_1985 = [
+  {
+    speaker: 'AD · BRICK PHONE 3000',
+    kind: 'commercial',
+    text: 'Now only 4 pounds! Make calls from your speedboat or your probation hearing with the Brick Phone 3000!',
+    duration: 5.0,
+  },
+  {
+    speaker: 'AD · PASTELLON HAIRSPRAY',
+    kind: 'commercial',
+    text: 'Pastellon Aqua-Shield: holds your mullet steady at 140 MPH in a topless Cheetah Turbo! Ozone sold separately.',
+    duration: 5.2,
+  },
+  {
+    speaker: 'AD · VICE-TAN SPF 2',
+    kind: 'commercial',
+    text: 'Why block the sun when you can bake in neon? Vice-Tan SPF 2 — smell like coconut, shine like vinyl!',
+    duration: 4.8,
+  },
+  {
+    speaker: 'AD · GATOR MIST TOURS',
+    kind: 'commercial',
+    text: 'Gator Mist Airboat Tours: lose the cops AND your luggage in our scenic eastern swamp! Bring exact change.',
+    duration: 5.0,
+  },
+];
+
 export const audioCatalog = {
-  // Original procedural Web Audio music tracks (Solara Bay: Afterglow original motifs)
+  // Original procedural Web Audio music tracks (1985 Palm Mirage motifs)
   music: {
     'music.solara-main': {
       id: 'music.solara-main',
-      name: 'Solara Main Theme',
+      name: 'Palm Mirage Main Theme',
       type: 'music',
       baseNote: 220, // A3
       style: 'synth-wave',
-      bpm: 96,
+      bpm: 108,
       volume: 0.16,
       loop: true,
     },
     'music.night-drive': {
       id: 'music.night-drive',
-      name: 'Night Drive',
+      name: 'Ocean Mirage Midnight',
       type: 'music',
       baseNote: 110, // A2
       style: 'chill-wave',
-      bpm: 84,
+      bpm: 88,
       volume: 0.14,
       loop: true,
     },
     'music.afterglow-pursuit': {
       id: 'music.afterglow-pursuit',
-      name: 'Afterglow Pursuit',
+      name: 'Neon Syndicate Pursuit',
       type: 'music',
       baseNote: 146.83, // D3
       style: 'pursuit-pulse',
-      bpm: 124,
+      bpm: 132,
       volume: 0.17,
       loop: true,
     },
   },
 
-  // Original procedural radio stations with subtitled host cues
+  // 1985 Palm Mirage procedural radio stations (4 primary + legacy aliases)
   radio: {
-    'radio.solara-fm': {
-      id: 'radio.solara-fm',
-      name: 'Solara FM',
+    'radio.wave-85': {
+      id: 'radio.wave-85',
+      name: 'Wave 85 FM',
       type: 'radio',
       genre: 'synth-pop',
+      dj: 'DJ ROXANNE',
       baseNote: 261.63, // C4
+      bassNote: 65.41, // C2
+      bpm: 118,
       volume: 0.14,
       loop: true,
       cues: [
-        { speaker: 'SOLARA FM · DJ VERA', text: 'Evening breeze off the bay — keep your headlights crisp on Sunset Strip.', duration: 4.5 },
-        { speaker: 'SOLARA FM · DJ VERA', text: 'Traffic clearing along Marina Crescent. Stay sharp out there, Solara.', duration: 4.5 },
+        { speaker: 'WAVE 85 FM · DJ ROXANNE', kind: 'banter', text: '1985 never sounded so neon, Palm Mirage! Keep the shoulder pads tall on Ocean Drive.', duration: 4.8 },
+        SATIRICAL_ADS_1985[0],
+        { speaker: 'WAVE 85 FM · DJ ROXANNE', kind: 'banter', text: 'Someone boosted a Cheetah Turbo down at Breakwater Docks — cops are chasing tail-lights!', duration: 4.8 },
+        SATIRICAL_ADS_1985[1],
+      ],
+    },
+    'radio.sunset-shred': {
+      id: 'radio.sunset-shred',
+      name: 'Sunset Shred 104',
+      type: 'radio',
+      genre: 'glam-metal',
+      dj: 'BLAZE VANCE',
+      baseNote: 146.83, // D3
+      bassNote: 73.42, // D2
+      bpm: 136,
+      volume: 0.15,
+      loop: true,
+      cues: [
+        { speaker: 'SUNSET SHRED 104 · BLAZE VANCE', kind: 'banter', text: 'Crank the twin-cam V8 and shred past Palm Mall — spandex optional, attitude mandatory!', duration: 4.8 },
+        SATIRICAL_ADS_1985[2],
+        { speaker: 'SUNSET SHRED 104 · BLAZE VANCE', kind: 'banter', text: 'Double-header tonight at Club Mirage! No badge, no problem!', duration: 4.5 },
+        SATIRICAL_ADS_1985[0],
+      ],
+    },
+    'radio.mirage-beat': {
+      id: 'radio.mirage-beat',
+      name: 'Mirage Beat 98',
+      type: 'radio',
+      genre: 'hip-hop',
+      dj: 'MC TURBO',
+      baseNote: 110.0, // A2
+      bassNote: 55.0, // A1
+      bpm: 102,
+      volume: 0.15,
+      loop: true,
+      cues: [
+        { speaker: 'MIRAGE BEAT 98 · MC TURBO', kind: 'banter', text: '808 boombox rattling the Havana Quarter! Respect to the street hustlers cashing deeds tonight.', duration: 4.8 },
+        SATIRICAL_ADS_1985[1],
+        { speaker: 'MIRAGE BEAT 98 · MC TURBO', kind: 'banter', text: 'Watch out for that Stallion V8 weaving through Downtown — somebody owes Don Mateo money.', duration: 4.8 },
+        SATIRICAL_ADS_1985[3],
+      ],
+    },
+    'radio.fuego-107': {
+      id: 'radio.fuego-107',
+      name: 'Fuego 107 FM',
+      type: 'radio',
+      genre: 'latin-freestyle',
+      dj: 'ELENA SOL',
+      baseNote: 220.0, // A3
+      bassNote: 110.0, // A2
+      bpm: 124,
+      volume: 0.14,
+      loop: true,
+      cues: [
+        { speaker: 'FUEGO 107 FM · ELENA SOL', kind: 'banter', text: 'Caliente synth bass from Coral Marina to Gator Mist Bayou — keep dancing till dawn, mi gente!', duration: 4.8 },
+        SATIRICAL_ADS_1985[3],
+        { speaker: 'FUEGO 107 FM · ELENA SOL', kind: 'banter', text: 'Rumors say Sal Bellini is backing a new kid out of prison. Careful who you trust in 85!', duration: 4.9 },
+        SATIRICAL_ADS_1985[2],
+      ],
+    },
+    // Legacy station keys retained for save-file compatibility
+    'radio.solara-fm': {
+      id: 'radio.solara-fm',
+      name: 'Wave 85 FM',
+      type: 'radio',
+      genre: 'synth-pop',
+      dj: 'DJ ROXANNE',
+      baseNote: 261.63,
+      bassNote: 65.41,
+      bpm: 118,
+      volume: 0.14,
+      loop: true,
+      cues: [
+        { speaker: 'WAVE 85 FM · DJ ROXANNE', kind: 'banter', text: 'Evening neon off Ocean Mirage — keep your headlights sharp on the strip.', duration: 4.5 },
+        SATIRICAL_ADS_1985[0],
       ],
     },
     'radio.marina-waves': {
       id: 'radio.marina-waves',
-      name: 'Marina Waves',
+      name: 'Fuego 107 FM',
       type: 'radio',
-      genre: 'ambient',
-      baseNote: 196, // G3
-      volume: 0.12,
+      genre: 'latin-freestyle',
+      dj: 'ELENA SOL',
+      baseNote: 220.0,
+      bassNote: 110.0,
+      bpm: 124,
+      volume: 0.14,
       loop: true,
       cues: [
-        { speaker: 'MARINA WAVES', text: 'Low tide drift across Coral Keys — calm waters tonight.', duration: 4.2 },
-        { speaker: 'MARINA WAVES', text: 'Late harbor ferry docking at Pier Three in ten minutes.', duration: 4.2 },
+        { speaker: 'FUEGO 107 FM · ELENA SOL', kind: 'banter', text: 'Warm bay breeze from Coral Cays to Gator Mist Bayou.', duration: 4.4 },
+        SATIRICAL_ADS_1985[3],
       ],
     },
     'radio.coastal-rock': {
       id: 'radio.coastal-rock',
-      name: 'Coastal Rock',
+      name: 'Sunset Shred 104',
       type: 'radio',
-      genre: 'rock',
-      baseNote: 146.83, // D3
+      genre: 'glam-metal',
+      dj: 'BLAZE VANCE',
+      baseNote: 146.83,
+      bassNote: 73.42,
+      bpm: 136,
       volume: 0.15,
       loop: true,
       cues: [
-        { speaker: 'COASTAL ROCK · MARCO', text: 'Overdrive guitars all the way to Sunfield Airstrip — turn it up.', duration: 4.5 },
-        { speaker: 'COASTAL ROCK · MARCO', text: 'Watch the crosswind on the coastal causeway tonight.', duration: 4.0 },
+        { speaker: 'SUNSET SHRED 104 · BLAZE VANCE', kind: 'banter', text: 'Overdrive guitars all the way to Sunfield Airstrip — turn it up!', duration: 4.5 },
+        SATIRICAL_ADS_1985[2],
       ],
     },
   },
@@ -96,6 +224,16 @@ export const audioCatalog = {
       radius: 150,
       volume: 0.08,
       freq: 138,
+      loop: true,
+    },
+    'ambience.bayou-swamp': {
+      id: 'ambience.bayou-swamp',
+      name: 'Gator Mist Bayou',
+      type: 'ambience',
+      position: [99, 0, 43],
+      radius: 72,
+      volume: 0.075,
+      freq: 112,
       loop: true,
     },
     'ambience.traffic-hum': {
@@ -137,6 +275,7 @@ export const audioCatalog = {
     grass: { baseFreq: 120, clickFreq: 620, decay: 0.072, noiseGain: 0.052, toneGain: 0.02 },
     wood: { baseFreq: 138, clickFreq: 740, decay: 0.068, noiseGain: 0.034, toneGain: 0.055 },
     metal: { baseFreq: 295, clickFreq: 1560, decay: 0.09, noiseGain: 0.03, toneGain: 0.062 },
+    wet: { baseFreq: 112, clickFreq: 1240, decay: 0.095, noiseGain: 0.072, toneGain: 0.026 },
   },
 
   // Reverb zones for interiors & tunnels

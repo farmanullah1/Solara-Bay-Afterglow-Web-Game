@@ -67,6 +67,8 @@ export class CombatSystem {
     this.policeAttackTimer = 0;
     this.inCombat = false;
     this.combatTimer = 0;
+    this.seenCombatTips = new Set();
+    this._weaponWheelTipShown = false;
     this.muzzleFlashTimer = 0;
     this.muzzleLight = new THREE.PointLight(0xffcf7a, 0, 14, 2);
     if (this.app.renderer && this.app.renderer.scene) {
@@ -154,6 +156,7 @@ export class CombatSystem {
     if (this.app.dialogue?.isActive?.()) return true;
     if (this.app.ui?.complete && !this.app.ui.complete.classList.contains('hidden')) return true;
     if (this.app.ui?.shopScreen && !this.app.ui.shopScreen.classList.contains('hidden')) return true;
+    if (this.app.ui?.safehouseTerminalScreen && !this.app.ui.safehouseTerminalScreen.classList.contains('hidden')) return true;
     return false;
   }
 
@@ -384,6 +387,38 @@ export class CombatSystem {
     return true;
   }
 
+  maybeShowCombatTip(tipId, text) {
+    if (!tipId || !text || this.seenCombatTips.has(tipId)) return false;
+    this.seenCombatTips.add(tipId);
+    this.app?.hud?.showCombatTip?.(text);
+    eventBus.emit('tip:shown', { tipId });
+    return true;
+  }
+
+  applyArmorPlate(armorAmount = 35, cost = 120) {
+    if (!this.app?.playerState) return false;
+    const prevArmor = Math.max(0, Number(this.app.playerState.armor || 0));
+    if (prevArmor >= 100) {
+      this.app?.hud?.toast?.('ARMOR ALREADY FULL');
+      return false;
+    }
+    if (cost > 0 && this.app.economy && !this.app.economy.spendCash(cost, 'consumable:armor-plate')) {
+      this.app?.hud?.toast?.(`NEED $${cost} FOR ARMOR PLATE`);
+      return false;
+    }
+    if (this.app.economy) {
+      this.app.playerState.cash = this.app.economy.getCash();
+    }
+    const nextArmor = Math.min(100, prevArmor + armorAmount);
+    const added = Math.round(nextArmor - prevArmor);
+    this.app.playerState.armor = nextArmor;
+    audio.playBeep(580, 'triangle', 0.11);
+    this.app?.hud?.toast?.(`ARMOR PLATE · +${added} ARM`);
+    eventBus.emit('combat:armorApplied', { amount: added, armor: nextArmor, cost });
+    this._syncHudWeapon();
+    return true;
+  }
+
   toggleCover() {
     if (!this.app?.player || !this.app?.playerState) return false;
     if (this.app.playerState.inVehicle || this.app.playerState.inBoat || this.app.playerState.inPlane || this.app.playerState.swimming) {
@@ -421,6 +456,7 @@ export class CombatSystem {
     this.app.playerState.inCover = true;
     this.app.playerState.crouch = true;
     this.app.hud?.toast?.('IN COVER · RMB PEEK / LMB BLIND FIRE');
+    this.maybeShowCombatTip('cover-peek', 'TIP · Hold RMB to peek over cover and tighten spread.');
     this._syncHudWeapon();
     return true;
   }
@@ -651,12 +687,6 @@ export class CombatSystem {
       const spread = this.getCurrentSpread(weapon);
       this.bloom = Math.min(weapon.maxBloom || 0.07, this.bloom + (weapon.bloomPerShot || 0.012));
 
-      const shotDir = _shotDir.copy(forward);
-      shotDir.x += (Math.random() - 0.5) * 2 * spread;
-      shotDir.y += (Math.random() - 0.5) * 1.4 * spread;
-      shotDir.z += (Math.random() - 0.5) * 2 * spread;
-      shotDir.normalize();
-
       const origin = _origin.copy(this.app.player.position);
       if (this.coverSystem.active) {
         origin.add(this.coverSystem.getMuzzleOffset(yaw));
@@ -672,74 +702,112 @@ export class CombatSystem {
       const vehicles = this._vehiclesScratch;
       vehicles.length = 0;
       if (this.app.playerCar) vehicles.push(this.app.playerCar);
+      if (this.app.missionTargetVehicle) vehicles.push(this.app.missionTargetVehicle);
       if (Array.isArray(this.app.parkedVehicles)) {
         for (let i = 0; i < this.app.parkedVehicles.length; i++) {
           if (this.app.parkedVehicles[i]) vehicles.push(this.app.parkedVehicles[i]);
         }
       }
-      const hit = this.bulletSystem.fire({
-        origin,
-        direction: shotDir,
-        maxRange: hitRange,
-        npcs,
-        policeUnits,
-        vehicles,
-        worldBuilder: this.app.worldBuilder,
-        damage: weapon.damage,
-        headMult: weapon.headMult || 2.0,
-        impulse: Math.max(6, (weapon.knockback || 2) * 3.2),
-        muzzleScale: weapon.muzzleScale || 1.0,
-        muzzleColor: weapon.muzzleColor || 0xffd27d,
-        reducedMotion: this._isReducedMotion(),
-        spawnFlash: true,
-      });
 
-      this.coverSystem.applySuppression({
-        origin,
-        hitPoint: hit.point,
-        policeUnits,
-        radius: weapon.suppressionRadius || 12,
-        amount: weapon.suppressionAmount || 0.4,
-      });
+      const pellets = Math.max(1, Math.floor(weapon.pellets || 1));
+      const cone = pellets > 1 ? Math.max(spread, weapon.spreadAngle || 0.085) : spread;
+      let lastHitPoint = null;
+      let feedbackEmitted = false;
 
-      if (hit.type === 'npc' && hit.target && !this._hitTargetsThisAttack.has(hit.target)) {
-        this._hitTargetsThisAttack.add(hit.target);
-        const scaledDmg = Math.max(1, Math.round(weapon.damage * (hit.damageMult || 1.0)));
-        const rangedWep = hit.damageMult && hit.damageMult !== 1.0 ? { ...weapon, damage: scaledDmg } : weapon;
-        const hitRes = this.applyDamageToNPC(hit.target, rangedWep, shotDir, hit.hitzone);
-        this._triggerImpactFeedback({
-          damage: scaledDmg,
-          hitzone: hit.hitzone,
-          killed: Boolean(hitRes?.killed),
-          point: hit.point,
+      for (let pIdx = 0; pIdx < pellets; pIdx++) {
+        const shotDir = _shotDir.copy(forward);
+        shotDir.x += (Math.random() - 0.5) * 2 * cone;
+        shotDir.y += (Math.random() - 0.5) * 1.4 * cone;
+        shotDir.z += (Math.random() - 0.5) * 2 * cone;
+        shotDir.normalize();
+
+        const hit = this.bulletSystem.fire({
+          origin,
+          direction: shotDir,
+          maxRange: hitRange,
+          npcs,
+          policeUnits,
+          vehicles,
+          worldBuilder: this.app.worldBuilder,
+          damage: weapon.damage,
+          headMult: weapon.headMult || 2.0,
+          impulse: Math.max(6, (weapon.knockback || 2) * 3.2),
+          muzzleScale: weapon.muzzleScale || 1.0,
+          muzzleColor: weapon.muzzleColor || 0xffd27d,
+          reducedMotion: this._isReducedMotion(),
+          spawnFlash: pIdx === 0,
         });
-        hitSomething = true;
-      } else if (hit.type === 'police' && hit.target && !this._hitTargetsThisAttack.has(hit.target)) {
-        this._hitTargetsThisAttack.add(hit.target);
-        const scaledDmg = Math.max(1, Math.round(weapon.damage * (hit.damageMult || 1.0)));
-        const rangedWep = hit.damageMult && hit.damageMult !== 1.0 ? { ...weapon, damage: scaledDmg } : weapon;
-        const hitRes = this.applyDamageToPolice(hit.target, rangedWep, hit.hitzone);
-        this._triggerImpactFeedback({
-          damage: scaledDmg,
-          hitzone: hit.hitzone,
-          killed: Boolean(hitRes?.killed),
-          point: hit.point,
-        });
-        hitSomething = true;
-      } else if (hit.type === 'vehicle' && hit.target) {
-        const vehDmg = Math.max(1, Math.round(weapon.damage * 0.45 * (hit.damageMult || 1.0)));
-        if (hit.target === this.app.playerCar && this.app.vehicle?.takeDamage) {
-          this.app.vehicle.takeDamage(vehDmg);
+        lastHitPoint = hit.point;
+
+        if (pIdx === 0) {
+          this.coverSystem.applySuppression({
+            origin,
+            hitPoint: hit.point,
+            policeUnits,
+            radius: weapon.suppressionRadius || 12,
+            amount: weapon.suppressionAmount || 0.4,
+          });
         }
-        this._triggerImpactFeedback({
-          damage: vehDmg,
-          hitzone: hit.hitzone,
-          killed: false,
-          point: hit.point,
-          isArmor: hit.hitzone === 'vehicleEngine',
-        });
-        hitSomething = true;
-      } else if (hit.type === 'prop') {
+
+        if (weapon.explosive && pIdx === 0) {
+          const splashHit = this._detonateExplosion(hit.point, weapon, npcs, policeUnits, vehicles);
+          if (splashHit) hitSomething = true;
+          continue;
+        }
+
+        if (hit.type === 'npc' && hit.target && (pellets > 1 || !this._hitTargetsThisAttack.has(hit.target))) {
+          this._hitTargetsThisAttack.add(hit.target);
+          const scaledDmg = Math.max(1, Math.round(weapon.damage * (hit.damageMult || 1.0)));
+          const rangedWep = hit.damageMult && hit.damageMult !== 1.0 ? { ...weapon, damage: scaledDmg } : weapon;
+          const hitRes = this.applyDamageToNPC(hit.target, rangedWep, shotDir, hit.hitzone);
+          if (!feedbackEmitted) {
+            feedbackEmitted = true;
+            this._triggerImpactFeedback({
+              damage: scaledDmg,
+              hitzone: hit.hitzone,
+              killed: Boolean(hitRes?.killed),
+              point: hit.point,
+            });
+          }
+          hitSomething = true;
+        } else if (hit.type === 'police' && hit.target && (pellets > 1 || !this._hitTargetsThisAttack.has(hit.target))) {
+          this._hitTargetsThisAttack.add(hit.target);
+          const scaledDmg = Math.max(1, Math.round(weapon.damage * (hit.damageMult || 1.0)));
+          const rangedWep = hit.damageMult && hit.damageMult !== 1.0 ? { ...weapon, damage: scaledDmg } : weapon;
+          const hitRes = this.applyDamageToPolice(hit.target, rangedWep, hit.hitzone);
+          if (!feedbackEmitted) {
+            feedbackEmitted = true;
+            this._triggerImpactFeedback({
+              damage: scaledDmg,
+              hitzone: hit.hitzone,
+              killed: Boolean(hitRes?.killed),
+              point: hit.point,
+            });
+          }
+          hitSomething = true;
+        } else if (hit.type === 'vehicle' && hit.target) {
+          const vehDmg = Math.max(1, Math.round(weapon.damage * 0.45 * (hit.damageMult || 1.0)));
+          if (hit.target === this.app.playerCar && this.app.vehicle?.takeDamage) {
+            this.app.vehicle.takeDamage(vehDmg);
+          } else if (typeof this.app.onMissionTargetHit === 'function') {
+            this.app.onMissionTargetHit(hit.target, vehDmg);
+          }
+          if (!feedbackEmitted) {
+            feedbackEmitted = true;
+            this._triggerImpactFeedback({
+              damage: vehDmg,
+              hitzone: hit.hitzone,
+              killed: false,
+              point: hit.point,
+              isArmor: hit.hitzone === 'vehicleEngine',
+            });
+          }
+          hitSomething = true;
+        } else if (hit.type === 'prop') {
+          hitSomething = true;
+        }
+      }
+      if (weapon.explosive && lastHitPoint) {
         hitSomething = true;
       }
     } else {
@@ -867,6 +935,90 @@ export class CombatSystem {
       hitzone: hitzone || 'torso',
       critical: Boolean(isCrit || heavy),
     });
+  }
+
+  _detonateExplosion(point, weapon, npcs = [], policeUnits = [], vehicles = []) {
+    if (!point) return false;
+    const radius = Math.max(3, weapon.blastRadius || 8.5);
+    const vis = this._getVisualIntensity();
+    let hitAny = false;
+
+    if (this.app?.particles) {
+      this.app.particles.emitSparks(point, vis * 1.45);
+      for (let i = 0; i < 6; i++) {
+        this.app.particles.emit(
+          point.x + (Math.random() - 0.5) * 2.2,
+          (point.y || 0) + 0.5 + Math.random() * 1.2,
+          point.z + (Math.random() - 0.5) * 2.2,
+          (Math.random() - 0.5) * 4.5,
+          2.8 + Math.random() * 2.6,
+          (Math.random() - 0.5) * 4.5,
+          { color: i % 2 === 0 ? 0xff5a22 : 0xffbe42, scale: 1.5, grow: 2.6, life: 0.72 },
+        );
+      }
+    }
+    if (this.app?.cameraController) {
+      this.app.cameraController.addShake(0.45 * vis, 0.3);
+    }
+    if (this.app?.audioManager?.playGunshot3D) {
+      this.app.audioManager.playGunshot3D('weapon.launcher', point);
+    } else {
+      audio.playBeep(72, 'sawtooth', 0.28);
+    }
+
+    for (const npc of npcs) {
+      if (!npc || npc.dead || !npc.position) continue;
+      const dist = Math.hypot(npc.position.x - point.x, npc.position.z - point.z);
+      if (dist > radius) continue;
+      const falloff = Math.max(0.25, 1 - dist / radius);
+      const dmg = Math.max(12, Math.round((weapon.damage || 135) * falloff));
+      _away.set(npc.position.x - point.x, 0, npc.position.z - point.z);
+      if (_away.lengthSq() < 0.001) _away.set(1, 0, 0);
+      _away.normalize();
+      this.applyDamageToNPC(npc, { ...weapon, damage: dmg, knockback: (weapon.knockback || 5) * falloff }, _away, 'torso');
+      hitAny = true;
+    }
+
+    for (const unit of policeUnits) {
+      if (!unit || unit.state === 'idle' || !unit.mesh) continue;
+      const dist = Math.hypot(unit.mesh.position.x - point.x, unit.mesh.position.z - point.z);
+      if (dist > radius) continue;
+      const falloff = Math.max(0.25, 1 - dist / radius);
+      const dmg = Math.max(18, Math.round((weapon.damage || 135) * falloff));
+      this.applyDamageToPolice(unit, { ...weapon, damage: dmg }, 'torso');
+      hitAny = true;
+    }
+
+    for (const v of vehicles) {
+      const vPos = v && (v.position || v.mesh?.position);
+      if (!vPos) continue;
+      const dist = Math.hypot(vPos.x - point.x, vPos.z - point.z);
+      if (dist > radius + 1.5) continue;
+      const falloff = Math.max(0.3, 1 - dist / (radius + 1.5));
+      const vehDmg = Math.max(20, Math.round((weapon.damage || 135) * 0.9 * falloff));
+      if (v === this.app?.playerCar && this.app?.vehicle?.takeDamage) {
+        this.app.vehicle.takeDamage(vehDmg);
+      } else if (typeof this.app?.onMissionTargetHit === 'function') {
+        this.app.onMissionTargetHit(v, vehDmg);
+      }
+      hitAny = true;
+    }
+
+    if (this.app?.physics && Array.isArray(this.app.physics.props)) {
+      for (const p of this.app.physics.props) {
+        if (!p || p.destroyed || !p.pos) continue;
+        const dist = Math.hypot(p.pos.x - point.x, p.pos.z - point.z);
+        if (dist > radius) continue;
+        _imp.set(p.pos.x - point.x, 0.4, p.pos.z - point.z).normalize().multiplyScalar(14);
+        this.app.physics.applyImpulseToProp(p, _imp, weapon.damage || 135);
+        hitAny = true;
+      }
+    }
+
+    if (hitAny) {
+      this._triggerImpactFeedback({ damage: weapon.damage || 135, hitzone: 'torso', killed: false, heavy: true, isArmor: true });
+    }
+    return hitAny;
   }
 
   applyDamageToNPC(npc, weapon, hitDir = null, hitzone = 'torso') {
@@ -1046,6 +1198,9 @@ export class CombatSystem {
       this.app.characterAnimator.triggerOneShot('hit_reaction', 0.35);
     }
     this.app.hud?.showDamageNumber?.(multipliedAmount, this.app.player.position, true);
+    if (!this.isGuarding) {
+      this.maybeShowCombatTip('parry-dodge', 'TIP · Tap L-CTRL to dodge roll, or RMB with melee to parry attacks.');
+    }
     this._syncHudWeapon();
     eventBus.emit('combat:playerDamaged', {
       amount: multipliedAmount,
@@ -1331,6 +1486,10 @@ export class CombatSystem {
 
     // Combat timer (for regen delay)
     if (this.inCombat) {
+      if (!this._weaponWheelTipShown) {
+        this._weaponWheelTipShown = true;
+        this.maybeShowCombatTip('weapon-wheel', 'TIP · Hold Q for Weapon & Armor Wheel (slow-mo), or press G near cover.');
+      }
       this.combatTimer += safeDt;
       if (this.combatTimer > equipmentCatalog.combat.playerHealthRegenDelay) {
         this.inCombat = false;
@@ -1469,12 +1628,16 @@ export class CombatSystem {
       ownedWeapons: this.getOwnedWeaponIds(),
       equippedWeapon: this.weaponId,
       weaponAmmo: ammoOut,
+      seenCombatTips: Array.from(this.seenCombatTips),
     };
   }
 
   fromSaveData(data) {
     if (!data || typeof data !== 'object') return;
     this.restoreOwnedWeapons(data.ownedWeapons, data.equippedWeapon, data.weaponAmmo);
+    if (Array.isArray(data.seenCombatTips)) {
+      this.seenCombatTips = new Set(data.seenCombatTips.filter((t) => typeof t === 'string'));
+    }
   }
 
   restoreOwnedWeapons(ownedIds, equippedId, savedAmmo = null) {

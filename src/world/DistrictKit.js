@@ -92,13 +92,17 @@ export function buildModularStorefrontsAndNeon(worldGroup, neonCollector, matFn)
   neonCollector.push(trimMat);
 
   const storefrontSpots = [
-    { x: -94, z: -32, rotY: Math.PI / 2, awning: 0xe88a84, trim: 0x5eead4, label: 'BOARDWALK ARMORY', sub: 'GEAR & MODS' },
-    { x: -96, z: 42, rotY: Math.PI / 2, awning: 0xa88bc9, trim: 0xff7fa8, label: 'CLUB AFTERGLOW', sub: 'ENTER · DOORS OPEN' },
+    { x: -94, z: -32, rotY: Math.PI / 2, awning: 0xe88a84, trim: 0x5eead4, label: 'BOARDWALK ARMORY', sub: 'GEAR & RANGE' },
+    { x: -96, z: 42, rotY: Math.PI / 2, awning: 0xa88bc9, trim: 0xff7fa8, label: 'CLUB AFTERGLOW', sub: 'MIRAGE NIGHTCLUB' },
     { x: -110, z: 30, rotY: Math.PI / 2, awning: 0xf0a68b, trim: 0xffbd91, label: 'MARINA LOFT', sub: 'SAFEHOUSE RESIDENCE' },
     { x: -72, z: -18, rotY: 0, awning: 0x3b6e84, trim: 0xffbd91, label: 'SUNSET DINER', sub: 'OPEN 24 HRS' },
-    { x: -72, z: 18, rotY: Math.PI, awning: 0xd89aa8, trim: 0xb7a0ff, label: 'PALM ARCADE', sub: 'SOLARA STRIP' },
-    { x: -45, z: 2, rotY: 0, awning: 0xf0a68b, trim: 0xffd2a4, label: 'MARINA AUTO WORKS', sub: 'GARAGE & PAINT' },
-    { x: -16, z: -42, rotY: Math.PI / 2, awning: 0xc77d76, trim: 0xffb878, label: 'OLD LANTERN', sub: 'MARKET ALLEY' },
+    { x: -72, z: 18, rotY: Math.PI, awning: 0xd89aa8, trim: 0xb7a0ff, label: 'PALM ARCADE', sub: 'OCEAN MIRAGE' },
+    { x: -45, z: 2, rotY: 0, awning: 0xf0a68b, trim: 0xffd2a4, label: "SAL'S AUTO WORKS", sub: 'GARAGE & PAINT' },
+    { x: -16, z: -42, rotY: Math.PI / 2, awning: 0xc77d76, trim: 0xffb878, label: 'HAVANA QUARTER', sub: 'MARKET ALLEY' },
+    { x: 78, z: -22, rotY: 0, awning: 0xff5fd2, trim: 0x00f0ff, label: 'PALM MALL', sub: 'ARCADE & RC TRACK' },
+    { x: 46, z: 106, rotY: Math.PI, awning: 0x6e432b, trim: 0xffb347, label: "SAL'S EDGE BAR", sub: 'SAL BELLINI' },
+    { x: 16, z: -64, rotY: 0, awning: 0xffc857, trim: 0xffe066, label: 'SUNBURST TAXI CO.', sub: 'DISPATCH FRONT' },
+    { x: -20, z: -68, rotY: Math.PI, awning: 0x5eead4, trim: 0xff5fd2, label: 'MIRAGE PRINT SHOP', sub: 'PRESS & PLATES' },
   ];
 
   const awnings = new THREE.InstancedMesh(awningGeo, awningMat, storefrontSpots.length);
@@ -180,13 +184,13 @@ export function buildModularStorefrontsAndNeon(worldGroup, neonCollector, matFn)
 export function buildRoadSignage(worldGroup, matFn) {
   const poleMat = matFn(0x3a4959, 0.45, 0.55);
   const signs = [
-    { x: -102, z: -48, rotY: Math.PI / 2, label: 'MARINA CRESCENT', sub: 'OCEAN DRIVE' },
-    { x: -108, z: 58, rotY: Math.PI / 2, label: 'BOAT LAUNCH', sub: 'BEACH ACCESS ↓' },
-    { x: -22, z: -22, rotY: 0, label: 'OLD LANTERN', sub: 'PEDESTRIAN ALLEYS' },
-    { x: 40, z: -22, rotY: -Math.PI / 2, label: 'GLASSLINE', sub: 'FINANCIAL CENTER →' },
-    { x: 18, z: 40, rotY: Math.PI, label: 'PALMETTO HEIGHTS', sub: 'RESIDENTIAL HILLS' },
-    { x: -52, z: -78, rotY: 0, label: 'BREAKWATER WORKS', sub: 'INDUSTRIAL PORT ↑' },
-    { x: 56, z: 54, rotY: -Math.PI * 0.75, label: 'SUNFIELD', sub: 'AIRSTRIP →' },
+    { x: -102, z: -48, rotY: Math.PI / 2, label: 'OCEAN MIRAGE', sub: 'ART DECO STRIP' },
+    { x: -108, z: 58, rotY: Math.PI / 2, label: 'CORAL MARINA', sub: 'BOAT ACCESS ↓' },
+    { x: -22, z: -22, rotY: 0, label: 'HAVANA QUARTER', sub: 'SUBURBS & ALLEYS' },
+    { x: 40, z: -22, rotY: -Math.PI / 2, label: 'MIRAGE DOWNTOWN', sub: 'PALM MALL →' },
+    { x: 18, z: 40, rotY: Math.PI, label: 'ESTATE HEIGHTS', sub: 'KINGPIN PENINSULA' },
+    { x: -52, z: -78, rotY: 0, label: 'BREAKWATER DOCKS', sub: 'INDUSTRIAL PORT ↑' },
+    { x: 56, z: 54, rotY: -Math.PI * 0.75, label: 'GATOR MIST BAYOU', sub: 'SWAMP & AIRSTRIP →' },
   ];
 
   const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.07, 3.1, 6), poleMat, signs.length);
@@ -441,6 +445,123 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
   centerDashes.instanceMatrix.needsUpdate = true;
   centerDashes.computeBoundingSphere();
   worldGroup.add(centerDashes);
+
+  // 5. Gator Mist Swampy Bayou (Eastern Edge: x 76..122, z 16..70)
+  const swampWater = new THREE.Mesh(
+    new THREE.PlaneGeometry(46, 54),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x1b3a2c,
+      roughness: 0.18,
+      metalness: 0.12,
+      clearcoat: 0.7,
+      transparent: true,
+      opacity: 0.9,
+    })
+  );
+  swampWater.rotation.x = -Math.PI / 2;
+  swampWater.position.set(99, -0.09, 43);
+  worldGroup.add(swampWater);
+
+  // Elevated Bayou wooden plank boardwalks & stilt shacks
+  const plankMat = matFn(0x5b4432, 0.92, 0.02);
+  const pilingMat = matFn(0x3a2b20, 0.95, 0.02);
+  const bayouDecks = [
+    { x: 90, z: 42, w: 18, d: 3.4 },
+    { x: 102, z: 32, w: 3.4, d: 20 },
+    { x: 108, z: 50, w: 14, d: 3.4 },
+  ];
+  for (const bd of bayouDecks) {
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(bd.w, 0.32, bd.d), plankMat);
+    deck.position.set(bd.x, 0.18, bd.z);
+    deck.receiveShadow = true;
+    worldGroup.add(deck);
+  }
+  const shackSpots = [
+    [88, 30], [112, 48], [104, 24],
+  ];
+  const lanternMat = new THREE.MeshStandardMaterial({ color: 0xffd185, emissive: 0xff9f43, emissiveIntensity: 1.9 });
+  neonCollector.push(lanternMat);
+  for (const [sx, sz] of shackSpots) {
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.8, 4.0), plankMat);
+    cabin.position.set(sx, 1.8, sz);
+    cabin.castShadow = true;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 1.4, 4), matFn(0x3e4b3c, 0.85, 0.08));
+    roof.position.set(sx, 3.8, sz);
+    roof.rotation.y = Math.PI / 4;
+    const post = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.6, 4.4), pilingMat);
+    post.position.set(sx, 0.25, sz);
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), lanternMat);
+    lantern.position.set(sx - 2.3, 2.2, sz + 1.6);
+    worldGroup.add(cabin, roof, post, lantern);
+    collisionList.push({ x: sx, z: sz, hx: 2.3, hz: 2.1, h: 3.5 });
+  }
+
+  // Gnarled Bayou Cypress Trees + Moss Canopies
+  const cypressTrunkMat = matFn(0x3b3026, 0.96, 0.01);
+  const cypressLeafMat = matFn(0x2a4f38, 0.86, 0.02);
+  const cypressSpots = [
+    [80, 22], [84, 58], [94, 64], [114, 22], [118, 36], [116, 62], [96, 20], [82, 40], [108, 60],
+  ];
+  const cyTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.68, 5.4, 7), cypressTrunkMat, cypressSpots.length);
+  const cyCrowns = new THREE.InstancedMesh(new THREE.ConeGeometry(2.6, 3.6, 7), cypressLeafMat, cypressSpots.length);
+  cypressSpots.forEach(([cx, cz], i) => {
+    tempObj.position.set(cx, 2.6, cz);
+    tempObj.rotation.set(0, i * 0.7, (i % 2 === 0 ? 0.05 : -0.05));
+    tempObj.scale.set(1, 1, 1);
+    tempObj.updateMatrix();
+    cyTrunks.setMatrixAt(i, tempObj.matrix);
+    tempObj.position.set(cx, 5.6, cz);
+    tempObj.updateMatrix();
+    cyCrowns.setMatrixAt(i, tempObj.matrix);
+  });
+  cyTrunks.instanceMatrix.needsUpdate = true;
+  cyCrowns.instanceMatrix.needsUpdate = true;
+  cyTrunks.computeBoundingSphere();
+  cyCrowns.computeBoundingSphere();
+  worldGroup.add(cyTrunks, cyCrowns);
+
+  // 6. Don Mateo Salazar's Fortified Mansion Compound (x: 18, z: 96)
+  const wallMat = matFn(0xdcc9b8, 0.86, 0.04);
+  const villaMat = matFn(0xf4ded2, 0.76, 0.05);
+  const trimNeon = new THREE.MeshStandardMaterial({ color: 0xff5fd2, emissive: 0xff5fd2, emissiveIntensity: 1.5 });
+  neonCollector.push(trimNeon);
+
+  const mansionBody = new THREE.Mesh(new THREE.BoxGeometry(16, 7.6, 11), villaMat);
+  mansionBody.position.set(18, 3.8, 99);
+  mansionBody.castShadow = true;
+  mansionBody.receiveShadow = true;
+  const mansionWingL = new THREE.Mesh(new THREE.BoxGeometry(6, 5.4, 8), villaMat);
+  mansionWingL.position.set(8, 2.7, 97);
+  const mansionWingR = new THREE.Mesh(new THREE.BoxGeometry(6, 5.4, 8), villaMat);
+  mansionWingR.position.set(28, 2.7, 97);
+  const mansionCrown = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.35, 11.4), trimNeon);
+  mansionCrown.position.set(18, 7.75, 99);
+  const pool = new THREE.Mesh(
+    new THREE.PlaneGeometry(9.5, 5.2),
+    new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x0099bb, emissiveIntensity: 0.75, roughness: 0.15 })
+  );
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.set(18, 0.04, 89);
+  worldGroup.add(mansionBody, mansionWingL, mansionWingR, mansionCrown, pool);
+  collisionList.push({ x: 18, z: 99, hx: 8.2, hz: 5.7, h: 7.8 });
+  collisionList.push({ x: 8, z: 97, hx: 3.2, hz: 4.2, h: 5.6 });
+  collisionList.push({ x: 28, z: 97, hx: 3.2, hz: 4.2, h: 5.6 });
+
+  // Perimeter security walls with front courtyard archway opening at z = 81
+  const wallSegs = [
+    { x: 6, z: 81, w: 12, d: 1.1 },
+    { x: 30, z: 81, w: 12, d: 1.1 },
+    { x: 0.5, z: 95, w: 1.1, d: 28 },
+    { x: 35.5, z: 95, w: 1.1, d: 28 },
+    { x: 18, z: 109, w: 36, d: 1.1 },
+  ];
+  for (const ws of wallSegs) {
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(ws.w, 3.2, ws.d), wallMat);
+    seg.position.set(ws.x, 1.6, ws.z);
+    seg.castShadow = true;
+    worldGroup.add(seg);
+    collisionList.push({ x: ws.x, z: ws.z, hx: ws.w * 0.5, hz: ws.d * 0.5, h: 3.2 });
+  }
 }
 
 /**
@@ -560,6 +681,8 @@ export function buildAuthoredMovementAffordances(worldGroup, collisionList, matF
   const ledgeSpots = [
     { id: 'ledge.pier-platform', x: -116, z: -26, hx: 1.6, hz: 1.6, topY: 0.95, label: 'CLIMB PIER DECK' },
     { id: 'ledge.breakwater-crate', x: -76, z: -102, hx: 1.5, hz: 1.2, topY: 1.05, label: 'CLIMB CARGO CRATE' },
+    { id: 'ledge.bayou-dock', x: 90, z: 42, hx: 9.0, hz: 1.7, topY: 0.34, label: 'STEP ON BAYOU BOARDWALK' },
+    { id: 'ledge.bayou-spur', x: 102, z: 32, hx: 1.7, hz: 10.0, topY: 0.34, label: 'STEP ON BAYOU BOARDWALK' },
   ];
   for (const l of ledgeSpots) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(l.hx * 2, l.topY, l.hz * 2), crateMat);

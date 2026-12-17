@@ -3,21 +3,28 @@ import { CITY_LAYOUT } from '../../world/RoadNetwork.js';
 const MAP_WORLD_SIZE = 320;
 const MAP_HALF = CITY_LAYOUT.halfSize;
 
+export const DISTRICT_ART_CARDS = [
+  { id: 'MARINA CRESCENT', title: 'Marina Crescent & Coral Keys', img: './assets/images/marina_bay_card_1797420111667.jpg' },
+  { id: 'OLD LANTERN', title: 'Old Lantern & Breakwater Docks', img: './assets/images/lantern_harbor_card_1797420114478.jpg' },
+  { id: 'GLASSLINE', title: 'Glassline & Palmetto Heights', img: './assets/images/glassline_skyline_card_1797420113041.jpg' },
+];
+
 export const DISCOVERABLE_LOCATIONS = [
-  { id: 'safehouse.marina-loft', name: 'Marina Loft', kind: 'safehouse', x: -110, z: 30 },
-  { id: 'safehouse.town-apartment', name: 'Town Apartment', kind: 'safehouse', x: 60, z: -80 },
-  { id: 'safehouse.heights-penthouse', name: 'Heights Penthouse', kind: 'safehouse', x: 110, z: 60 },
-  { id: 'garage.main', name: 'Solara Garage', kind: 'garage', x: -45, z: 2 },
-  { id: 'airstrip.sunfield', name: 'Sunfield Airstrip', kind: 'airstrip', x: 90, z: 94 },
-  { id: 'landmark.marina-pier', name: 'Marina Pier', kind: 'landmark', x: -128, z: -20 },
-  { id: 'landmark.sunset-club', name: 'Sunset Strip Club', kind: 'landmark', x: -30, z: -60 },
-  { id: 'landmark.tech-hub', name: 'Solara Tech Hub', kind: 'landmark', x: 92, z: -76 },
+  { id: 'safehouse.marina-loft', name: 'Marina Loft', kind: 'safehouse', district: 'MARINA CRESCENT', reward: 0, x: -110, z: 30 },
+  { id: 'safehouse.town-apartment', name: 'Town Apartment', kind: 'safehouse', district: 'GLASSLINE', reward: 150, x: 60, z: -80 },
+  { id: 'safehouse.heights-penthouse', name: 'Heights Penthouse', kind: 'safehouse', district: 'PALMETTO HEIGHTS', reward: 150, x: 110, z: 60 },
+  { id: 'garage.main', name: 'Solara Garage', kind: 'garage', district: 'MARINA CRESCENT', reward: 0, x: -45, z: 2 },
+  { id: 'airstrip.sunfield', name: 'Sunfield Airstrip', kind: 'airstrip', district: 'SUNFIELD', reward: 150, x: 90, z: 94 },
+  { id: 'landmark.marina-pier', name: 'Marina Pier', kind: 'landmark', district: 'MARINA CRESCENT', reward: 150, x: -128, z: -20 },
+  { id: 'landmark.sunset-club', name: 'Sunset Strip Club', kind: 'landmark', district: 'OLD LANTERN', reward: 150, x: -30, z: -60 },
+  { id: 'landmark.tech-hub', name: 'Solara Tech Hub', kind: 'landmark', district: 'GLASSLINE', reward: 150, x: 92, z: -76 },
+  { id: 'landmark.pelican-sandbar', name: 'Pelican Sandbar Beacon', kind: 'landmark', district: 'CORAL KEYS', reward: 200, x: -196, z: 36 },
 ];
 
 export class MapSystem {
   constructor(canvasEl, gameApp) {
     this.canvas = canvasEl;
-    this.screen = canvasEl.closest('#map-screen') || document.getElementById('map-screen') || canvasEl.parentElement;
+    this.screen = canvasEl.closest('#map-screen') || (typeof document !== 'undefined' ? document.getElementById('map-screen') : null) || canvasEl.parentElement;
     this.ctx = canvasEl.getContext('2d');
     this.app = gameApp;
     this.scale = 1;
@@ -88,6 +95,108 @@ export class MapSystem {
     }));
   }
 
+  getDistrictDiscoveryProgress() {
+    const byDistrict = {};
+    for (const loc of DISCOVERABLE_LOCATIONS) {
+      const key = loc.district || 'MARINA CRESCENT';
+      if (!byDistrict[key]) byDistrict[key] = { found: 0, total: 0 };
+      byDistrict[key].total++;
+      if (this.discoveredLocations.has(loc.id)) byDistrict[key].found++;
+    }
+    const foundTotal = DISCOVERABLE_LOCATIONS.filter((l) => this.discoveredLocations.has(l.id)).length;
+    return { found: foundTotal, total: DISCOVERABLE_LOCATIONS.length, byDistrict };
+  }
+
+  toSaveData() {
+    return {
+      discoveredLocations: Array.from(this.discoveredLocations),
+    };
+  }
+
+  fromSaveData(data) {
+    const next = new Set(['safehouse.marina-loft', 'garage.main']);
+    if (Array.isArray(data?.discoveredLocations)) {
+      for (const id of data.discoveredLocations) {
+        if (typeof id === 'string' && id) next.add(id);
+      }
+    }
+    this.discoveredLocations = next;
+  }
+
+  toggleJournalPanel() {
+    const panel = this.app?.ui?.mapJournalPanel || (typeof document !== 'undefined' ? document.getElementById('map-journal-panel') : null);
+    if (!panel) return false;
+    panel.classList.toggle('collapsed');
+    if (!panel.classList.contains('collapsed')) {
+      this.renderJournalPanel();
+    }
+    return !panel.classList.contains('collapsed');
+  }
+
+  renderJournalPanel() {
+    const ui = this.app?.ui || {};
+    const listEl = ui.mapJournalList || (typeof document !== 'undefined' ? document.getElementById('map-journal-list') : null);
+    const summaryEl = ui.mapJournalSummary || (typeof document !== 'undefined' ? document.getElementById('map-journal-summary') : null);
+    const bannerEl = ui.mapJournalBanner || (typeof document !== 'undefined' ? document.getElementById('map-journal-banner') : null);
+    const prog = this.getDistrictDiscoveryProgress();
+    if (summaryEl) summaryEl.textContent = `${prog.found}/${prog.total}`;
+    if (bannerEl) {
+      const focus = this.app?.getFocusPosition?.();
+      const curDist = focus && this.app?.districtFor ? this.app.districtFor(focus) : 'MARINA CRESCENT';
+      const card = DISTRICT_ART_CARDS.find((c) => curDist.includes(c.id.split(' ')[0])) || DISTRICT_ART_CARDS[0];
+      if (card) bannerEl.src = card.img;
+    }
+    if (!listEl || typeof document === 'undefined') return;
+    listEl.innerHTML = '';
+
+    for (const card of DISTRICT_ART_CARDS) {
+      const dProg = prog.byDistrict[card.id] || { found: 0, total: 0 };
+      const cardEl = document.createElement('div');
+      cardEl.className = 'journal-district-card';
+      const img = document.createElement('img');
+      img.className = 'journal-card-img';
+      img.src = card.img;
+      img.alt = card.title;
+      img.referrerPolicy = 'no-referrer';
+      const meta = document.createElement('div');
+      meta.className = 'journal-card-meta';
+      meta.innerHTML = `<span>${card.title.toUpperCase()}</span><span class="tabular-nums">${dProg.found}/${dProg.total}</span>`;
+      cardEl.appendChild(img);
+      cardEl.appendChild(meta);
+      listEl.appendChild(cardEl);
+    }
+
+    for (const loc of DISCOVERABLE_LOCATIONS) {
+      const owned = loc.kind === 'safehouse' && this.app?.economy?.ownsSafehouse?.(loc.id);
+      const discovered = this.discoveredLocations.has(loc.id) || owned;
+      const row = document.createElement('div');
+      row.className = `journal-row${discovered ? ' discovered' : ''}`;
+      const info = document.createElement('div');
+      info.innerHTML = `<div class="journal-row-title">${discovered ? loc.name : 'Undiscovered Landmark'}</div><div class="journal-row-sub">${loc.district}${loc.reward ? ` · +$${loc.reward}` : ''}</div>`;
+      row.appendChild(info);
+
+      if (loc.kind === 'safehouse' && owned) {
+        const ftBtn = document.createElement('button');
+        ftBtn.type = 'button';
+        ftBtn.className = 'shop-btn';
+        ftBtn.textContent = 'TRAVEL';
+        ftBtn.addEventListener('click', () => this.app?.fastTravelToSafehouse?.(loc.id));
+        row.appendChild(ftBtn);
+      } else {
+        const gpsBtn = document.createElement('button');
+        gpsBtn.type = 'button';
+        gpsBtn.className = 'shop-btn';
+        gpsBtn.textContent = 'PIN';
+        gpsBtn.addEventListener('click', () => {
+          this.setGpsDestination(loc.x, loc.z, discovered ? loc.name : 'Landmark');
+          this.app?.hud?.toast?.(`GPS PIN · ${(discovered ? loc.name : 'UNKNOWN').toUpperCase()}`);
+        });
+        row.appendChild(gpsBtn);
+      }
+      listEl.appendChild(row);
+    }
+  }
+
   setGpsDestination(x, z, label = 'GPS Waypoint') {
     const clampedX = Math.max(-165, Math.min(165, x));
     const clampedZ = Math.max(-165, Math.min(165, z));
@@ -141,6 +250,9 @@ export class MapSystem {
     } else if (e.code === 'KeyC') {
       e.preventDefault();
       this.centerOnPlayer();
+    } else if (e.code === 'KeyJ') {
+      e.preventDefault();
+      this.toggleJournalPanel();
     } else if ((e.code === 'Space' || e.code === 'Enter') && !onActionButton) {
       e.preventDefault();
       if (this.gpsRoute && Math.hypot(this.gpsRoute.x - this.cursor.x, this.gpsRoute.z - this.cursor.z) < 12) {
@@ -225,6 +337,9 @@ export class MapSystem {
   }
 
   show() {
+    if (this.app?.ui?.pause && !this.app.ui.pause.classList.contains('hidden')) {
+      this.app.resumeGame();
+    }
     if (this.app && this.app.settings && this.app.settings.isVisible()) {
       this.app.settings.hide();
     }
@@ -239,6 +354,7 @@ export class MapSystem {
     }
     this._fitToBounds();
     this.draw();
+    this.renderJournalPanel();
     if (this.app && this.app.focusManager && this.screen) {
       this.app.focusManager.activate(this.screen);
     }

@@ -4,7 +4,25 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const HOLD_OPEN_MS = 160;
 const INNER_R = 72;
 const OUTER_R = 148;
-const LABEL_R = 112;
+const LABEL_R = 96;
+const ICON_R = 124;
+
+export const WHEEL_ICON_PATHS = Object.freeze({
+  'weapon.bare-hands': 'M-6,4 L-6,-4 M-2,4 L-2,-6 M2,4 L2,-6 M6,4 L6,-4 M-7,4 L7,4 L6,8 L-6,8 Z',
+  'weapon.crowbar': 'M-7,7 L4,-5 L8,-7 L7,-3 L5,-4',
+  'weapon.baseball-bat': 'M-8,7 L6,-7 L8,-5 L-6,8 Z',
+  'weapon.baton': 'M-8,6 L5,-7 M2,-4 L8,-8',
+  'weapon.knife': 'M-7,6 L2,-3 L8,-7 L4,0 L-5,8 Z',
+  'weapon.service-pistol': 'M-8,-2 L8,-2 L8,2 L1,2 L-2,8 L-6,8 L-3,2 L-8,2 Z',
+  'weapon.compact-smg': 'M-9,-3 L9,-3 L9,1 L2,1 L1,8 L-2,8 L-1,1 L-6,1 L-7,6 L-9,6 Z',
+  'weapon.shotgun': 'M-11,-2 L10,-2 L10,1 L-1,1 L-4,6 L-10,6 L-6,1 L-11,1 Z',
+  'weapon.assault-rifle': 'M-11,-3 L10,-3 L10,0 L4,0 L2,7 L-1,7 L0,0 L-5,0 L-7,6 L-11,6 Z',
+  'weapon.marksman-rifle': 'M-12,-2 L12,-2 L12,1 L3,1 L1,7 L-2,7 L-1,1 L-7,1 L-10,6 L-12,4 Z M-4,-5 L4,-5 L4,-2 L-4,-2 Z',
+  'weapon.launcher': 'M-12,-3 L8,-3 L13,0 L8,3 L-12,3 L-10,0 Z M-4,3 L-4,7 M2,3 L2,7',
+  'weapon.sawed-off': 'M-10,-2 L9,-2 L9,2 L-2,2 L-8,7 L-10,5 Z',
+  'consumable.colada-stim': 'M-2,-7 L2,-7 L2,-2 L7,-2 L7,2 L2,2 L2,7 L-2,7 L-2,2 L-7,2 L-7,-2 L-2,-2 Z',
+  'consumable.armor-plate': 'M-7,-6 L0,-8 L7,-6 L6,3 L0,8 L-6,3 Z',
+});
 
 function polarToCartesian(r, angleRad) {
   return {
@@ -43,6 +61,7 @@ export class WeaponWheel {
     this._open = false;
     this._keyHeld = false;
     this._holdMs = 0;
+    this._holdStartPerf = 0;
     this._openedByHold = false;
     this._slices = [];
     this._sliceEls = [];
@@ -83,6 +102,13 @@ export class WeaponWheel {
       label: 'COLADA STIM',
       sub: '+35 HP',
     });
+    items.push({
+      kind: 'armor',
+      id: 'consumable.armor-plate',
+      category: 'ARMOR',
+      label: 'ARMOR PLATE',
+      sub: '+35 ARM · $120',
+    });
     return items;
   }
 
@@ -109,8 +135,16 @@ export class WeaponWheel {
       const g = document.createElementNS(SVG_NS, 'g');
       const path = document.createElementNS(SVG_NS, 'path');
       path.setAttribute('d', buildSlicePath(start, end));
-      path.setAttribute('class', `wheel-slice${item.kind === 'heal' ? ' heal' : ''}`);
+      const kindCls = item.kind === 'heal' ? ' heal' : (item.kind === 'armor' ? ' armor' : '');
+      path.setAttribute('class', `wheel-slice${kindCls}`);
       path.dataset.index = String(i);
+
+      const iconPos = polarToCartesian(ICON_R, mid);
+      const iconD = WHEEL_ICON_PATHS[item.id] || WHEEL_ICON_PATHS['weapon.bare-hands'];
+      const iconPath = document.createElementNS(SVG_NS, 'path');
+      iconPath.setAttribute('d', iconD);
+      iconPath.setAttribute('transform', `translate(${iconPos.x.toFixed(1)}, ${iconPos.y.toFixed(1)})`);
+      iconPath.setAttribute('class', 'wheel-slice-icon');
 
       const labelPos = polarToCartesian(LABEL_R, mid);
       const text = document.createElementNS(SVG_NS, 'text');
@@ -133,6 +167,7 @@ export class WeaponWheel {
       });
 
       g.appendChild(path);
+      g.appendChild(iconPath);
       g.appendChild(text);
       g.appendChild(sub);
       svg.appendChild(g);
@@ -189,6 +224,7 @@ export class WeaponWheel {
     this._open = false;
     this._keyHeld = false;
     this._holdMs = 0;
+    this._holdStartPerf = 0;
     this._openedByHold = false;
     if (this.ui.weaponWheel) {
       this.ui.weaponWheel.classList.add('hidden');
@@ -199,6 +235,8 @@ export class WeaponWheel {
       if (picked) {
         if (picked.kind === 'heal' && typeof this.combat.healPlayerConsumable === 'function') {
           this.combat.healPlayerConsumable(35, 30);
+        } else if (picked.kind === 'armor' && typeof this.combat.applyArmorPlate === 'function') {
+          this.combat.applyArmorPlate(35, 120);
         } else if (picked.kind === 'weapon' && typeof this.combat.setWeapon === 'function') {
           if (picked.id !== this.combat.getWeaponId()) {
             this.combat.setWeapon(picked.id);
@@ -212,7 +250,10 @@ export class WeaponWheel {
   update(dt, gp = null) {
     if (this._keyHeld && !this._open) {
       this._holdMs += Math.max(0, dt || 0) * 1000;
-      if (this._holdMs >= HOLD_OPEN_MS) {
+      const wallElapsed = this._holdStartPerf > 0 && typeof performance !== 'undefined'
+        ? Math.max(0, performance.now() - this._holdStartPerf)
+        : 0;
+      if (Math.max(this._holdMs, wallElapsed) >= HOLD_OPEN_MS) {
         this.open();
       }
     }
@@ -237,6 +278,7 @@ export class WeaponWheel {
       if (!this.canOpen()) return;
       this._keyHeld = true;
       this._holdMs = 0;
+      this._holdStartPerf = typeof performance !== 'undefined' ? performance.now() : 0;
       this._openedByHold = false;
       return;
     }
@@ -259,9 +301,13 @@ export class WeaponWheel {
     if (!this._matchesSwap(e.code)) return;
     if (!this._keyHeld) return;
     const wasOpen = this._open;
-    const elapsed = this._holdMs;
+    const wallElapsed = this._holdStartPerf > 0 && typeof performance !== 'undefined'
+      ? Math.max(0, performance.now() - this._holdStartPerf)
+      : 0;
+    const elapsed = Math.max(this._holdMs, wallElapsed);
     this._keyHeld = false;
     this._holdMs = 0;
+    this._holdStartPerf = 0;
     if (wasOpen) {
       this.close(true);
     } else if (elapsed < HOLD_OPEN_MS && this.canOpen() && this.combat?.cycleWeapon) {

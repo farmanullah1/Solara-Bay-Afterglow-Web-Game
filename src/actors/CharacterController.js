@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, lerp } from '../engine/Time.js';
 import { AnimationGraph } from './AnimationGraph.js';
 import { audio } from '../audio/AudioSystem.js';
-import { makeHumanoid as makeSkeletonHumanoid, outfitFromSaveRecord } from './CharacterModel.js';
+import { makeHumanoid as makeSkeletonHumanoid, outfitFromSaveRecord, createContactShadowDisc } from './CharacterModel.js';
 import { MOVEMENT_CONFIG, mergeMovementConfig } from '../data/movement-config.js';
 import { RaycastVehicleController } from './RaycastVehicleController.js';
 
@@ -72,6 +72,9 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
   const group = new THREE.Group();
   const isBike = defId === 'vehicle.motorcycle';
   const isSport = defId === 'vehicle.sport';
+  const isMuscle = defId === 'vehicle.muscle';
+  const isGolfCart = defId === 'vehicle.golf-cart';
+  const isFlatbed = defId === 'vehicle.flatbed';
   const isVan = defId === 'vehicle.van';
   const isCompact = defId === 'vehicle.compact';
 
@@ -181,10 +184,14 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
     group.add(tail);
     taillightMats.push(tailMat);
 
+    const contactShadow = createContactShadowDisc(0.75, 1.45);
+    group.add(contactShadow);
+
     group.userData = {
       defId,
       vehicleClass: 'motorcycle',
       baseColor: color,
+      contactShadow,
       wheels,
       wheelSteerPivots,
       paintMeshes,
@@ -200,11 +207,11 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
     return group;
   }
 
-  // Four-wheeled vehicles (coupe, sedan, compact, sport, van) with sculpted beveled chassis & trim
-  const bodyW = isVan ? 2.18 : 2.1;
-  const bodyH = isVan ? 0.94 : (isSport ? 0.50 : 0.62);
-  const bodyL = isSport ? 4.35 : (isCompact ? 3.55 : (isVan ? 4.45 : 4.15));
-  const bodyY = isVan ? 0.92 : (isSport ? 0.68 : 0.76);
+  // Four-wheeled vehicles (coupe, sedan, compact, sport, muscle, golf-cart, van, flatbed)
+  const bodyW = isGolfCart ? 1.56 : (isFlatbed ? 2.28 : (isVan ? 2.18 : 2.1));
+  const bodyH = isGolfCart ? 0.44 : (isFlatbed ? 0.56 : (isVan ? 0.94 : (isSport ? 0.50 : 0.62)));
+  const bodyL = isGolfCart ? 3.05 : (isFlatbed ? 5.25 : (isSport ? 4.35 : (isMuscle ? 4.42 : (isCompact ? 3.55 : (isVan ? 4.45 : 4.15)))));
+  const bodyY = isGolfCart ? 0.58 : (isFlatbed ? 0.78 : (isVan ? 0.92 : (isSport ? 0.68 : 0.76)));
 
   const trimMat = mat(0x192029, 0.82, 0.16);
   const chromeMat = mat(0xcfd8e2, 0.18, 0.88);
@@ -254,18 +261,34 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
     transparent: true,
     opacity: 0.84,
   });
-  const cabinW = isVan ? 1.94 : (isSport ? 1.56 : 1.64);
-  const cabinH = isVan ? 0.78 : (isSport ? 0.54 : 0.72);
-  const cabinL = isVan ? 2.95 : (isCompact ? 1.92 : 2.12);
-  const cabinZ = isVan ? -0.35 : -0.18;
-  const cabin = new THREE.Mesh(makeExtrudedBoxGeometry(cabinW, cabinH, cabinL, 0.18, 0.045), glassMat);
-  cabin.position.set(0, bodyY + bodyH * 0.5 + cabinH * 0.45, cabinZ);
+  const cabinW = isGolfCart ? 1.38 : (isFlatbed ? 1.98 : (isVan ? 1.94 : (isSport ? 1.56 : 1.64)));
+  const cabinH = isGolfCart ? 0.85 : (isFlatbed ? 0.96 : (isVan ? 0.78 : (isSport ? 0.54 : 0.72)));
+  const cabinL = isGolfCart ? 1.85 : (isFlatbed ? 1.55 : (isVan ? 2.95 : (isCompact ? 1.92 : 2.12)));
+  const cabinZ = isGolfCart ? -0.15 : (isFlatbed ? 1.48 : (isVan ? -0.35 : -0.18));
+  if (isGolfCart) {
+    // Open-air golf cart canopy posts + beige bench seat + rear bag rack
+    const postMat = mat(0xd8dde4, 0.35, 0.65);
+    for (const px of [-0.62, 0.62]) {
+      for (const pz of [-0.92, 0.62]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.02, 6), postMat);
+        post.position.set(px, bodyY + bodyH * 0.5 + 0.48, pz);
+        group.add(post);
+      }
+    }
+    const seat = new THREE.Mesh(makeExtrudedBoxGeometry(1.24, 0.24, 0.74, 0.05, 0.02), mat(0xd6bf9b, 0.85, 0.02));
+    seat.position.set(0, bodyY + bodyH * 0.5 + 0.14, -0.12);
+    const bagRack = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.48, 0.48), mat(0x2d4a5c, 0.7, 0.1));
+    bagRack.position.set(0, bodyY + bodyH * 0.5 + 0.24, -1.12);
+    group.add(seat, bagRack);
+  }
+  const cabin = new THREE.Mesh(makeExtrudedBoxGeometry(cabinW, isGolfCart ? 0.14 : cabinH, cabinL, 0.18, 0.045), glassMat);
+  cabin.position.set(0, isGolfCart ? bodyY + bodyH * 0.5 + 0.94 : bodyY + bodyH * 0.5 + cabinH * 0.45, cabinZ);
   cabin.castShadow = true;
-  group.add(cabin);
+  if (!isGolfCart) group.add(cabin);
 
   // Sculpted cabin pillars & roof cap
-  const roof = new THREE.Mesh(makeExtrudedBoxGeometry(cabinW * 0.96, 0.12, cabinL * 0.84, 0.14, 0.03), paint);
-  roof.position.set(0, cabin.position.y + cabinH * 0.48 + 0.03, cabinZ);
+  const roof = new THREE.Mesh(makeExtrudedBoxGeometry(cabinW * 0.96, 0.12, cabinL * (isGolfCart ? 1.02 : 0.84), 0.14, 0.03), paint);
+  roof.position.set(0, isGolfCart ? bodyY + bodyH * 0.5 + 1.02 : cabin.position.y + cabinH * 0.48 + 0.03, cabinZ);
   group.add(roof);
   paintMeshes.push(roof);
 
@@ -285,6 +308,35 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
     wing.position.set(0, bodyY + bodyH * 0.5 + 0.28, -bodyL * 0.46);
     group.add(wing);
     paintMeshes.push(wing);
+  }
+
+  if (isMuscle) {
+    // Chrome supercharger blower scoop + twin racing stripes + ducktail spoiler
+    const blower = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.56), chromeMat);
+    blower.position.set(0, bodyY + bodyH * 0.5 + 0.14, bodyL * 0.22);
+    const stripeMat = mat(0xf5f5f0, 0.3, 0.1);
+    const stripeL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, bodyL * 0.32), stripeMat);
+    stripeL.position.set(-0.22, bodyY + bodyH * 0.5 + 0.08, bodyL * 0.28);
+    const stripeR = stripeL.clone();
+    stripeR.position.x = 0.22;
+    const ducktail = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.14, 0.22), paint);
+    ducktail.position.set(0, bodyY + bodyH * 0.5 + 0.09, -bodyL * 0.45);
+    group.add(blower, stripeL, stripeR, ducktail);
+    paintMeshes.push(ducktail);
+  }
+
+  if (isFlatbed) {
+    // Steel cargo flatbed deck + hazard side rails + winch bulkhead
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(bodyW - 0.06, 0.16, 3.15), mat(0x283340, 0.72, 0.45));
+    deck.position.set(0, bodyY + bodyH * 0.5 + 0.08, -0.92);
+    const bulkhead = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.92, 0.85, 0.14), trimMat);
+    bulkhead.position.set(0, bodyY + bodyH * 0.5 + 0.45, 0.58);
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0x7a4b00, emissiveIntensity: 0.4, roughness: 0.4 });
+    const railL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 3.1), railMat);
+    railL.position.set(-(bodyW * 0.5 - 0.08), bodyY + bodyH * 0.5 + 0.24, -0.92);
+    const railR = railL.clone();
+    railR.position.x = bodyW * 0.5 - 0.08;
+    group.add(deck, bulkhead, railL, railR);
   }
 
   const bump = new THREE.Mesh(makeExtrudedBoxGeometry(bodyW + 0.06, 0.18, 0.28, 0.06, 0.02), trimMat);
@@ -315,7 +367,7 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
   passengerDoorPivot.add(passengerDoorLeaf, handleR);
   group.add(passengerDoorPivot);
 
-  const wheelRadius = isVan ? 0.45 : (isCompact ? 0.40 : 0.42);
+  const wheelRadius = isGolfCart ? 0.32 : (isFlatbed ? 0.48 : (isVan ? 0.45 : (isCompact ? 0.40 : 0.42)));
   const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.28, 16);
   const rimGeo = new THREE.CylinderGeometry(wheelRadius * 0.62, wheelRadius * 0.62, 0.295, 12);
   const rotorGeo = new THREE.CylinderGeometry(wheelRadius * 0.48, wheelRadius * 0.48, 0.24, 10);
@@ -374,9 +426,19 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
     group.add(blue);
     group.userData.siren = [red, blue];
   }
+  const contactShadow = createContactShadowDisc(bodyW * 0.68, bodyL * 0.58);
+  group.add(contactShadow);
+
   group.userData.defId = defId;
-  group.userData.vehicleClass = isSport ? 'sports' : (isVan ? 'utility-van' : (isCompact ? 'compact' : 'sedan'));
+  group.userData.vehicleClass = isSport
+    ? 'sports'
+    : (isMuscle ? 'muscle'
+      : (isGolfCart ? 'golf-cart'
+        : (isFlatbed ? 'flatbed'
+          : (isVan ? 'utility-van'
+            : (isCompact ? 'compact' : 'sedan')))));
   group.userData.baseColor = color;
+  group.userData.contactShadow = contactShadow;
   group.userData.wheels = wheels;
   group.userData.wheelSteerPivots = wheelSteerPivots;
   group.userData.paintMeshes = paintMeshes;
@@ -407,13 +469,16 @@ export function makeVehicleLOD(defId = 'vehicle.coupe', color = 0xd54d46, police
   const vClass = lod0.userData.vehicleClass || 'sedan';
   const isMoto = vClass === 'motorcycle';
   const isSport = vClass === 'sports';
+  const isMuscle = vClass === 'muscle';
+  const isGolfCart = vClass === 'golf-cart';
+  const isFlatbed = vClass === 'flatbed';
   const isVan = vClass === 'utility-van';
   const isCompact = vClass === 'compact';
 
-  const bw = isMoto ? 0.64 : (isVan ? 2.18 : 2.1);
-  const bh = isMoto ? 0.68 : (isVan ? 0.94 : (isSport ? 0.50 : 0.62));
-  const bl = isMoto ? 2.05 : (isSport ? 4.35 : (isCompact ? 3.55 : (isVan ? 4.45 : 4.15)));
-  const by = isMoto ? 0.62 : (isVan ? 0.92 : (isSport ? 0.68 : 0.76));
+  const bw = isMoto ? 0.64 : (isGolfCart ? 1.56 : (isFlatbed ? 2.28 : (isVan ? 2.18 : 2.1)));
+  const bh = isMoto ? 0.68 : (isGolfCart ? 0.44 : (isFlatbed ? 0.56 : (isVan ? 0.94 : (isSport ? 0.50 : 0.62))));
+  const bl = isMoto ? 2.05 : (isGolfCart ? 3.05 : (isFlatbed ? 5.25 : (isSport ? 4.35 : (isMuscle ? 4.42 : (isCompact ? 3.55 : (isVan ? 4.45 : 4.15))))));
+  const by = isMoto ? 0.62 : (isGolfCart ? 0.58 : (isFlatbed ? 0.78 : (isVan ? 0.92 : (isSport ? 0.68 : 0.76))));
 
   // LOD1: simplified 2-box chassis + cabin mesh (45m+)
   const lod1 = new THREE.Group();

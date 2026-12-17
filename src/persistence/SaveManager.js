@@ -196,6 +196,41 @@ function sanitizeSlotId(slotId) {
   return SAVE_SLOTS.includes(slotId) ? slotId : 'autosave';
 }
 
+function sanitizeEmpireState(raw) {
+  const safe = { daysElapsed: 0, fronts: {} };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return safe;
+  safe.daysElapsed = Math.floor(clampNum(raw.daysElapsed, 0, 99999, 0));
+  if (raw.fronts && typeof raw.fronts === 'object' && !Array.isArray(raw.fronts)) {
+    let count = 0;
+    for (const [id, st] of Object.entries(raw.fronts)) {
+      if (count >= 24 || typeof id !== 'string' || !id || id.length > 64 || !st || typeof st !== 'object') continue;
+      safe.fronts[id] = {
+        owned: Boolean(st.owned),
+        tier: Math.floor(clampNum(st.tier, 1, 3, 1)),
+        vaultCash: Math.floor(clampNum(st.vaultCash, 0, 999999, 0)),
+        totalCollected: Math.floor(clampNum(st.totalCollected, 0, 99999999, 0)),
+        completedAssetMissions: sanitizeStringArray(st.completedAssetMissions, 16, 64),
+      };
+      count++;
+    }
+  }
+  return safe;
+}
+
+function sanitizeMiniGameRecords(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { arcadeHighScore: 0, rangeBestScore: 0, rcBestTime: null, plays: 0 };
+  }
+  return {
+    arcadeHighScore: Math.floor(clampNum(raw.arcadeHighScore, 0, 9999999, 0)),
+    rangeBestScore: Math.floor(clampNum(raw.rangeBestScore, 0, 9999999, 0)),
+    rcBestTime: raw.rcBestTime === null || raw.rcBestTime === undefined
+      ? null
+      : clampNum(raw.rcBestTime, 0.1, 3600, null),
+    plays: Math.floor(clampNum(raw.plays, 0, 999999, 0)),
+  };
+}
+
 export function migrateSaveData(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const sourceVersion = clampNum(raw.schemaVersion, 1, 10, 1);
@@ -219,6 +254,9 @@ export function migrateSaveData(raw) {
       sensitivity: clampNum(raw.gamepadSettings?.sensitivity, 0.25, 2.5, 1.0),
     };
   }
+  migrated.discoveredLocations = sanitizeStringArray(raw.discoveredLocations, 64, 64, ['safehouse.marina-loft', 'garage.main']);
+  migrated.seenCombatTips = sanitizeStringArray(raw.seenCombatTips, 32, 64);
+  migrated.adsMode = raw.adsMode === 'toggle' ? 'toggle' : 'hold';
   migrated.schemaVersion = CURRENT_SAVE_SCHEMA_VERSION;
   return migrated;
 }
@@ -271,6 +309,13 @@ export function validateSaveData(raw) {
     collectedPickups: sanitizeStringArray(migrated.collectedPickups, 128, 64),
     activityRecords: sanitizeActivityRecords(migrated.activityRecords),
     unlockedDistricts: sanitizeStringArray(migrated.unlockedDistricts, 16, 64),
+    discoveredLocations: sanitizeStringArray(migrated.discoveredLocations, 64, 64, ['safehouse.marina-loft', 'garage.main']),
+    seenCombatTips: sanitizeStringArray(migrated.seenCombatTips, 32, 64),
+    adsMode: migrated.adsMode === 'toggle' ? 'toggle' : 'hold',
+    empireState: sanitizeEmpireState(migrated.empireState),
+    miniGameRecords: sanitizeMiniGameRecords(migrated.miniGameRecords),
+    stuntJumps: sanitizeStringArray(migrated.stuntJumps, 32, 64),
+    retroFilter: ['full', 'subtle', 'off'].includes(migrated.retroFilter) ? migrated.retroFilter : 'full',
     keybindings: sanitizeKeybindings(migrated.keybindings),
     gamepadSettings: {
       deadzone: clampNum(migrated.gamepadSettings?.deadzone, 0.05, 0.4, 0.16),

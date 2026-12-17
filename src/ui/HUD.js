@@ -38,21 +38,44 @@ export class HUD {
       this._setText('weapon', ui.weaponValue, String(weaponDisplay).toUpperCase());
     }
     const mounted = Boolean(playerState.inVehicle || playerState.inBoat || playerState.inPlane);
+    let activePct = 100;
     if (mounted) {
-      const pct = clamp(carState?.health ?? 100, 0, 100);
-      this._setWidth('hpW', ui.health, `${pct.toFixed(1)}%`);
-      this._setText('hpT', ui.healthValue, `${Math.round(pct)}%`);
-      this._setBg('hpBg', ui.health, pct < 40 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#ffb48a,#be9cff)');
+      activePct = clamp(carState?.health ?? 100, 0, 100);
+      this._setWidth('hpW', ui.health, `${activePct.toFixed(1)}%`);
+      this._setWidth('hpGhostW', ui.healthGhost, `${activePct.toFixed(1)}%`);
+      this._setText('hpT', ui.healthValue, `${Math.round(activePct)}%`);
+      this._setBg('hpBg', ui.health, activePct < 40 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#ffb48a,#be9cff)');
     } else {
-      const pct = clamp(playerState.health ?? 100, 0, 100);
-      this._setWidth('hpW', ui.health, `${pct.toFixed(1)}%`);
-      this._setText('hpT', ui.healthValue, `${Math.round(pct)}%`);
-      this._setBg('hpBg', ui.health, pct < 30 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#9dd9c8,#d4e5ae)');
+      activePct = clamp(playerState.health ?? 100, 0, 100);
+      this._setWidth('hpW', ui.health, `${activePct.toFixed(1)}%`);
+      this._setWidth('hpGhostW', ui.healthGhost, `${activePct.toFixed(1)}%`);
+      this._setText('hpT', ui.healthValue, `${Math.round(activePct)}%`);
+      this._setBg('hpBg', ui.health, activePct < 30 ? 'linear-gradient(90deg,#ff6b6b,#ff4d4d)' : 'linear-gradient(90deg,#9dd9c8,#d4e5ae)');
+    }
+
+    const lowHp = !mounted && activePct > 0 && activePct < 30;
+    const vig = ui.vignette || (typeof document !== 'undefined' ? document.getElementById('vignette') : null);
+    if (vig && this._cache.lowHp !== lowHp) {
+      this._cache.lowHp = lowHp;
+      vig.dataset.lowHealth = lowHp ? 'true' : 'false';
     }
 
     const armor = clamp(playerState.armor ?? 0, 0, 100);
     this._setWidth('arW', ui.armor, `${armor.toFixed(1)}%`);
+    this._setWidth('arGhostW', ui.armorGhost, `${armor.toFixed(1)}%`);
     this._setText('arT', ui.armorValue, `${Math.round(armor)}%`);
+
+    if (ui.staminaBlock && ui.staminaFill) {
+      const stam = clamp(playerState.stamina ?? 100, 0, 100);
+      const showStam = !mounted && stam < 98;
+      if (this._cache.stamVis !== showStam) {
+        this._cache.stamVis = showStam;
+        ui.staminaBlock.classList.toggle('hidden', !showStam);
+      }
+      if (showStam) {
+        this._setWidth('stamW', ui.staminaFill, `${stam.toFixed(1)}%`);
+      }
+    }
 
     const speed = mounted ? Math.abs(carState?.velocity || 0) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
     this._setText('spd', ui.speed, String(Math.round(speed)).padStart(2, '0'));
@@ -222,7 +245,7 @@ export class HUD {
     }
   }
 
-  updateObjectiveWaypoint({ distanceMeters = null, screenX = 50, screenY = 24, visible = false } = {}) {
+  updateObjectiveWaypoint({ distanceMeters = null, screenX = 50, screenY = 24, visible = false, offscreenDir = null } = {}) {
     const distEl = this.ui.objectiveDistance;
     if (distEl) {
       const showDist = Number.isFinite(distanceMeters) && distanceMeters >= 0;
@@ -254,8 +277,69 @@ export class HUD {
       chev.style.top = yPct;
     }
     if (chevDist && Number.isFinite(distanceMeters)) {
-      this._setText('chevDist', chevDist, `${Math.round(distanceMeters)} M`);
+      const prefix = offscreenDir === 'left'
+        ? '◂ '
+        : (offscreenDir === 'right' ? '▸ ' : (offscreenDir === 'behind' ? '▼ ' : ''));
+      this._setText('chevDist', chevDist, `${prefix}${Math.round(distanceMeters)} M`);
     }
+  }
+
+  updateEnemyTelegraph({ visible = false, text = '! INCOMING', finisher = false, stagger = 0, screenX = 50, screenY = 40 } = {}) {
+    const el = this.ui.enemyTelegraph || (typeof document !== 'undefined' ? document.getElementById('enemy-telegraph') : null);
+    if (!el) return;
+    const show = Boolean(visible);
+    if (this._cache.telVis !== show) {
+      this._cache.telVis = show;
+      el.classList.toggle('hidden', !show);
+    }
+    if (!show) return;
+    const labelEl = this.ui.enemyTelegraphLabel || (typeof document !== 'undefined' ? document.getElementById('enemy-telegraph-label') : null);
+    this._setText('telText', labelEl || el, String(text));
+    const isFin = Boolean(finisher);
+    if (this._cache.telFin !== isFin) {
+      this._cache.telFin = isFin;
+      el.classList.toggle('finisher', isFin);
+    }
+    const stagPct = clamp(Number(stagger) || 0, 0, 100);
+    const highStag = stagPct >= 50;
+    if (this._cache.telHighStag !== highStag) {
+      this._cache.telHighStag = highStag;
+      el.classList.toggle('high-stagger', highStag);
+    }
+    const stagFill = this.ui.enemyStaggerFill || (typeof document !== 'undefined' ? document.getElementById('enemy-stagger-fill') : null);
+    if (stagFill) {
+      this._setWidth('telStagW', stagFill, `${stagPct.toFixed(0)}%`);
+    }
+    const xPct = `${clamp(screenX, 12, 88).toFixed(1)}%`;
+    const yPct = `${clamp(screenY, 16, 78).toFixed(1)}%`;
+    if (this._cache.telX !== xPct) {
+      this._cache.telX = xPct;
+      el.style.left = xPct;
+    }
+    if (this._cache.telY !== yPct) {
+      this._cache.telY = yPct;
+      el.style.top = yPct;
+    }
+  }
+
+  showCombatTip(message, durationMs = 4500) {
+    const el = this.ui.combatTip || (typeof document !== 'undefined' ? document.getElementById('combat-tip') : null);
+    if (!el || !message) return;
+    el.textContent = String(message);
+    el.classList.remove('hidden');
+    if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function' && typeof window.setTimeout === 'function') {
+      window.clearTimeout(this._combatTipTimer);
+      this._combatTipTimer = window.setTimeout(() => el.classList.add('hidden'), durationMs);
+    }
+  }
+
+  hideCombatTip() {
+    const el = this.ui.combatTip || (typeof document !== 'undefined' ? document.getElementById('combat-tip') : null);
+    if (!el) return;
+    if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function') {
+      window.clearTimeout(this._combatTipTimer);
+    }
+    el.classList.add('hidden');
   }
 
   syncKeybindingHints(inputManager) {
@@ -289,13 +373,14 @@ export class HUD {
         this._setWidth('mProg', ui.missionProgress, `${(activityHud.progress * 100).toFixed(1)}%`);
         this._setText('mCount', ui.missionCount, `SIDE ACTIVITY · ${Math.ceil(activityHud.timeLeft)} SEC LEFT`);
       } else {
-        this._setText('mTitle', ui.missionTitle, missionState.isCompleted() ? 'THE CITY IS STILL YOURS' : 'THE CITY IS YOURS');
+        this._setText('mTitle', ui.missionTitle, missionState.isCompleted() ? 'PALM MIRAGE IS YOURS' : 'PALM MIRAGE · 1985');
         this._setText('mCopy', ui.missionCopy, missionState.isCompleted()
-          ? 'Take another lap, explore the marina or save your progress.'
-          : 'Explore the waterfront. Find the orange coupe or take a walk.');
+          ? 'Open your Brick Phone (N) to manage Empire fronts or replay jobs.'
+          : 'Cruise Ocean Mirage Strip, answer Sal’s payphone, or open Brick Phone (N).');
         this._setWidth('mProg', ui.missionProgress, missionState.isCompleted() ? '100%' : '0%');
         this._setText('mCount', ui.missionCount, missionState.isCompleted() ? `${missionState.state.completed} JOB COMPLETE · FREE ROAM` : 'FREE ROAM · NO ACTIVE JOB');
       }
+      this.updateMissionTarget('', 0, 0, false);
     } else {
       const curObj = typeof missionState.getCurrentObjective === 'function' ? missionState.getCurrentObjective() : null;
       this._setText('mTitle', ui.missionTitle, def ? def.title : 'MISSION');
@@ -303,6 +388,20 @@ export class HUD {
       this._setWidth('mProg', ui.missionProgress, `${(missionState.getProgress() * 100).toFixed(1)}%`);
       this._setText('mCount', ui.missionCount, `ACTIVE JOB · ${Math.ceil(missionState.getTimeLeft())} SEC LEFT`);
     }
+  }
+
+  updateMissionTarget(label = '', hp = 0, maxHp = 0, visible = false) {
+    const { ui } = this;
+    if (!ui?.missionTargetBar) return;
+    const show = Boolean(visible && maxHp > 0);
+    if (this._cache.targetBarVis !== show) {
+      this._cache.targetBarVis = show;
+      ui.missionTargetBar.classList.toggle('hidden', !show);
+    }
+    if (!show) return;
+    const pct = `${Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100)).toFixed(1)}%`;
+    this._setText('targetLbl', ui.missionTargetLabel, `${String(label || 'TARGET').toUpperCase()} · ${Math.max(0, Math.round(hp))}/${Math.round(maxHp)}`);
+    this._setWidth('targetFill', ui.missionTargetFill, pct);
   }
 
   showPrompt(label, key) {
@@ -331,10 +430,13 @@ export class HUD {
 
   toast(message) {
     const { ui } = this;
+    if (!ui?.toast) return;
     ui.toast.textContent = message;
     ui.toast.classList.remove('hidden');
-    window.clearTimeout(ui._toastTimer);
-    ui._toastTimer = window.setTimeout(() => ui.toast.classList.add('hidden'), 2600);
+    if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function' && typeof window.setTimeout === 'function') {
+      window.clearTimeout(ui._toastTimer);
+      ui._toastTimer = window.setTimeout(() => ui.toast.classList.add('hidden'), 2600);
+    }
   }
 
   showDamageNumber(amount, _position, isPlayer = false) {

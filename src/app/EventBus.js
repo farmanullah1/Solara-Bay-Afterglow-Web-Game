@@ -85,6 +85,46 @@ export const EVENT_CONTRACTS = Object.freeze({
     required: { paused: 'boolean' },
     optional: { reason: 'string' },
   },
+  'journal:discovered': {
+    required: { locationId: 'string', name: 'string' },
+    optional: { reward: 'number', district: 'string', districtBonus: 'boolean' },
+  },
+  'map:fastTravel': {
+    required: { safehouseId: 'string', name: 'string' },
+    optional: {},
+  },
+  'tip:shown': {
+    required: { tipId: 'string' },
+    optional: {},
+  },
+  'combat:armorApplied': {
+    required: { amount: 'number', armor: 'number' },
+    optional: { cost: 'number' },
+  },
+  'empire:purchased': {
+    required: { id: 'string', name: 'string', cost: 'number' },
+    optional: {},
+  },
+  'empire:upgraded': {
+    required: { id: 'string', tier: 'number' },
+    optional: { dailyIncome: 'number' },
+  },
+  'empire:incomeAccrued': {
+    required: { accrued: 'number' },
+    optional: { totalVault: 'number' },
+  },
+  'empire:collected': {
+    required: { id: 'string', amount: 'number' },
+    optional: {},
+  },
+  'minigame:started': {
+    required: { gameId: 'string' },
+    optional: {},
+  },
+  'minigame:completed': {
+    required: { gameId: 'string' },
+    optional: { score: 'number', payout: 'number', records: 'object' },
+  },
 });
 
 function isDevEnvironment() {

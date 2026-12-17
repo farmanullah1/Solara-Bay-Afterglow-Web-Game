@@ -25,6 +25,7 @@ export const DEFAULT_KEYBINDINGS = Object.freeze({
   horn: 'KeyH',
   weather: 'KeyT',
   quick_save: 'KeyP',
+  phone: 'KeyN',
 });
 
 export const REBINDABLE_ACTIONS = Object.freeze([
@@ -44,6 +45,7 @@ export const REBINDABLE_ACTIONS = Object.freeze([
   { action: 'prone', label: 'Prone' },
   { action: 'shoulder_swap', label: 'Shoulder Swap' },
   { action: 'map', label: 'City Map' },
+  { action: 'phone', label: 'Brick Cell Phone' },
   { action: 'settings', label: 'Settings' },
 ]);
 

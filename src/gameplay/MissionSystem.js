@@ -39,6 +39,9 @@ const TYPE_INTERACT = 'interact';
 const TYPE_USE_VEHICLE = 'use-vehicle';
 const TYPE_SURVIVE = 'survive';
 const TYPE_TIMED_CHALLENGE = 'timed-challenge';
+const TYPE_DESTROY_TARGET = 'destroy-target';
+const TYPE_ASSASSINATE = 'assassinate';
+const TYPE_PICKUP = 'pickup';
 
 export function checkMissionPreconditions(definition, context = {}) {
   if (!definition) return { unlocked: false, reasons: ['Mission missing'] };
@@ -93,6 +96,7 @@ export function checkMissionPreconditions(definition, context = {}) {
 export class MissionSystem {
   constructor() {
     this.missionContact = createMarker(0xffba8d);
+    this.missionContact.visible = false;
     this.checkpointMarker = createMarker(0xb8a0ff);
     this.checkpointMarker.visible = false;
     this.definition = null;
@@ -175,6 +179,10 @@ export class MissionSystem {
       radius: o.radius || 5.2,
       duration: o.duration,
       requiredVehicleId: o.requiredVehicleId,
+      targetVehicleId: o.targetVehicleId,
+      targetHp: o.targetHp,
+      maxTargetHp: o.targetHp,
+      enemyCount: o.enemyCount || 0,
       optional: !!o.optional,
       bonusCash: o.bonusCash || 0,
       done: false,
@@ -187,6 +195,14 @@ export class MissionSystem {
     this.state.checkpointElapsed = 0;
     this.state.objectiveElapsed = 0;
     this.state.lastFailReason = null;
+    if (Array.isArray(def?.contactPosition) && def.contactPosition.length >= 3) {
+      this.missionContact.position.set(
+        Number(def.contactPosition[0]) || 0,
+        Number(def.contactPosition[1]) || 0,
+        Number(def.contactPosition[2]) || 0,
+      );
+      this.missionContact.visible = !this.state.active;
+    }
   }
 
   start() {
@@ -271,6 +287,28 @@ export class MissionSystem {
       return this._advanceIfAllDone() || true;
     }
     return false;
+  }
+
+  completeCurrentObjective() {
+    if (!this.state.active) return null;
+    const obj = this.objectives[this.state.index];
+    if (!obj || obj.done) return null;
+    obj.done = true;
+    return this._advanceIfAllDone() || { status: 'advanced' };
+  }
+
+  reportTargetDamage(damage = 0) {
+    if (!this.state.active) return null;
+    const obj = this.objectives[this.state.index];
+    if (!obj || (obj.type !== TYPE_DESTROY_TARGET && obj.type !== TYPE_ASSASSINATE) || obj.done) return null;
+    const curHp = Number.isFinite(obj.targetHp) ? obj.targetHp : 200;
+    const nextHp = Math.max(0, curHp - Math.max(0, Number(damage) || 0));
+    obj.targetHp = nextHp;
+    if (nextHp <= 0) {
+      obj.done = true;
+      return this._advanceIfAllDone() || { status: 'target-destroyed' };
+    }
+    return { status: 'damaged', hp: nextHp, maxHp: obj.maxTargetHp || curHp };
   }
 
   _advanceIfAllDone() {
@@ -377,6 +415,21 @@ export class MissionSystem {
     } else if (obj.type === TYPE_SURVIVE) {
       const dur = obj.duration || 20;
       if (this.state.objectiveElapsed >= dur) {
+        obj.done = true;
+        return this._advanceIfAllDone();
+      }
+    } else if (obj.type === TYPE_PICKUP) {
+      if (pos && pos.distanceTo(obj.position) < radius) {
+        this.heldItem = obj.targetId || obj.id;
+        obj.done = true;
+        return this._advanceIfAllDone();
+      }
+    } else if (obj.type === TYPE_DESTROY_TARGET || obj.type === TYPE_ASSASSINATE) {
+      if (ctx.targetPosition) {
+        obj.position.copy(ctx.targetPosition);
+        this.checkpointMarker.position.copy(ctx.targetPosition);
+      }
+      if (ctx.targetDestroyed || (Number.isFinite(obj.targetHp) && obj.targetHp <= 0)) {
         obj.done = true;
         return this._advanceIfAllDone();
       }

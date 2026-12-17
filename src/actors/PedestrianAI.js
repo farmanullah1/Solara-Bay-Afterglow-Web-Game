@@ -16,20 +16,26 @@ export const STATE_CROSS = 'cross';
 
 // Connected pedestrian navigation graph nodes (sidewalks, plazas, idle benches, crosswalk endpoints)
 export const SIDEWALK_GRAPH = [
-  // Marina Crescent promenade & storefronts
+  // Marina Crescent promenade, storefronts & boardwalk extension
   { id: 'sw.mc.0', x: -112, z: -72, kind: 'sidewalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.1', 'sw.bw.0'] },
   { id: 'sw.mc.1', x: -112, z: -42, kind: 'idle_bench', district: 'MARINA CRESCENT', neighbors: ['sw.mc.0', 'sw.mc.2', 'sw.mc.5'] },
-  { id: 'sw.mc.2', x: -112, z: -12, kind: 'sidewalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.1', 'sw.mc.3', 'sw.mc.6'] },
-  { id: 'sw.mc.3', x: -112, z: 22, kind: 'idle_bench', district: 'MARINA CRESCENT', neighbors: ['sw.mc.2', 'sw.mc.4'] },
-  { id: 'sw.mc.4', x: -112, z: 54, kind: 'sidewalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.3', 'sw.mc.7'] },
-  { id: 'sw.mc.5', x: -84, z: -42, kind: 'sidewalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.1', 'sw.mc.6', 'sw.ol.0'] },
+  { id: 'sw.mc.2', x: -112, z: -12, kind: 'sidewalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.1', 'sw.mc.3', 'sw.mc.6', 'sw.ck.0'] },
+  { id: 'sw.mc.3', x: -112, z: 22, kind: 'idle_bench', district: 'MARINA CRESCENT', neighbors: ['sw.mc.2', 'sw.mc.4', 'sw.mc.alley0', 'sw.ck.1'] },
+  { id: 'sw.mc.4', x: -112, z: 54, kind: 'sidewalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.3', 'sw.mc.7', 'sw.ck.2'] },
+  { id: 'sw.mc.5', x: -84, z: -42, kind: 'sidewalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.1', 'sw.mc.6', 'sw.ol.0', 'sw.ol.alley0'] },
   { id: 'sw.mc.6', x: -84, z: -12, kind: 'crosswalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.2', 'sw.mc.5', 'sw.ol.1'] },
-  { id: 'sw.mc.7', x: -84, z: 54, kind: 'crosswalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.4', 'sw.ph.0'] },
+  { id: 'sw.mc.7', x: -84, z: 54, kind: 'crosswalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.4', 'sw.ph.0', 'sw.mc.alley0'] },
+  { id: 'sw.mc.alley0', x: -92, z: 15, kind: 'idle_plaza', district: 'MARINA CRESCENT', neighbors: ['sw.mc.3', 'sw.mc.7'] },
+  // Coral Keys waterfront boardwalk fringe
+  { id: 'sw.ck.0', x: -124, z: -16, kind: 'idle_bench', district: 'CORAL KEYS', neighbors: ['sw.mc.2', 'sw.ck.1'] },
+  { id: 'sw.ck.1', x: -124, z: 18, kind: 'sidewalk', district: 'CORAL KEYS', neighbors: ['sw.mc.3', 'sw.ck.0', 'sw.ck.2'] },
+  { id: 'sw.ck.2', x: -124, z: 54, kind: 'idle_bench', district: 'CORAL KEYS', neighbors: ['sw.mc.4', 'sw.ck.1'] },
   // Old Lantern pedestrian alleys & market square
-  { id: 'sw.ol.0', x: -24, z: -42, kind: 'idle_plaza', district: 'OLD LANTERN', neighbors: ['sw.mc.5', 'sw.ol.1', 'sw.ol.2'] },
+  { id: 'sw.ol.0', x: -24, z: -42, kind: 'idle_plaza', district: 'OLD LANTERN', neighbors: ['sw.mc.5', 'sw.ol.1', 'sw.ol.2', 'sw.bw.1', 'sw.ol.alley0'] },
   { id: 'sw.ol.1', x: -24, z: -18, kind: 'sidewalk', district: 'OLD LANTERN', neighbors: ['sw.mc.6', 'sw.ol.0', 'sw.ol.3'] },
   { id: 'sw.ol.2', x: 24, z: -42, kind: 'sidewalk', district: 'OLD LANTERN', neighbors: ['sw.ol.0', 'sw.ol.3', 'sw.gl.0'] },
   { id: 'sw.ol.3', x: 24, z: -18, kind: 'crosswalk', district: 'OLD LANTERN', neighbors: ['sw.ol.1', 'sw.ol.2', 'sw.ph.1', 'sw.gl.1'] },
+  { id: 'sw.ol.alley0', x: -64, z: -15, kind: 'sidewalk', district: 'OLD LANTERN', neighbors: ['sw.mc.5', 'sw.ol.0'] },
   // Glassline corporate plazas
   { id: 'sw.gl.0', x: 66, z: -42, kind: 'sidewalk', district: 'GLASSLINE', neighbors: ['sw.ol.2', 'sw.gl.1', 'sw.gl.2'] },
   { id: 'sw.gl.1', x: 66, z: -12, kind: 'idle_plaza', district: 'GLASSLINE', neighbors: ['sw.ol.3', 'sw.gl.0', 'sw.gl.3'] },
@@ -70,9 +76,15 @@ export function getDistrictPedestrianSchedule(districtName, hour) {
         ? { walkBias: 0.72, idleBias: 0.28, paceMultiplier: 1.15 }
         : { walkBias: 0.25, idleBias: 0.75, paceMultiplier: 0.85 };
     case 'MARINA CRESCENT':
-      return isEvening || isDay
-        ? { walkBias: 0.68, idleBias: 0.32, paceMultiplier: 1.0 }
-        : { walkBias: 0.32, idleBias: 0.68, paceMultiplier: 0.85 };
+      return isEvening
+        ? { walkBias: 0.72, idleBias: 0.28, paceMultiplier: 0.98 }
+        : (isDay
+          ? { walkBias: 0.64, idleBias: 0.36, paceMultiplier: 1.0 }
+          : { walkBias: 0.32, idleBias: 0.68, paceMultiplier: 0.85 });
+    case 'CORAL KEYS':
+      return isDay || isEvening
+        ? { walkBias: 0.42, idleBias: 0.58, paceMultiplier: 0.88 }
+        : { walkBias: 0.18, idleBias: 0.82, paceMultiplier: 0.78 };
     case 'OLD LANTERN':
       return isEvening
         ? { walkBias: 0.7, idleBias: 0.3, paceMultiplier: 1.02 }
@@ -652,8 +664,11 @@ export class PedestrianAI {
       }
     }
 
+    const inDeepWater = this.worldBuilder && typeof this.worldBuilder.getWaterDepthAt === 'function'
+      ? this.worldBuilder.getWaterDepthAt(next.x, next.z) > 0.45
+      : false;
     const blocked = (checkBuildings && this.worldBuilder && this.worldBuilder.collidesWithBuildings(next, 0.45)) ||
-      Math.abs(next.x) > 116 || Math.abs(next.z) > 116;
+      inDeepWater || next.x < -126 || next.x > 118 || Math.abs(next.z) > 118;
     if (blocked) {
       npc.direction += Math.PI * this._rand(0.55, 1.15);
     } else {

@@ -11,6 +11,7 @@ export function disposeObject3DResources(root) {
   const textures = new Set();
 
   root.traverse((node) => {
+    if (node.userData?.sharedResource) return;
     if (node.geometry) geometries.add(node.geometry);
     if (node.material) {
       const mats = Array.isArray(node.material) ? node.material : [node.material];

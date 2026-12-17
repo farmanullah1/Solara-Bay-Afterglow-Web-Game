@@ -44,7 +44,10 @@ function generateMelody(baseNote, style, length = 16) {
   const notes = [];
   const patterns = {
     'chill-wave': { scale: [0, 3, 5, 7, 10, 12, 10, 7], dur: 0.72, motif: [0, 2, 4, 3, 5, 2, 6, 1] },
-    'synth-pop': { scale: [0, 2, 4, 7, 9, 12, 9, 7], dur: 0.34, motif: [0, 3, 2, 4, 5, 3, 6, 2] },
+    'synth-pop': { scale: [0, 2, 4, 7, 9, 12, 9, 7], dur: 0.28, motif: [0, 3, 2, 4, 5, 3, 6, 2] },
+    'glam-metal': { scale: [0, 3, 5, 6, 7, 10, 12], dur: 0.22, motif: [0, 0, 2, 4, 3, 5, 4, 6] },
+    'hip-hop': { scale: [0, 3, 5, 7, 10, 12], dur: 0.34, motif: [0, 0, 2, 3, 0, 4, 2, 1] },
+    'latin-freestyle': { scale: [0, 1, 4, 5, 7, 8, 11, 12], dur: 0.24, motif: [0, 2, 4, 5, 4, 3, 2, 1] },
     'ambient': { scale: [0, 2, 5, 7, 9, 12], dur: 0.95, motif: [0, 2, 1, 4, 3, 5, 2, 0] },
     'rock': { scale: [0, 3, 5, 6, 7, 10, 12], dur: 0.28, motif: [0, 0, 2, 4, 3, 2, 5, 4] },
     'pursuit-pulse': { scale: [0, 3, 5, 6, 7, 10, 12], dur: 0.22, motif: [0, 4, 3, 5, 2, 6, 4, 1] },
@@ -103,12 +106,15 @@ export class AudioManager {
     this.radioSource = null;
     this.radioGain = null;
     this.radioOsc = null;
+    this.radioBassOsc = null;
+    this.radioBassGain = null;
     this.radioTimer = null;
     this.radioMelody = [];
     this.radioNoteIndex = 0;
     this.radioNoteTime = 0;
     this._radioCueTimer = 0;
     this._radioCueIndex = 0;
+    this._bayouFrogCooldown = 3.0;
 
     this.ambienceSources = {}; // zoneId -> { osc, gain, panner, def, targetGain }
     this.listenerPos = { x: 0, y: 1.5, z: 0 };
@@ -472,17 +478,18 @@ export class AudioManager {
 
   // ---- Gunshots & Crowd voices ----
   playGunshot3D(weaponId, position) {
-    const heavy = weaponId === 'weapon.marksman-rifle';
-    const rapid = weaponId === 'weapon.compact-smg';
+    const launcher = weaponId === 'weapon.launcher';
+    const heavy = weaponId === 'weapon.marksman-rifle' || weaponId === 'weapon.shotgun' || launcher;
+    const rapid = weaponId === 'weapon.compact-smg' || weaponId === 'weapon.assault-rifle';
     this.playSpatial3D('worldSfx', position, {
-      freq: heavy ? 130 : (rapid ? 220 : 175),
-      endFreq: 48,
+      freq: launcher ? 78 : (heavy ? 125 : (rapid ? 215 : 175)),
+      endFreq: launcher ? 28 : 48,
       type: 'sawtooth',
-      duration: heavy ? 0.22 : 0.12,
-      volume: heavy ? 0.22 : 0.16,
+      duration: launcher ? 0.36 : (heavy ? 0.22 : 0.12),
+      volume: launcher ? 0.30 : (heavy ? 0.22 : 0.16),
       noise: true,
       refDistance: 10,
-      maxDistance: 95,
+      maxDistance: 110,
     });
   }
 
@@ -617,9 +624,17 @@ export class AudioManager {
       try { this.radioOsc.stop(); } catch {}
       this.radioOsc = null;
     }
+    if (this.radioBassOsc) {
+      try { this.radioBassOsc.stop(); } catch {}
+      this.radioBassOsc = null;
+    }
     if (this.radioGain) {
       this.radioGain.disconnect();
       this.radioGain = null;
+    }
+    if (this.radioBassGain) {
+      this.radioBassGain.disconnect();
+      this.radioBassGain = null;
     }
     this.radioSource = null;
     this.currentRadio = null;
@@ -631,7 +646,8 @@ export class AudioManager {
   _startRadioOsc() {
     if (!this.enabled || !this.currentRadio || !ctx || !ensureStarted()) return;
     this.radioOsc = ctx.createOscillator();
-    this.radioOsc.type = this.currentRadio.genre === 'ambient' ? 'sine' : (this.currentRadio.genre === 'rock' ? 'sawtooth' : 'triangle');
+    const g = this.currentRadio.genre;
+    this.radioOsc.type = g === 'ambient' ? 'sine' : ((g === 'rock' || g === 'glam-metal') ? 'sawtooth' : 'triangle');
     this.radioGain = ctx.createGain();
     const bus = this.buses.radio;
     const busVol = bus ? bus.volume * (bus.muted ? 0 : 1) : 1;
@@ -639,6 +655,16 @@ export class AudioManager {
     this.radioOsc.connect(this.radioGain);
     if (bus) this.radioGain.connect(bus.gain);
     this.radioOsc.start();
+
+    // Bass groove oscillator
+    this.radioBassOsc = ctx.createOscillator();
+    this.radioBassOsc.type = g === 'hip-hop' ? 'square' : 'sawtooth';
+    this.radioBassGain = ctx.createGain();
+    this.radioBassGain.gain.value = this.currentRadio.volume * busVol * 0.48;
+    this.radioBassOsc.connect(this.radioBassGain);
+    if (bus) this.radioBassGain.connect(bus.gain);
+    this.radioBassOsc.start();
+
     this._scheduleRadioNote();
   }
 
@@ -660,6 +686,15 @@ export class AudioManager {
     this.radioOsc.frequency.setValueAtTime(note.freq, start + note.duration * 0.85);
     this.radioGain.gain.setValueAtTime(Math.max(0.002, this.currentRadio.volume * busVol), start);
     this.radioGain.gain.exponentialRampToValueAtTime(0.001, start + note.duration);
+
+    if (this.radioBassOsc && this.radioBassGain) {
+      const bassRoot = this.currentRadio.bassNote || (this.currentRadio.baseNote * 0.25);
+      const bassFreq = this.radioNoteIndex % 4 === 2 ? bassRoot * 1.5 : bassRoot;
+      this.radioBassOsc.frequency.setValueAtTime(bassFreq, start);
+      this.radioBassGain.gain.setValueAtTime(Math.max(0.002, this.currentRadio.volume * busVol * 0.45), start);
+      this.radioBassGain.gain.exponentialRampToValueAtTime(0.001, start + note.duration * 0.88);
+    }
+
     this.radioNoteIndex++;
     this.radioTimer = setTimeout(() => this._scheduleRadioNote(), Math.max(60, (note.duration - 0.06) * 1000));
   }
@@ -740,7 +775,8 @@ export class AudioManager {
 
   updateAmbientEnvironment(districtName = '', dayTime = 0.5, dt = 0.016) {
     if (!this.enabled || this.paused || this.tabHidden || !started) return;
-    const nearCoast = this.listenerPos.x < -75 || /MARINA|CORAL/i.test(districtName);
+    const nearCoast = this.listenerPos.x < -75 || /MARINA|CORAL|MIRAGE/i.test(districtName);
+    const inBayou = /BAYOU/i.test(districtName) || (this.listenerPos.x >= 74 && this.listenerPos.z >= 14 && this.listenerPos.z <= 74);
     const isNight = dayTime < 0.25 || dayTime > 0.78;
 
     if (!this.ambienceSources['ambience.traffic-hum']) {
@@ -750,6 +786,28 @@ export class AudioManager {
       this.playAmbience('ambience.marina-night');
     } else if (!nearCoast && this.ambienceSources['ambience.marina-night']) {
       this.stopAmbience('ambience.marina-night');
+    }
+    if (inBayou && !this.ambienceSources['ambience.bayou-swamp']) {
+      this.playAmbience('ambience.bayou-swamp');
+    } else if (!inBayou && this.ambienceSources['ambience.bayou-swamp']) {
+      this.stopAmbience('ambience.bayou-swamp');
+    }
+
+    // Periodic bayou cricket / bullfrog calls
+    if (inBayou) {
+      this._bayouFrogCooldown -= dt;
+      if (this._bayouFrogCooldown <= 0) {
+        this._bayouFrogCooldown = 4 + Math.random() * 5;
+        this.playSpatial3D('ambience', { x: 99 + (Math.random() - 0.5) * 18, y: 0.4, z: 43 + (Math.random() - 0.5) * 18 }, {
+          freq: 145 + Math.random() * 45,
+          endFreq: 95,
+          type: 'sawtooth',
+          duration: 0.22,
+          volume: 0.04,
+          refDistance: 6,
+          maxDistance: 48,
+        });
+      }
     }
 
     // Periodic seagull cries along coast/waterfront during daytime
@@ -786,14 +844,26 @@ export class AudioManager {
       }
     }
 
-    // Periodic timed radio DJ subtitle cues aligned to station audio
+    // Periodic timed radio DJ banter & satirical 1985 commercial breaks with music ducking + captions
     if (this.currentRadio && Array.isArray(this.currentRadio.cues) && this.currentRadio.cues.length > 0 && this._onSubtitleCue) {
       this._radioCueTimer -= dt;
       if (this._radioCueTimer <= 0) {
         const cue = this.currentRadio.cues[this._radioCueIndex % this.currentRadio.cues.length];
         this._radioCueIndex++;
-        this._radioCueTimer = 18;
-        this._onSubtitleCue({ speaker: cue.speaker, text: cue.text, duration: cue.duration, source: 'radio' });
+        this._radioCueTimer = 16;
+        if (cue.kind === 'commercial') {
+          this.duck('radio', 0.45, Math.min(2.8, cue.duration || 4.0));
+          audio.playBeep(740, 'triangle', 0.09);
+        } else {
+          this.duck('radio', 0.65, Math.min(2.4, cue.duration || 3.5));
+        }
+        this._onSubtitleCue({
+          speaker: cue.speaker,
+          text: cue.text,
+          duration: cue.duration,
+          source: 'radio',
+          kind: cue.kind || 'banter',
+        });
       }
     }
   }

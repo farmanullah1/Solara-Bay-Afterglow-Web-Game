@@ -245,28 +245,37 @@ function addGroundAndCoast(worldGroup) {
 
         vec3 deep = mix(vec3(0.012, 0.055, 0.11), vec3(0.022, 0.17, 0.28), uDay);
         vec3 shallow = mix(vec3(0.07, 0.17, 0.26), vec3(0.15, 0.45, 0.55), uDay);
+        vec3 turquoise = mix(vec3(0.10, 0.24, 0.30), vec3(0.20, 0.62, 0.68), uDay);
         float shore = smoothstep(0.0, 0.24, 1.0 - vUv.x);
+        float sandbar = exp(-distance(vWorldPos.xz, vec2(-196.0, 36.0)) * 0.032);
         vec3 base = mix(shallow, deep, shore);
+        base = mix(base, turquoise, clamp(sandbar * 0.65 + (1.0 - shore) * 0.35, 0.0, 0.85));
 
         vec3 skyReflect = mix(uHorizonColor * 0.45, uHorizonColor, smoothstep(0.0, 0.35, fresnel));
         vec3 col = mix(base, skyReflect, clamp(fresnel * 0.84, 0.0, 0.88));
 
-        vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
+        vec3 sunDirN = normalize(uSunDir);
+        vec3 halfVec = normalize(sunDirN + viewDir);
         float specPow = uQuality > 0.5 ? 128.0 : 32.0;
         float spec = pow(max(dot(n, halfVec), 0.0), specPow);
         col += uSunColor * spec * (0.45 + uDay * 1.35);
+
+        float sunPath = pow(max(dot(reflect(-viewDir, n), sunDirN), 0.0), 28.0);
+        col += uSunColor * sunPath * (0.14 + uDay * 0.32);
 
         if (uQuality > 0.5) {
           float specBroad = pow(max(dot(n, halfVec), 0.0), 16.0);
           col += uSunColor * specBroad * 0.08 * (0.3 + uDay * 0.7);
         }
 
-        // Shoreline foam along beach & marina edge (x ~= -136)
-        float foamEdge = smoothstep(0.91, 0.995, vUv.x);
+        // Layered shoreline foam along beach & marina edge (x ~= -136)
+        float foamEdge = smoothstep(0.90, 0.995, vUv.x);
+        float secondaryBand = smoothstep(0.84, 0.90, vUv.x) * (1.0 - smoothstep(0.90, 0.94, vUv.x));
         float foamWave = 0.55 + 0.45 * sin(vWorldPos.z * 0.65 + uTime * 2.4);
         float foamDetail = uQuality > 0.5 ? (0.35 + 0.65 * sin(vWorldPos.x * 1.3 + vWorldPos.z * 0.9 + uTime * 1.8)) : 0.75;
-        float foam = foamEdge * foamWave * foamDetail;
-        col = mix(col, vec3(0.9, 0.95, 0.98), foam * (0.38 + uDay * 0.42));
+        float secondaryWave = 0.5 + 0.5 * sin(vWorldPos.z * 0.48 - uTime * 1.65);
+        float foam = clamp(foamEdge * foamWave * foamDetail + secondaryBand * secondaryWave * 0.48, 0.0, 1.0);
+        col = mix(col, vec3(0.9, 0.96, 0.99), foam * (0.38 + uDay * 0.42));
 
         // Exponential distance fog matching skybox horizon
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
@@ -570,8 +579,11 @@ function addBuildings(worldGroup, neonCollector) {
       const blockZ = bz * ROAD_GAP;
       if (Math.abs(blockX) < 32 && Math.abs(blockZ) < 32) continue;
       if (blockX < -90 && rand(0, 1) < 0.72) continue;
-      // Keep Sunfield airstrip tarmac open in the southeast
-      if (blockX >= 70 && blockZ >= 70) continue;
+      // Keep Sunfield airstrip, Gator Mist Bayou, Salazar Mansion, Palm Mall & Sal's Bar open
+      if (blockX >= 70 && blockZ >= 10) continue;
+      if (Math.abs(blockX - 18) < 24 && blockZ >= 72) continue;
+      if (Math.abs(blockX - 78) < 16 && Math.abs(blockZ + 22) < 16) continue;
+      if (Math.abs(blockX - 46) < 16 && blockZ >= 90) continue;
 
       const districtDef = getDistrictDefinition(blockX, blockZ);
       const width = rand(9, 16);
@@ -1066,9 +1078,13 @@ function addMarinaSign(worldGroup) {
   }
 
   const rampSpecs = [
-    { x: -90, z: -24, hx: 3.2, hz: 5.5, height: 2.6 },
-    { x: 0, z: -68, hx: 3.2, hz: 5.5, height: 2.8 },
-    { x: 60, z: 32, hx: 3.2, hz: 5.5, height: 2.6 },
+    { id: 'stunt.marina-leap', name: 'Marina Seawall Leap', bonusCash: 500, x: -90, z: -24, hx: 3.2, hz: 5.5, height: 2.6 },
+    { id: 'stunt.lantern-jump', name: 'Havana Alley Jump', bonusCash: 550, x: 0, z: -68, hx: 3.2, hz: 5.5, height: 2.8 },
+    { id: 'stunt.sunfield-launch', name: 'Sunfield Tarmac Launch', bonusCash: 600, x: 60, z: 32, hx: 3.2, hz: 5.5, height: 2.6 },
+    { id: 'stunt.bayou-airboat-ramp', name: 'Gator Mist Bayou Ramp', bonusCash: 650, x: 94, z: 46, hx: 3.0, hz: 5.2, height: 2.5 },
+    { id: 'stunt.docks-crane-gap', name: 'Breakwater Container Gap', bonusCash: 700, x: -82, z: -96, hx: 3.2, hz: 5.4, height: 2.9 },
+    { id: 'stunt.downtown-overpass', name: 'Mirage Plaza Skyjump', bonusCash: 750, x: 62, z: -48, hx: 3.2, hz: 5.5, height: 3.0 },
+    { id: 'stunt.mansion-wall-vault', name: 'Estate Hedge Launcher', bonusCash: 850, x: 28, z: 74, hx: 3.2, hz: 5.2, height: 3.1 },
   ];
   const rampMat = mat(0x283444, 0.55, 0.25);
   const rampTrimMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 1.8 });
@@ -1362,6 +1378,10 @@ export class WorldBuilder {
 
   getFootstepSurfaceAt(x, z, inInterior = false) {
     if (inInterior) return 'wood';
+    if (x >= 76 && x <= 122 && z >= 16 && z <= 70) {
+      if ((Math.abs(z - 42) < 2 && x >= 81 && x <= 99) || (Math.abs(x - 102) < 2 && z >= 22 && z <= 42)) return 'wood';
+      return 'wet';
+    }
     if (x < -123 && x > -135 && Math.abs(z) < 42) return 'wood'; // Marina pier boardwalk
     if (x < -122) return 'sand'; // Beachfront & Coral Keys
     if (x >= 60 && z >= 80 && Math.abs(x - 86) < 16 && Math.abs(z - 96) < 14) return 'metal'; // Sunfield hangar apron

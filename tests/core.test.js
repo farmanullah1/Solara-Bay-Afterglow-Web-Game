@@ -3219,10 +3219,292 @@ test('CombatSystem dodge i-frames, guard + timed parry, stagger finisher, police
   combat.uninstall();
 });
 
+test('Contact shadow discs share resources safely, and HUD drives ghost bars, low-HP vignette, stamina track, offscreen chevrons, and enemy telegraphs', async () => {
+  const { makeHumanoid, makeCar } = await import('../src/actors/CharacterController.js');
+  const { disposeObject3DResources } = await import('../src/world/WorldStreamer.js');
+  const { HUD } = await import('../src/ui/HUD.js');
 
+  const h1 = makeHumanoid('outfit.default', 'face.default', true);
+  const h2 = makeHumanoid('outfit.jacket', 'face.tan', false);
+  const cs1 = h1.userData.contactShadow;
+  const cs2 = h2.userData.contactShadow;
+  assert.ok(cs1 && cs1.name === 'contact_shadow');
+  assert.equal(cs1.userData.sharedResource, true);
+  assert.equal(cs1.geometry, cs2.geometry);
+  assert.equal(cs1.material, cs2.material);
 
+  let texDisposed = false;
+  const origDispose = cs1.material.map.dispose.bind(cs1.material.map);
+  cs1.material.map.dispose = () => { texDisposed = true; origDispose(); };
+  disposeObject3DResources(h1);
+  assert.equal(texDisposed, false, 'shared contact shadow texture must not be disposed when a single humanoid is freed');
 
+  const moto = makeCar(0x3ecfb2, false, 'vehicle.motorcycle');
+  const polVan = makeCar(0x19283f, true, 'vehicle.van');
+  const polSport = makeCar(0x1d3458, true, 'vehicle.sport');
+  assert.ok(moto.userData.contactShadow);
+  assert.equal(polVan.userData.vehicleClass, 'utility-van');
+  assert.equal(polSport.userData.vehicleClass, 'sports');
+  assert.ok(polVan.userData.contactShadow.scale.x > moto.userData.contactShadow.scale.x);
 
+  const makeClassList = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      add(c) { set.add(c); },
+      remove(c) { set.delete(c); },
+      contains(c) { return set.has(c); },
+      toggle(c, f) {
+        if (f === undefined) set.has(c) ? set.delete(c) : set.add(c);
+        else if (f) set.add(c);
+        else set.delete(c);
+      },
+    };
+  };
+  const makeEl = (initialClasses = []) => ({
+    textContent: '',
+    style: {},
+    dataset: {},
+    classList: makeClassList(initialClasses),
+  });
 
+  const vignette = makeEl();
+  const health = makeEl();
+  const healthGhost = makeEl();
+  const healthValue = makeEl();
+  const armor = makeEl();
+  const armorGhost = makeEl();
+  const armorValue = makeEl();
+  const staminaBlock = makeEl(['hidden']);
+  const staminaFill = makeEl();
+  const objChev = makeEl(['hidden']);
+  const objChevDist = makeEl();
+  const enemyTel = makeEl(['hidden']);
 
+  const hud = new HUD({
+    vignette,
+    cash: makeEl(),
+    health,
+    healthGhost,
+    healthValue,
+    armor,
+    armorGhost,
+    armorValue,
+    staminaBlock,
+    staminaFill,
+    speed: makeEl(),
+    vehicleState: makeEl(),
+    district: makeEl(),
+    mapDistrict: makeEl(),
+    weaponValue: makeEl(),
+    objectiveDistance: makeEl(['hidden']),
+    objectiveChevron: objChev,
+    objectiveChevronDist: objChevDist,
+    enemyTelegraph: enemyTel,
+  });
+
+  const playerState = { health: 22, armor: 40, stamina: 54, cash: 500, velocity: new THREE.Vector3(3, 0, 4), inVehicle: false, inBoat: false, inPlane: false };
+  hud.update(playerState, {}, null, 'MARINA DISTRICT', 'SERVICE PISTOL');
+  assert.equal(health.style.width, '22.0%');
+  assert.equal(healthGhost.style.width, '22.0%');
+  assert.equal(armor.style.width, '40.0%');
+  assert.equal(armorGhost.style.width, '40.0%');
+  assert.equal(vignette.dataset.lowHealth, 'true');
+  assert.equal(staminaBlock.classList.contains('hidden'), false);
+  assert.equal(staminaFill.style.width, '54.0%');
+
+  playerState.inVehicle = true;
+  hud.update(playerState, { health: 90, velocity: 12 }, null, 'MARINA DISTRICT', 'SERVICE PISTOL');
+  assert.equal(vignette.dataset.lowHealth, 'false', 'low-HP player vignette clears when mounted');
+  assert.equal(staminaBlock.classList.contains('hidden'), true, 'stamina track hides while in vehicle');
+
+  hud.updateObjectiveWaypoint({ distanceMeters: 88.6, screenX: -4, screenY: 50, visible: true, offscreenDir: 'left' });
+  assert.equal(objChevDist.textContent, '◂ 89 M');
+  assert.equal(objChev.style.left, '8.0%');
+
+  hud.updateEnemyTelegraph({ visible: true, text: '◆ FINISHER READY', finisher: true, screenX: 52, screenY: 44 });
+  assert.equal(enemyTel.classList.contains('hidden'), false);
+  assert.equal(enemyTel.classList.contains('finisher'), true);
+  assert.equal(enemyTel.textContent, '◆ FINISHER READY');
+  assert.equal(enemyTel.style.left, '52.0%');
+});
+
+test('Polish systems: SaveManager v3 fields, WeaponWheel armor plate & SVG silhouettes, CombatSystem tips, HUD stagger bar, MapSystem journal, EventBus & PedestrianAI graph', async () => {
+  const { migrateSaveData, validateSaveData } = await import('../src/persistence/SaveManager.js');
+  const { WeaponWheel, WHEEL_ICON_PATHS } = await import('../src/ui/WeaponWheel.js');
+  const { CombatSystem } = await import('../src/gameplay/combat/CombatSystem.js');
+  const { EconomySystem } = await import('../src/gameplay/economy/EconomySystem.js');
+  const { HUD } = await import('../src/ui/HUD.js');
+  const { MapSystem, DISCOVERABLE_LOCATIONS } = await import('../src/ui/map/MapSystem.js');
+  const { eventBus } = await import('../src/app/EventBus.js');
+  const { PedestrianAI, SIDEWALK_GRAPH, getDistrictPedestrianSchedule } = await import('../src/actors/PedestrianAI.js');
+
+  // 1) SaveManager v3 migration & validation for discoveredLocations, seenCombatTips, adsMode
+  const migrated = migrateSaveData({
+    schemaVersion: 2,
+    discoveredLocations: ['safehouse.marina-loft', 'landmark.pelican-sandbar'],
+    seenCombatTips: ['cover-peek', 'weapon-wheel'],
+    adsMode: 'toggle',
+  });
+  assert.equal(migrated.schemaVersion, 3);
+  assert.deepEqual(migrated.discoveredLocations, ['safehouse.marina-loft', 'landmark.pelican-sandbar']);
+  assert.deepEqual(migrated.seenCombatTips, ['cover-peek', 'weapon-wheel']);
+  assert.equal(migrated.adsMode, 'toggle');
+
+  const validated = validateSaveData({
+    schemaVersion: 3,
+    discoveredLocations: ['landmark.pelican-sandbar', 42],
+    seenCombatTips: ['parry-dodge', null],
+    adsMode: 'invalid-mode',
+  });
+  assert.deepEqual(validated.discoveredLocations, ['landmark.pelican-sandbar']);
+  assert.deepEqual(validated.seenCombatTips, ['parry-dodge']);
+  assert.equal(validated.adsMode, 'hold');
+
+  // 2) WeaponWheel armor slice + WHEEL_ICON_PATHS + CombatSystem.applyArmorPlate & one-shot tips
+  assert.ok(WHEEL_ICON_PATHS['consumable.armor-plate']);
+  assert.ok(WHEEL_ICON_PATHS['weapon.service-pistol']);
+
+  const economy = new EconomySystem();
+  const makeClassList = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      add(c) { set.add(c); },
+      remove(c) { set.delete(c); },
+      contains(c) { return set.has(c); },
+      toggle(c, f) {
+        if (f === undefined) set.has(c) ? set.delete(c) : set.add(c);
+        else if (f) set.add(c);
+        else set.delete(c);
+      },
+    };
+  };
+  const makeEl = (initialClasses = []) => ({
+    textContent: '',
+    innerHTML: '',
+    style: {},
+    dataset: {},
+    classList: makeClassList(initialClasses),
+  });
+
+  const enemyTel = makeEl(['hidden']);
+  const enemyTelLabel = makeEl();
+  const enemyStagFill = makeEl();
+  const combatTip = makeEl(['hidden']);
+  const hud = new HUD({
+    vignette: makeEl(),
+    cash: makeEl(),
+    health: makeEl(),
+    armor: makeEl(),
+    speed: makeEl(),
+    vehicleState: makeEl(),
+    district: makeEl(),
+    mapDistrict: makeEl(),
+    toast: makeEl(['hidden']),
+    enemyTelegraph: enemyTel,
+    enemyTelegraphLabel: enemyTelLabel,
+    enemyStaggerFill: enemyStagFill,
+    combatTip,
+  });
+
+  hud.updateEnemyTelegraph({ visible: true, text: 'STAGGER 68%', finisher: false, stagger: 68, screenX: 48, screenY: 42 });
+  assert.equal(enemyTelLabel.textContent, 'STAGGER 68%');
+  assert.equal(enemyStagFill.style.width, '68%');
+  assert.equal(enemyTel.classList.contains('high-stagger'), true);
+
+  const player = new THREE.Group();
+  const combatApp = {
+    running: true,
+    paused: false,
+    renderer: { scene: new THREE.Scene() },
+    player,
+    playerState: { health: 100, armor: 20, cash: economy.getCash(), velocity: new THREE.Vector3(), inVehicle: false, inBoat: false, inPlane: false },
+    carState: { velocity: 0, health: 100 },
+    mission: { active: false, isActive: () => false, isCompleted: () => false, getDefinition: () => null, state: { completed: 0 }, getProgress: () => 0, getTimeLeft: () => 0 },
+    economy,
+    hud,
+    pedestrianAI: { getNPCs: () => [], triggerPanic() {} },
+    police: { getUnits: () => [] },
+  };
+  const combat = new CombatSystem(combatApp);
+  const wheel = new WeaponWheel({ weaponWheel: makeEl(['hidden']), wheelCategory: makeEl(), wheelName: makeEl(), wheelMeta: makeEl() }, combat, null);
+  const slices = wheel.getSlices();
+  const armorSliceIdx = slices.findIndex((s) => s.id === 'consumable.armor-plate' && s.kind === 'armor');
+  assert.ok(armorSliceIdx >= 0, 'WeaponWheel should include consumable.armor-plate slice');
+  assert.ok(slices.some((s) => s.kind === 'heal'));
+
+  const seenEvents = [];
+  const offArmor = eventBus.on('combat:armorApplied', (p) => seenEvents.push(['armor', p.armor, p.amount]));
+  const offTip = eventBus.on('tip:shown', (p) => seenEvents.push(['tip', p.tipId]));
+
+  wheel.open();
+  wheel.selectIndex(armorSliceIdx);
+  wheel.close(true);
+  assert.equal(combatApp.playerState.armor, 55);
+  assert.equal(economy.getCash(), 2330);
+
+  assert.equal(combat.maybeShowCombatTip('cover-peek', 'TIP · Cover peek'), true);
+  assert.equal(combat.maybeShowCombatTip('cover-peek', 'TIP · Duplicate'), false);
+  assert.equal(combatTip.classList.contains('hidden'), false);
+  assert.equal(combatTip.textContent, 'TIP · Cover peek');
+  assert.deepEqual(seenEvents, [['armor', 55, 35], ['tip', 'cover-peek']]);
+  offArmor();
+  offTip();
+  combat.uninstall();
+
+  // 3) MapSystem Coral Keys landmark, district progress, serialization & EventBus contracts
+  assert.ok(DISCOVERABLE_LOCATIONS.some((l) => l.id === 'landmark.pelican-sandbar' && l.district === 'CORAL KEYS' && l.reward === 200));
+  const fakeCanvas = {
+    width: 400,
+    height: 400,
+    closest: () => null,
+    parentElement: null,
+    getContext: () => ({ clearRect() {}, fillRect() {}, strokeRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, fill() {}, stroke() {}, fillText() {}, save() {}, restore() {}, translate() {}, scale() {} }),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const map = new MapSystem(fakeCanvas, { ui: {} });
+  const newly = map.checkDiscoveryNear(-196, 36, 16);
+  assert.equal(newly.length, 1);
+  assert.equal(newly[0].id, 'landmark.pelican-sandbar');
+  const prog = map.getDistrictDiscoveryProgress();
+  assert.equal(prog.byDistrict['CORAL KEYS'].found, 1);
+  assert.equal(prog.byDistrict['CORAL KEYS'].total, 1);
+  const savedMap = map.toSaveData();
+  assert.ok(savedMap.discoveredLocations.includes('landmark.pelican-sandbar'));
+  map.fromSaveData({ discoveredLocations: ['safehouse.marina-loft', 'landmark.tech-hub'] });
+  assert.equal(map.discoveredLocations.has('landmark.tech-hub'), true);
+  map.uninstall();
+
+  const offDisc = eventBus.on('journal:discovered', (p) => assert.equal(p.locationId, 'landmark.pelican-sandbar'));
+  const offFt = eventBus.on('map:fastTravel', (p) => assert.equal(p.safehouseId, 'safehouse.marina-loft'));
+  eventBus.emit('journal:discovered', { locationId: 'landmark.pelican-sandbar', name: 'Pelican Sandbar Beacon', district: 'CORAL KEYS', reward: 600, districtBonus: true });
+  eventBus.emit('map:fastTravel', { safehouseId: 'safehouse.marina-loft', name: 'Marina Loft' });
+  offDisc();
+  offFt();
+
+  // 4) PedestrianAI strict bidirectional sidewalk graph, Coral Keys schedule & deep-water guard
+  const nodeMap = new Map(SIDEWALK_GRAPH.map((n) => [n.id, n]));
+  for (const node of SIDEWALK_GRAPH) {
+    for (const nbrId of node.neighbors) {
+      const nbr = nodeMap.get(nbrId);
+      assert.ok(nbr, `Neighbor ${nbrId} referenced by ${node.id} must exist`);
+      assert.ok(nbr.neighbors.includes(node.id), `Edge ${node.id} <-> ${nbrId} must be strictly bidirectional`);
+    }
+  }
+  const coralSched = getDistrictPedestrianSchedule('CORAL KEYS', 15);
+  assert.equal(coralSched.walkBias, 0.42);
+  const pedAI = new PedestrianAI({
+    collidesWithBuildings: () => false,
+    getWaterDepthAt: (x) => (x < -140 ? 1.2 : 0),
+  });
+  const npc = {
+    position: new THREE.Vector3(-139.9, 0, 18),
+    direction: -Math.PI / 2,
+    speed: 2.0,
+    _targetPosVec: new THREE.Vector3(),
+    targetPos: null,
+  };
+  pedAI.updateMovement(npc, 0.5, false);
+  assert.ok(npc.position.x >= -140, 'Pedestrian movement must not step into deep water > 0.45m');
+});
 

@@ -4,9 +4,12 @@ export const shopCatalog = {
     'vehicle.coupe': 0,        // Starter vehicle, already owned
     'vehicle.sedan': 4500,
     'vehicle.sport': 9500,
+    'vehicle.muscle': 6200,
     'vehicle.motorcycle': 3600,
     'vehicle.compact': 3200,
+    'vehicle.golf-cart': 2100,
     'vehicle.van': 6800,
+    'vehicle.flatbed': 8400,
   },
 
   // Vehicle upgrade tiers: handling, engine, brakes, suspension
@@ -40,6 +43,21 @@ export const shopCatalog = {
       engine:   [{ level: 1, cost: 900,  maxSpeedBonus: 2,  accelerationBonus: 1 }, { level: 2, cost: 1700, maxSpeedBonus: 3,  accelerationBonus: 2 }],
       brakes:   [{ level: 1, cost: 600,  brakeForceBonus: 1.2 }, { level: 2, cost: 1000, brakeForceBonus: 2.0 }],
       suspension: [{ level: 1, cost: 700, steerMultBonus: 0.10 }, { level: 2, cost: 1200, steerMultBonus: 0.18 }],
+    },
+    'vehicle.muscle': {
+      engine:   [{ level: 1, cost: 950,  maxSpeedBonus: 4,  accelerationBonus: 3 }, { level: 2, cost: 1850, maxSpeedBonus: 8,  accelerationBonus: 6 }],
+      brakes:   [{ level: 1, cost: 600,  brakeForceBonus: 1.1 }, { level: 2, cost: 1100, brakeForceBonus: 1.9 }],
+      suspension: [{ level: 1, cost: 700, steerMultBonus: 0.14 }, { level: 2, cost: 1300, steerMultBonus: 0.26 }],
+    },
+    'vehicle.golf-cart': {
+      engine:   [{ level: 1, cost: 400,  maxSpeedBonus: 3,  accelerationBonus: 3 }, { level: 2, cost: 850,  maxSpeedBonus: 6,  accelerationBonus: 5 }],
+      brakes:   [{ level: 1, cost: 300,  brakeForceBonus: 0.8 }, { level: 2, cost: 550,  brakeForceBonus: 1.4 }],
+      suspension: [{ level: 1, cost: 350, steerMultBonus: 0.15 }, { level: 2, cost: 650,  steerMultBonus: 0.25 }],
+    },
+    'vehicle.flatbed': {
+      engine:   [{ level: 1, cost: 1100, maxSpeedBonus: 3,  accelerationBonus: 2 }, { level: 2, cost: 2000, maxSpeedBonus: 5,  accelerationBonus: 4 }],
+      brakes:   [{ level: 1, cost: 700,  brakeForceBonus: 1.3 }, { level: 2, cost: 1250, brakeForceBonus: 2.2 }],
+      suspension: [{ level: 1, cost: 800, steerMultBonus: 0.10 }, { level: 2, cost: 1400, steerMultBonus: 0.18 }],
     },
   },
 
@@ -80,6 +98,22 @@ export const shopCatalog = {
       { id: 'white',  name: 'Fleet',    color: 0xf5f5f0, cost: 600, owned: false },
       { id: 'black',  name: 'Charcoal', color: 0x1a1a1a, cost: 900, owned: false },
       { id: 'red',    name: 'Brick',    color: 0xd94d45, cost: 800, owned: false },
+    ],
+    'vehicle.muscle': [
+      { id: 'tangerine', name: 'Sunset', color: 0xff6b35, cost: 0, owned: true },
+      { id: 'violet',    name: 'Miami',  color: 0xa855f7, cost: 950, owned: false },
+      { id: 'black',     name: 'Bandit', color: 0x14171f, cost: 1200, owned: false },
+      { id: 'cyan',      name: 'Lagoon', color: 0x00d9ff, cost: 1100, owned: false },
+    ],
+    'vehicle.golf-cart': [
+      { id: 'cream',  name: 'Resort',   color: 0xf4efe0, cost: 0, owned: true },
+      { id: 'pink',   name: 'Flamingo', color: 0xff7fa8, cost: 450, owned: false },
+      { id: 'teal',   name: 'Bayou',    color: 0x3ecfb2, cost: 500, owned: false },
+    ],
+    'vehicle.flatbed': [
+      { id: 'steel',  name: 'Syndicate', color: 0x3b4d63, cost: 0, owned: true },
+      { id: 'amber',  name: 'Hazard',    color: 0xf59e0b, cost: 950, owned: false },
+      { id: 'black',  name: 'Stealth',   color: 0x181c24, cost: 1250, owned: false },
     ],
   },
 

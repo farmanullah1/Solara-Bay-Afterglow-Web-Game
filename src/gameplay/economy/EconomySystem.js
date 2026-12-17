@@ -201,6 +201,10 @@ export class EconomySystem {
     }
   }
 
+  getMissionRating(missionId) {
+    return this.missionRatings[missionId] || null;
+  }
+
   // ---- Vehicles & Garage ----
   ownsVehicle(vehicleId) {
     return !!this.ownedVehicles[vehicleId];

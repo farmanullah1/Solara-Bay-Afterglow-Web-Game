@@ -5,6 +5,50 @@ import { disposeObject3DResources } from '../world/WorldStreamer.js';
 const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 
+let _contactShadowGeo = null;
+let _contactShadowMat = null;
+
+export function createContactShadowDisc(radiusX = 0.52, radiusZ = radiusX) {
+  if (!_contactShadowGeo) {
+    _contactShadowGeo = new THREE.CircleGeometry(1, 20);
+    _contactShadowGeo.rotateX(-Math.PI / 2);
+  }
+  if (!_contactShadowMat) {
+    const size = 32;
+    const data = new Uint8Array(size * size * 4);
+    const half = (size - 1) * 0.5;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = (x - half) / half;
+        const dy = (y - half) / half;
+        const r = Math.min(1, Math.hypot(dx, dy));
+        const alpha = Math.pow(Math.max(0, 1 - r), 1.8) * 0.46;
+        const idx = (y * size + x) * 4;
+        data[idx] = 4;
+        data[idx + 1] = 8;
+        data[idx + 2] = 16;
+        data[idx + 3] = Math.round(alpha * 255);
+      }
+    }
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    tex.needsUpdate = true;
+    _contactShadowMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+  }
+  const disc = new THREE.Mesh(_contactShadowGeo, _contactShadowMat);
+  disc.name = 'contact_shadow';
+  disc.position.y = 0.015;
+  disc.scale.set(radiusX, 1, radiusZ);
+  disc.renderOrder = 1;
+  disc.userData.sharedResource = true;
+  return disc;
+}
+
 const REQUIRED_CLIPS = [
   'idle',
   'walk',
@@ -27,8 +71,8 @@ const OUTFIT_LIST = [
   {
     id: 'outfit.default',
     alias: 'default',
-    name: 'COASTAL LINEN',
-    description: 'Open sunset coral linen shirt over ivory tee and navy chinos.',
+    name: 'MAKO VICE LINEN',
+    description: 'Marco "Mako" Vargas in an open 1985 pastel coral linen shirt over ivory tee and navy chinos.',
     unlockedByDefault: true,
     cost: 0,
     skin: 0xd5a47f,
@@ -46,8 +90,8 @@ const OUTFIT_LIST = [
   {
     id: 'outfit.jacket',
     alias: 'jacket',
-    name: 'SUNSET BOMBER',
-    description: 'Petrol slate bomber jacket with ribbed collar and tinted aviators.',
+    name: 'PALM SUNSET BOMBER',
+    description: '1985 petrol slate bomber jacket with ribbed collar and tinted gold-frame aviators.',
     unlockedByDefault: true,
     cost: 0,
     skin: 0xd2a178,
@@ -65,8 +109,8 @@ const OUTFIT_LIST = [
   {
     id: 'outfit.velvet',
     alias: 'velvet',
-    name: 'AFTERGLOW VELVET',
-    description: 'Club Afterglow violet blazer over crisp pastel silk and white loafers.',
+    name: 'CLUB MIRAGE BLAZER',
+    description: 'Club Mirage violet blazer over pastel silk with white loafers and shades.',
     unlockedByDefault: false,
     cost: 600,
     skin: 0xd5a47f,
@@ -84,8 +128,8 @@ const OUTFIT_LIST = [
   {
     id: 'outfit.harbor',
     alias: 'harbor',
-    name: 'HARBOR WINDBREAKER',
-    description: 'Teal-and-amber waterfront shell with storm collar and deck boots.',
+    name: 'BAYOU WINDBREAKER',
+    description: '1985 teal-and-amber waterfront shell with storm collar and deck boots.',
     unlockedByDefault: false,
     cost: 450,
     skin: 0xcf9b76,
@@ -452,6 +496,60 @@ export function buildWeaponMesh(weaponId) {
     mag.rotation.x = 0.18;
     group.add(stock, receiver, handguard, barrel, scope, lens, mag);
     muzzleLocal.set(0, 0.062, 0.76);
+  } else if (weaponId === 'weapon.shotgun') {
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.088, 0.25), woodMat);
+    stock.position.set(0, 0.02, -0.11);
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.072, 0.26), brushedSteelMat);
+    receiver.position.set(0, 0.056, 0.09);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.018, 0.44, 10), brushedSteelMat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.072, 0.41);
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.36, 8), gunmetalMat);
+    tube.rotation.x = Math.PI / 2;
+    tube.position.set(0, 0.042, 0.37);
+    const pump = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.16, 10), woodMat);
+    pump.rotation.x = Math.PI / 2;
+    pump.position.set(0, 0.042, 0.32);
+    group.add(stock, receiver, barrel, tube, pump);
+    muzzleLocal.set(0, 0.072, 0.65);
+  } else if (weaponId === 'weapon.assault-rifle') {
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.082, 0.24), polymerMat);
+    stock.position.set(0, 0.036, -0.12);
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.078, 0.3), gunmetalMat);
+    receiver.position.set(0, 0.055, 0.1);
+    const carryHandle = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.035, 0.18), gunmetalMat);
+    carryHandle.position.set(0, 0.11, 0.09);
+    const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.052, 0.24), polymerMat);
+    handguard.position.set(0, 0.056, 0.34);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.013, 0.32, 8), brushedSteelMat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.062, 0.54);
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.165, 0.052), brushedSteelMat);
+    mag.position.set(0, -0.042, 0.16);
+    mag.rotation.x = 0.22;
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.11, 0.044), polymerMat);
+    grip.position.set(0, -0.024, 0.02);
+    grip.rotation.x = -0.22;
+    group.add(stock, receiver, carryHandle, handguard, barrel, mag, grip);
+    muzzleLocal.set(0, 0.062, 0.72);
+  } else if (weaponId === 'weapon.launcher') {
+    const oliveMat = mat(0x3f5438, 0.65, 0.22, { name: 'mat_launcher_olive' });
+    const warheadMat = mat(0x4c6838, 0.45, 0.35, { name: 'mat_warhead' });
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.86, 12), oliveMat);
+    tube.rotation.x = Math.PI / 2;
+    tube.position.set(0, 0.1, 0.14);
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.048, 0.16, 12), gunmetalMat);
+    exhaust.rotation.x = Math.PI / 2;
+    exhaust.position.set(0, 0.1, -0.34);
+    const warhead = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.22, 12), warheadMat);
+    warhead.rotation.x = Math.PI / 2;
+    warhead.position.set(0, 0.1, 0.66);
+    const gripF = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.1, 0.042), polymerMat);
+    gripF.position.set(0, 0.01, 0.22);
+    const gripR = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.1, 0.042), polymerMat);
+    gripR.position.set(0, 0.01, 0.02);
+    group.add(tube, exhaust, warhead, gripF, gripR);
+    muzzleLocal.set(0, 0.1, 0.78);
   }
 
   const muzzleMarker = new THREE.Object3D();
@@ -537,6 +635,8 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
   const group = new THREE.Group();
   group.name = isPlayer ? 'player' : 'humanoid';
   group.add(bones.hips);
+  const contactShadow = createContactShadowDisc(0.52, 0.52);
+  group.add(contactShadow);
 
   const rig = {
     hips: bones.hips,
@@ -704,6 +804,7 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
     bones,
     rightHandSocket,
     backHolsterSocket,
+    contactShadow,
     weaponMesh: null,
     equippedWeaponId: 'weapon.bare-hands',
     materials: {

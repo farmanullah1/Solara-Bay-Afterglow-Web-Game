@@ -32,7 +32,7 @@ import { DialogueSystem } from '../ui/Dialogue.js';
 import { WeaponWheel } from '../ui/WeaponWheel.js';
 import { getMission, getMissionIds, isMissionUnlocked } from '../data/missions/index.js';
 import { getVehicleDef, vehicleCatalog } from '../data/vehicles/vehicle-catalog.js';
-import { getVehiclePrice, getPaintColor, getSafehouses, getFoodItems, shopCatalog } from '../data/economy/shop-catalog.js';
+import { getVehiclePrice, getPaintColor, getVehicleUpgrade, getSafehouse, getSafehouses, getFoodItems, shopCatalog } from '../data/economy/shop-catalog.js';
 import { getWeapon, getTargetHealth, equipmentCatalog } from '../data/combat/equipment-catalog.js';
 import { EconomySystem, IMPOUND_RELEASE_FEE } from '../gameplay/economy/EconomySystem.js';
 import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
@@ -41,6 +41,10 @@ import { CollectiblesSystem } from '../gameplay/CollectiblesSystem.js';
 import { PickupSystem } from '../gameplay/PickupSystem.js';
 import { ActivitySystem } from '../gameplay/ActivitySystem.js';
 import { DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights } from '../world/RoadNetwork.js';
+import { getZoneDisplayName, isInGatorMistBayou } from '../world/DistrictRegistry.js';
+import { RADIO_STATION_LIST, RADIO_STATION_LABELS } from '../data/audio/audio-catalog.js';
+import { EmpireSystem } from '../gameplay/economy/EmpireSystem.js';
+import { MiniGameSystem, MINIGAME_DEFS } from '../gameplay/MiniGameSystem.js';
 import { audio } from '../audio/AudioSystem.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { TouchControls } from '../ui/TouchControls.js';
@@ -181,9 +185,9 @@ export class GameApp {
         const stats = new Stats();
         stats.showPanel(0);
         stats.dom.style.position = 'fixed';
-        stats.dom.style.top = '12px';
-        stats.dom.style.right = '12px';
-        stats.dom.style.left = 'auto';
+        stats.dom.style.top = '34px';
+        stats.dom.style.left = '12px';
+        stats.dom.style.right = 'auto';
         stats.dom.style.zIndex = '60';
         stats.dom.style.display = this.ui?.fps?.style.display === 'block' ? 'block' : 'none';
         document.body.appendChild(stats.dom);
@@ -298,6 +302,16 @@ export class GameApp {
     this.collectibles = new CollectiblesSystem(this.renderer.scene);
     this.pickupSystem = null;
     this.activitySystem = null;
+    this.empireSystem = new EmpireSystem(this.economy);
+    this.miniGameSystem = new MiniGameSystem(this);
+    this.completedStuntJumps = new Set();
+    this.missionTargetVehicle = null;
+    this.missionTargetVehicleMeta = null;
+    this.missionHostileNPCs = [];
+    this._missionSetupObjKey = null;
+    this._phoneTab = 'contacts';
+    this._lastClockHours = 19;
+    this._stuntSlowMoTimer = 0;
     this._lastMissionId = null;
 
     // Combat system (melee, damage, health, equipment)
@@ -308,14 +322,22 @@ export class GameApp {
     /** @type {AudioManager|null} Audio manager */
     this.audioManager = null;
 
-    this.policeCar = makeCar(0x263c60, true);
+    this.policeCar = makeCar(0x263c60, true, 'vehicle.coupe');
     this.policeCar.visible = false;
     this.renderer.scene.add(this.policeCar);
     /** @type {PoliceController} Police controller */
     this.police = new PoliceController(this);
     this.police.addUnit(this.policeCar);
-    for (let i = 0; i < 5; i++) {
-      const extraUnit = makeCar(0x263c60, true);
+    const policeVariants = [
+      { defId: 'vehicle.coupe', color: 0x263c60 },
+      { defId: 'vehicle.coupe', color: 0x263c60 },
+      { defId: 'vehicle.sport', color: 0x1d3458 },
+      { defId: 'vehicle.sport', color: 0x1d3458 },
+      { defId: 'vehicle.van', color: 0x19283f },
+    ];
+    for (let i = 0; i < policeVariants.length; i++) {
+      const v = policeVariants[i];
+      const extraUnit = makeCar(v.color, true, v.defId);
       extraUnit.visible = false;
       this.renderer.scene.add(extraUnit);
       this.police.addUnit(extraUnit);
@@ -393,8 +415,13 @@ export class GameApp {
     this.running = false;
     this.paused = false;
     this.timeScale = 1.0;
+    this.adsMode = 'hold';
     this._shopPreviewMode = null;
     this._shopOrbitAngle = 0;
+    this._shopOrbitDrag = false;
+    this._shopOrbitGraceTimer = 0;
+    this._shopLastPointerX = 0;
+    this._terminalTab = 'replay';
 
     // Difficulty multipliers (from SettingsSystem)
     this.difficulty = {
@@ -475,10 +502,13 @@ export class GameApp {
       menuOpen: false,
       onPause: () => (this.paused ? this.resumeGame() : this.enterPause()),
       onBack: () => {
+        if (this.miniGameSystem?.isActive?.()) return;
         if (!this.ui.complete.classList.contains('hidden')) {
           this.ui.complete.classList.add('hidden');
           if (this.focusManager) this.focusManager.deactivate(this.ui.complete);
-        } else if (this.ui.missionBriefScreen && !this.ui.missionBriefScreen.classList.contains('hidden')) this.closeMissionBrief();
+        } else if (this.ui.phoneScreen && !this.ui.phoneScreen.classList.contains('hidden')) this.closePhone();
+        else if (this.ui.missionBriefScreen && !this.ui.missionBriefScreen.classList.contains('hidden')) this.closeMissionBrief();
+        else if (this.ui.safehouseTerminalScreen && !this.ui.safehouseTerminalScreen.classList.contains('hidden')) this.closeSafehouseTerminal();
         else if (this.ui.activitiesScreen && !this.ui.activitiesScreen.classList.contains('hidden')) this.closeActivitiesModal();
         else if (this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden')) this.closeShop();
         else if (this.mapSystem?.isVisible?.()) this.mapSystem.hide();
@@ -531,7 +561,7 @@ export class GameApp {
     this._onCollectibleFound = ({ count, total, cash, allDone }) => {
       this.economy.rewardOnce(`collectible:${count}`, cash, { reason: 'collectible' });
       this.playerState.cash = this.economy.getCash();
-      this.hud.toast(allDone ? `ALL ${total} VINYLS FOUND · +$${cash}` : `NEON VINYL ${count}/${total} · +$${cash}`);
+      this.hud.toast(allDone ? `ALL ${total} CONTRABAND STASHES FOUND · +$${cash}` : `PALM MIRAGE STASH ${count}/${total} · +$${cash}`);
       this.saveGame();
     };
     this._onPickupCollected = (res) => {
@@ -640,6 +670,8 @@ export class GameApp {
           && !this.mapSystem?.isVisible?.()
           && !this.settings?.isVisible?.()
           && !this.dialogue?.isActive?.()
+          && !this.miniGameSystem?.isActive?.()
+          && !(this.ui.phoneScreen && !this.ui.phoneScreen.classList.contains('hidden'))
           && !(this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden'))
           && !(this.ui.activitiesScreen && !this.ui.activitiesScreen.classList.contains('hidden'))
           && !(this.ui.missionBriefScreen && !this.ui.missionBriefScreen.classList.contains('hidden'))
@@ -710,6 +742,14 @@ export class GameApp {
         carAttempts++;
       }
       this.playerCar.position.copy(carSpawn);
+
+      if (!this.mission.getDefinition()) {
+        try {
+          const nextId = await this.getNextAvailableMissionId();
+          const nextDef = await getMission(nextId);
+          if (nextDef) this.mission.loadDefinition(nextDef);
+        } catch {}
+      }
 
       this.hud.updateMission(this.mission);
       this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
@@ -822,7 +862,7 @@ export class GameApp {
     if (this.interiorManager && this.interiorManager.isInside()) {
       return (this.interiorManager.getActiveTitle() || 'INTERIOR').toUpperCase();
     }
-    return getDistrictForPos(pos.x, pos.z);
+    return getZoneDisplayName(pos.x, pos.z);
   }
 
   /**
@@ -1386,9 +1426,12 @@ export class GameApp {
     this.hud.hidePrompt();
     this._shopMode = 'shop';
     this._shopPreviewMode = 'shop';
+    this._shopOrbitDrag = false;
+    this._shopOrbitGraceTimer = 0;
     this._shopOrbitAngle = (this.carState?.yaw || 0) + 0.72;
     this.ui.shopScreen.classList.add('shop-showcase-mode');
     this.ui.shopScreen.classList.remove('hidden');
+    if (this.ui.shopDyno) this.ui.shopDyno.classList.remove('hidden');
     this._renderShop('shop');
     if (this.focusManager) this.focusManager.activate(this.ui.shopScreen);
   }
@@ -1405,9 +1448,12 @@ export class GameApp {
     this.hud.hidePrompt();
     this._shopMode = 'wardrobe';
     this._shopPreviewMode = 'wardrobe';
+    this._shopOrbitDrag = false;
+    this._shopOrbitGraceTimer = 0;
     this._shopOrbitAngle = (this.playerState?.yaw || 0) + 0.35;
     this.ui.shopScreen.classList.add('shop-showcase-mode');
     this.ui.shopScreen.classList.remove('hidden');
+    if (this.ui.shopDyno) this.ui.shopDyno.classList.add('hidden');
     this._renderShop('wardrobe');
     if (this.focusManager) this.focusManager.activate(this.ui.shopScreen);
   }
@@ -1417,6 +1463,8 @@ export class GameApp {
    */
   closeShop() {
     this._shopPreviewMode = null;
+    this._shopOrbitDrag = false;
+    this._shopOrbitGraceTimer = 0;
     if (this.ui.shopScreen) {
       this.ui.shopScreen.classList.remove('shop-showcase-mode');
       this.ui.shopScreen.classList.add('hidden');
@@ -1437,6 +1485,50 @@ export class GameApp {
     this.paused = false;
   }
 
+  _computeVehicleDynoStats(defId, bonusesOverride = null) {
+    const def = getVehicleDef(defId);
+    const b = bonusesOverride || this.economy?.getUpgradeBonuses?.(defId) || {};
+    const rawSpeed = (def.maxSpeed || 35) + (b.maxSpeedBonus || 0);
+    const rawAccel = (def.acceleration || 20) + (b.accelerationBonus || 0);
+    const rawHandling = ((def.steerRate || 4) * ((def.steerMult || 1) + (b.steerMultBonus || 0)))
+      + ((def.brakeForce || 4) + (b.brakeForceBonus || 0)) * 0.6;
+    const rawArmor = def.health || 100;
+    return {
+      def,
+      kmh: Math.round(rawSpeed * 3.6),
+      speed: clamp((rawSpeed / 62) * 100, 12, 100),
+      accel: clamp((rawAccel / 42) * 100, 12, 100),
+      handling: clamp((rawHandling / 18) * 100, 12, 100),
+      armor: clamp((rawArmor / 160) * 100, 12, 100),
+    };
+  }
+
+  _renderShopDyno(defId, previewBonuses = null) {
+    const el = this.ui?.shopDyno;
+    if (!el) return;
+    if (this._shopMode === 'wardrobe') {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    const base = this._computeVehicleDynoStats(defId);
+    const proj = previewBonuses ? this._computeVehicleDynoStats(defId, previewBonuses) : base;
+    const rows = [
+      ['SPEED', base.speed, proj.speed],
+      ['ACCEL', base.accel, proj.accel],
+      ['HANDLING', base.handling, proj.handling],
+      ['ARMOR', base.armor, proj.armor],
+    ];
+    el.innerHTML = `<div class="dyno-head"><span>DYNO · ${base.def.name.toUpperCase()}</span><span class="tabular-nums">${proj.kmh} KM/H</span></div>`
+      + rows.map(([label, bVal, pVal]) => {
+        const bPct = clamp(bVal, 0, 100).toFixed(1);
+        const pPct = clamp(pVal, 0, 100).toFixed(1);
+        const deltaPct = Math.max(0, pVal - bVal).toFixed(1);
+        const gained = pVal > bVal + 0.2;
+        return `<div class="dyno-row"><span>${label}</span><div class="dyno-track"><span class="dyno-base" style="width:${bPct}%"></span><span class="dyno-delta" style="left:${bPct}%;width:${deltaPct}%"></span></div><span class="tabular-nums">${Math.round(pVal)}${gained ? ' ▲' : ''}</span></div>`;
+      }).join('');
+  }
+
   /**
    * Render the vehicle shop & wardrobe UI.
    * @private
@@ -1446,6 +1538,12 @@ export class GameApp {
     if (!ui.shopItems) return;
     const cash = this.economy.getCash();
     if (ui.shopCash) ui.shopCash.textContent = `$${Math.round(cash).toLocaleString('en-US')}`;
+    if (mode !== 'wardrobe') {
+      const curDefId = this.playerCar?.userData?.defId || this.economy?.getActiveVehicleId?.() || 'vehicle.coupe';
+      this._renderShopDyno(curDefId);
+    } else if (ui.shopDyno) {
+      ui.shopDyno.classList.add('hidden');
+    }
     ui.shopItems.innerHTML = '';
 
     const addSection = (title) => {
@@ -1537,19 +1635,31 @@ export class GameApp {
     }
 
     addSection('Vehicles');
+    const activeVehIdForDyno = this.playerCar?.userData?.defId || this.economy?.getActiveVehicleId?.() || 'vehicle.coupe';
     for (const [defId, def] of Object.entries(this.getAllVehicleDefs())) {
       const owned = this.economy.ownsVehicle(defId);
       const price = this.getVehicleShopPrice(defId);
       const row = document.createElement('div');
       row.className = 'shop-item';
       row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${def.name}</span><span class="shop-item-desc">Top Speed ${Math.round(def.maxSpeed * 3.6)} km/h</span></div>`;
+      row.addEventListener('mouseenter', () => {
+        this._shopPreviewMode = 'shop';
+        this._renderShopDyno(defId);
+      });
+      row.addEventListener('mouseleave', () => {
+        this._renderShopDyno(activeVehIdForDyno);
+      });
       const btn = document.createElement('button');
       btn.className = 'shop-btn';
       btn.textContent = owned ? 'OWNED' : `BUY $${price}`;
       btn.disabled = owned || cash < price;
       btn.addEventListener('click', () => {
         const res = this.buyVehicle(defId);
-        if (res.success) { this.saveGame(); this._renderShop(); }
+        if (res.success) {
+          audio.playBeep(760, 'triangle', 0.1);
+          this.saveGame();
+          this._renderShop();
+        }
       });
       row.appendChild(btn);
       ui.shopItems.appendChild(row);
@@ -1607,17 +1717,18 @@ export class GameApp {
       } else {
         btn.textContent = `BUY $${w.cost}`;
         btn.disabled = cash < w.cost;
-        btn.addEventListener('click', () => {
-          if (!this.combat) return;
-          const res = this.combat.buyWeapon(w.id);
-          if (res.success) {
-            this.combat.setWeapon(w.id);
-            this.hud.toast(`BOUGHT · ${w.name.toUpperCase()}`);
-            this.updateHUD();
-            this.saveGame();
-            this._renderShop();
-          }
-        });
+          btn.addEventListener('click', () => {
+            if (!this.combat) return;
+            const res = this.combat.buyWeapon(w.id);
+            if (res.success) {
+              this.combat.setWeapon(w.id);
+              audio.playBeep(760, 'triangle', 0.1);
+              this.hud.toast(`BOUGHT · ${w.name.toUpperCase()}`);
+              this.updateHUD();
+              this.saveGame();
+              this._renderShop();
+            }
+          });
         actions.appendChild(btn);
       }
       row.appendChild(actions);
@@ -1808,6 +1919,7 @@ export class GameApp {
         const res = this.economy.buyPaint(vehicleId, c.id);
         if (res.success) {
           this._applyVehiclePaint(vehicleId, c.color);
+          audio.playBeep(740, 'triangle', 0.1);
           this.hud.toast(`PAINT · ${c.name.toUpperCase()}`);
           this.saveGame();
           this._renderShop();
@@ -1834,6 +1946,7 @@ export class GameApp {
     label.className = 'shop-item-desc';
     label.textContent = 'UPGRADES';
     wrap.appendChild(label);
+    const activeVehId = this.playerCar?.userData?.defId || this.economy?.getActiveVehicleId?.() || 'vehicle.coupe';
     for (const [type, tiers] of Object.entries(upgrades)) {
       const current = this.economy.getUpgradeLevel(vehicleId, type);
       for (const tier of tiers) {
@@ -1842,12 +1955,30 @@ export class GameApp {
         btn.className = 'shop-btn';
         btn.textContent = owned ? `${type.toUpperCase()} L${tier.level} · OWNED` : `BUY ${type.toUpperCase()} L${tier.level} · $${tier.cost}`;
         btn.disabled = owned || cash < tier.cost;
+        if (!owned) {
+          btn.addEventListener('mouseenter', () => {
+            this._shopPreviewMode = 'shop';
+            const baseBonuses = this.economy.getUpgradeBonuses(vehicleId);
+            const curTier = current > 0 ? getVehicleUpgrade(vehicleId, type, current) : null;
+            const previewBonuses = {
+              maxSpeedBonus: baseBonuses.maxSpeedBonus - (curTier?.maxSpeedBonus || 0) + (tier.maxSpeedBonus || 0),
+              accelerationBonus: baseBonuses.accelerationBonus - (curTier?.accelerationBonus || 0) + (tier.accelerationBonus || 0),
+              brakeForceBonus: baseBonuses.brakeForceBonus - (curTier?.brakeForceBonus || 0) + (tier.brakeForceBonus || 0),
+              steerMultBonus: baseBonuses.steerMultBonus - (curTier?.steerMultBonus || 0) + (tier.steerMultBonus || 0),
+            };
+            this._renderShopDyno(vehicleId, previewBonuses);
+          });
+          btn.addEventListener('mouseleave', () => {
+            this._renderShopDyno(activeVehId);
+          });
+        }
         btn.addEventListener('click', () => {
           const res = this.economy.buyUpgrade(vehicleId, type, tier.level);
           if (res.success) {
             if (this.vehicle && this.playerCar?.userData?.defId === vehicleId) {
               this.vehicle.applyUpgrades(this.economy.getUpgradeBonuses(vehicleId));
             }
+            audio.playBeep(760, 'triangle', 0.1);
             this.hud.toast(`UPGRADE · ${type.toUpperCase()} LEVEL ${tier.level}`);
             this.saveGame();
             this._renderShop();
@@ -2058,12 +2189,22 @@ export class GameApp {
         this.hud.toast('PROGRESS SAVED AT MARINA LOFT');
         return;
       }
+      if (act.action === 'terminal') {
+        this.openSafehouseTerminal('replay');
+        return;
+      }
       if (act.action === 'mission') {
         if (!this.mission.isActive()) {
           const nextMissionId = await this.getNextAvailableMissionId();
           await this.openMissionBrief(nextMissionId, { exitInteriorOnAccept: true });
         } else {
           this.hud.toast('JOB ALREADY IN PROGRESS · EXIT TO STREETS');
+        }
+        return;
+      }
+      if (act.action === 'arcade' || act.action === 'shooting-range' || act.action === 'rc-course') {
+        if (this.miniGameSystem) {
+          this.miniGameSystem.start(act.action);
         }
         return;
       }
@@ -2173,6 +2314,161 @@ export class GameApp {
     this.paused = false;
   }
 
+  openSafehouseTerminal(tab = 'replay') {
+    const { ui } = this;
+    if (!ui.safehouseTerminalScreen) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (this.weaponWheel) this.weaponWheel.close(false);
+    this.paused = true;
+    this._clearHeldInputs();
+    this.hud.hidePrompt();
+    this._terminalTab = tab === 'ledger' ? 'ledger' : 'replay';
+    if (ui.terminalCash) ui.terminalCash.textContent = `$${Math.round(this.economy.getCash()).toLocaleString('en-US')}`;
+    ui.safehouseTerminalScreen.classList.remove('hidden');
+    this._renderSafehouseTerminal();
+    if (this.focusManager) this.focusManager.activate(ui.safehouseTerminalScreen);
+  }
+
+  closeSafehouseTerminal() {
+    const { ui } = this;
+    if (ui.safehouseTerminalScreen) ui.safehouseTerminalScreen.classList.add('hidden');
+    if (this.focusManager && ui.safehouseTerminalScreen) this.focusManager.deactivate(ui.safehouseTerminalScreen);
+    this.paused = false;
+  }
+
+  async _renderSafehouseTerminal() {
+    const { ui } = this;
+    const container = ui.terminalContent;
+    if (!container) return;
+    const tab = this._terminalTab === 'ledger' ? 'ledger' : 'replay';
+    if (ui.terminalTabReplay) ui.terminalTabReplay.classList.toggle('active', tab === 'replay');
+    if (ui.terminalTabLedger) ui.terminalTabLedger.classList.toggle('active', tab === 'ledger');
+    if (ui.terminalCash) ui.terminalCash.textContent = `$${Math.round(this.economy.getCash()).toLocaleString('en-US')}`;
+
+    if (tab === 'ledger') {
+      container.innerHTML = '';
+      const entries = this.economy.getLedger().slice().reverse().slice(0, 40);
+      if (entries.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'shop-item-desc';
+        empty.textContent = 'No financial transactions recorded yet.';
+        container.appendChild(empty);
+        return;
+      }
+      for (const tx of entries) {
+        const row = document.createElement('div');
+        row.className = 'ledger-row';
+        const pos = tx.delta >= 0;
+        const sign = pos ? '+' : '-';
+        const reasonText = String(tx.reason || 'entry').replace(/[:_-]+/g, ' ').toUpperCase();
+        row.innerHTML = `<span>${reasonText}</span><span class="ledger-delta ${pos ? 'pos' : 'neg'} tabular-nums">${sign}$${Math.abs(Math.round(tx.delta)).toLocaleString('en-US')}</span>`;
+        container.appendChild(row);
+      }
+      return;
+    }
+
+    container.innerHTML = '<div class="shop-item-desc">LOADING CONTRACTS...</div>';
+    const ids = getMissionIds();
+    const defs = await Promise.all(ids.map(async (id) => ({ id, def: await getMission(id) })));
+    if (this._terminalTab !== 'replay') return;
+    container.innerHTML = '';
+    for (const { id, def } of defs) {
+      if (!def) continue;
+      const rating = this.economy.getMissionRating(id);
+      const completed = this._completedMissions.includes(id) || Boolean(rating);
+      const row = document.createElement('div');
+      row.className = 'shop-item';
+      const info = document.createElement('div');
+      info.className = 'shop-item-info';
+      const payout = Math.round((def.rewards?.cash ?? def.reward ?? 1000) * this.difficulty.rewardMultiplier);
+      info.innerHTML = `<span class="shop-item-name">${def.title || id}</span><span class="shop-item-desc">${completed ? 'Completed contract' : 'Available contract'} · Base $${payout.toLocaleString('en-US')}</span>`;
+      row.appendChild(info);
+
+      const actions = document.createElement('div');
+      actions.className = 'shop-actions-col';
+      if (rating) {
+        const badge = document.createElement('span');
+        badge.className = 'rank-badge';
+        badge.textContent = rating;
+        actions.appendChild(badge);
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'shop-btn';
+      btn.textContent = completed ? 'REPLAY' : 'START';
+      btn.disabled = this.mission.isActive();
+      btn.addEventListener('click', async () => {
+        if (this.mission.isActive()) {
+          this.hud.toast('FINISH ACTIVE JOB FIRST');
+          return;
+        }
+        this.closeSafehouseTerminal();
+        await this.openMissionBrief(id, { exitInteriorOnAccept: Boolean(this.interiorManager?.isInside?.()) });
+      });
+      actions.appendChild(btn);
+      row.appendChild(actions);
+      container.appendChild(row);
+    }
+  }
+
+  fastTravelToSafehouse(safehouseId) {
+    if (!this.running) return false;
+    if (!this.economy?.ownsSafehouse?.(safehouseId)) {
+      this.hud.toast('OWN THIS SAFEHOUSE TO FAST TRAVEL');
+      return false;
+    }
+    if (this.mission?.isActive?.()) {
+      this.hud.toast('FINISH ACTIVE STORY JOB BEFORE FAST TRAVEL');
+      return false;
+    }
+    if (this.activitySystem?.isActive?.()) {
+      this.hud.toast('FINISH SIDE ACTIVITY BEFORE FAST TRAVEL');
+      return false;
+    }
+    if (wantedSystem.getLevel() > 0) {
+      this.hud.toast('LOSE POLICE HEAT BEFORE FAST TRAVEL');
+      return false;
+    }
+    const sh = getSafehouse(safehouseId);
+    if (!sh || !Array.isArray(sh.position)) return false;
+
+    this.saveManager?.beginFragileTransition?.('fast-travel');
+    try {
+      if (this.interiorManager?.isInside?.()) {
+        this.exitInterior();
+      }
+      if (this.playerState.inVehicle || this.playerState.inBoat || this.playerState.inPlane) {
+        this.toggleVehicle();
+      }
+      this.combat?.coverSystem?.exitCover?.();
+      this.combat?.interruptAttack?.({ cancelReload: false });
+
+      const offsets = [[0, 4], [4, 0], [-4, 0], [0, -4], [5, 5], [-5, 5], [0, 0]];
+      let tx = sh.position[0];
+      let tz = sh.position[2] + 4;
+      for (const [ox, oz] of offsets) {
+        this._tempObj.position.set(sh.position[0] + ox, 0, sh.position[2] + oz);
+        if (!this.worldBuilder?.collidesWithBuildings?.(this._tempObj.position, 0.9)) {
+          tx = sh.position[0] + ox;
+          tz = sh.position[2] + oz;
+          break;
+        }
+      }
+      this.player.position.set(tx, 0, tz);
+      this.playerState.velocity.set(0, 0, 0);
+      this.mapSystem?.hide?.();
+      this._flashInteriorFade();
+      audio.playBeep(640, 'sine', 0.14);
+      eventBus.emit('map:fastTravel', { safehouseId, name: sh.name });
+      this.hud.toast(`FAST TRAVELED · ${sh.name.toUpperCase()}`);
+      this.updatePrompt();
+      this.saveGame();
+      return true;
+    } finally {
+      this.saveManager?.endFragileTransition?.('fast-travel');
+    }
+  }
+
   _renderActivitiesList() {
     const container = this.ui.activitiesList;
     if (!container || !this.activitySystem) return;
@@ -2222,10 +2518,453 @@ export class GameApp {
     }
   }
 
+  openPhone(tab = null) {
+    const { ui } = this;
+    if (!ui.phoneScreen) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (this.weaponWheel) this.weaponWheel.close(false);
+    this.paused = true;
+    this._clearHeldInputs();
+    this.hud.hidePrompt();
+    if (tab && ['contacts', 'empire', 'activities', 'stats'].includes(tab)) {
+      this._phoneTab = tab;
+    }
+    ui.phoneScreen.classList.remove('hidden');
+    this._renderPhone();
+    if (this.focusManager) this.focusManager.activate(ui.phoneScreen);
+  }
+
+  closePhone() {
+    const { ui } = this;
+    if (ui.phoneScreen) ui.phoneScreen.classList.add('hidden');
+    if (this.focusManager && ui.phoneScreen) this.focusManager.deactivate(ui.phoneScreen);
+    this.paused = false;
+  }
+
+  async _renderPhone() {
+    const { ui } = this;
+    const container = ui.phoneContent;
+    if (!container) return;
+    const tab = ['contacts', 'empire', 'activities', 'stats'].includes(this._phoneTab) ? this._phoneTab : 'contacts';
+    this._phoneTab = tab;
+    if (ui.phoneTabContacts) ui.phoneTabContacts.classList.toggle('active', tab === 'contacts');
+    if (ui.phoneTabEmpire) ui.phoneTabEmpire.classList.toggle('active', tab === 'empire');
+    if (ui.phoneTabActivities) ui.phoneTabActivities.classList.toggle('active', tab === 'activities');
+    if (ui.phoneTabStats) ui.phoneTabStats.classList.toggle('active', tab === 'stats');
+    const cash = this.economy.getCash();
+    if (ui.phoneCash) ui.phoneCash.textContent = `$${Math.round(cash).toLocaleString('en-US')}`;
+
+    if (tab === 'contacts') {
+      container.innerHTML = '<div class="shop-item-desc">DIALING PALM MIRAGE NETWORK...</div>';
+      const ids = getMissionIds();
+      const context = {
+        storyFlags: this.economy.storyFlags,
+        reputation: this.economy.reputation,
+        unlockedDistricts: Array.from(this.economy.unlockedDistricts),
+        ownedVehicles: this.economy.ownedVehicles,
+        gameSeconds: this.gameSeconds,
+      };
+      const entries = await Promise.all(ids.map(async (id) => ({
+        id,
+        def: await getMission(id),
+        unlocked: await isMissionUnlocked(id, this._completedMissions, context),
+      })));
+      if (this._phoneTab !== 'contacts') return;
+      container.innerHTML = '';
+      for (const { id, def, unlocked } of entries) {
+        if (!def) continue;
+        const completed = this._completedMissions.includes(id);
+        const speaker = this._resolveMissionSpeaker(def);
+        const payout = Math.round((def.rewards?.cash ?? def.reward ?? 1000) * this.difficulty.rewardMultiplier);
+        const row = document.createElement('div');
+        row.className = 'shop-item';
+        const info = document.createElement('div');
+        info.className = 'shop-item-info';
+        info.innerHTML = `<span class="shop-item-name">${speaker} · ${def.title}</span><span class="shop-item-desc">${completed ? 'Cleared' : (unlocked ? 'Contract open' : 'Locked by story')} · $${payout.toLocaleString('en-US')}</span>`;
+        row.appendChild(info);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'shop-btn';
+        btn.textContent = completed ? 'REPLAY' : (unlocked ? 'ACCEPT' : 'LOCKED');
+        btn.disabled = !unlocked || this.mission.isActive();
+        btn.addEventListener('click', async () => {
+          this.closePhone();
+          await this.openMissionBrief(id, { exitInteriorOnAccept: Boolean(this.interiorManager?.isInside?.()) });
+        });
+        row.appendChild(btn);
+        container.appendChild(row);
+      }
+      return;
+    }
+
+    if (tab === 'empire') {
+      container.innerHTML = '';
+      const totalDaily = this.empireSystem.getTotalDailyIncome();
+      const totalVault = this.empireSystem.getTotalVaultCash();
+      const summary = document.createElement('div');
+      summary.className = 'phone-summary-bar';
+      summary.innerHTML = `
+        <div class="phone-stat-cell"><span>FRONTS OWNED</span><strong>${this.empireSystem.getOwnedCount()}/4</strong></div>
+        <div class="phone-stat-cell"><span>DAILY INCOME</span><strong>$${totalDaily.toLocaleString('en-US')}/DAY</strong></div>
+        <div class="phone-stat-cell"><span>SAFE VAULTS</span><strong>$${totalVault.toLocaleString('en-US')}</strong></div>
+      `;
+      container.appendChild(summary);
+
+      if (totalVault > 0) {
+        const colBtn = document.createElement('button');
+        colBtn.type = 'button';
+        colBtn.className = 'secondary-button';
+        colBtn.style.marginBottom = '10px';
+        colBtn.textContent = `COLLECT ALL VAULTS (+$${totalVault.toLocaleString('en-US')})`;
+        colBtn.addEventListener('click', () => {
+          const res = this.empireSystem.collectAllVaults();
+          if (res.success) {
+            this.playerState.cash = this.economy.getCash();
+            this.hud.toast(`EMPIRE PROFITS COLLECTED · +$${res.amount.toLocaleString('en-US')}`);
+            this.updateHUD();
+            this.saveGame();
+            this._renderPhone();
+          }
+        });
+        container.appendChild(colBtn);
+      }
+
+      for (const front of this.empireSystem.getSummary()) {
+        const row = document.createElement('div');
+        row.className = 'shop-item';
+        const info = document.createElement('div');
+        info.className = 'shop-item-info';
+        const statusDesc = front.owned
+          ? `Tier ${front.tier}/${front.maxTier} · $${front.dailyIncome}/day · Vault $${front.vaultCash}/${front.vaultCap}`
+          : `${front.district} · $${front.baseIncome}/day base`;
+        info.innerHTML = `<span class="shop-item-name">${front.name}</span><span class="shop-item-desc">${statusDesc}</span>`;
+        row.appendChild(info);
+
+        const actions = document.createElement('div');
+        actions.className = 'shop-actions-col';
+        if (!front.owned) {
+          const buyBtn = document.createElement('button');
+          buyBtn.type = 'button';
+          buyBtn.className = 'shop-btn';
+          buyBtn.textContent = `BUY $${front.cost.toLocaleString('en-US')}`;
+          buyBtn.disabled = cash < front.cost;
+          buyBtn.addEventListener('click', () => {
+            const res = this.empireSystem.buyFront(front.id);
+            if (res.success) {
+              this.playerState.cash = this.economy.getCash();
+              this.hud.toast(`EMPIRE ACQUIRED · ${front.name.toUpperCase()}`);
+              this.updateHUD();
+              this.saveGame();
+              this._renderPhone();
+            }
+          });
+          actions.appendChild(buyBtn);
+        } else {
+          if (front.vaultCash > 0) {
+            const vBtn = document.createElement('button');
+            vBtn.type = 'button';
+            vBtn.className = 'shop-btn';
+            vBtn.textContent = `COLLECT $${front.vaultCash}`;
+            vBtn.addEventListener('click', () => {
+              const res = this.empireSystem.collectVault(front.id);
+              if (res.success) {
+                this.playerState.cash = this.economy.getCash();
+                this.hud.toast(`COLLECTED $${res.amount} · ${front.name.toUpperCase()}`);
+                this.updateHUD();
+                this.saveGame();
+                this._renderPhone();
+              }
+            });
+            actions.appendChild(vBtn);
+          }
+          if (front.nextUpgradeCost) {
+            const upBtn = document.createElement('button');
+            upBtn.type = 'button';
+            upBtn.className = 'shop-btn';
+            upBtn.textContent = `UPGRADE T${front.tier + 1} · $${front.nextUpgradeCost}`;
+            upBtn.disabled = cash < front.nextUpgradeCost;
+            upBtn.addEventListener('click', () => {
+              const res = this.empireSystem.upgradeFront(front.id);
+              if (res.success) {
+                this.playerState.cash = this.economy.getCash();
+                this.hud.toast(`${front.name.toUpperCase()} TIER ${res.tier} · $${res.dailyIncome}/DAY`);
+                this.updateHUD();
+                this.saveGame();
+                this._renderPhone();
+              }
+            });
+            actions.appendChild(upBtn);
+          }
+        }
+        const gpsBtn = document.createElement('button');
+        gpsBtn.type = 'button';
+        gpsBtn.className = 'shop-btn';
+        gpsBtn.textContent = 'SET GPS';
+        gpsBtn.addEventListener('click', () => {
+          this.mapSystem?.setGpsDestination?.(front.position[0], front.position[2], front.name);
+          this.hud.toast(`GPS ROUTE · ${front.name.toUpperCase()}`);
+          this.closePhone();
+        });
+        actions.appendChild(gpsBtn);
+        row.appendChild(actions);
+        container.appendChild(row);
+      }
+      return;
+    }
+
+    if (tab === 'activities') {
+      container.innerHTML = '';
+      const mgTitle = document.createElement('div');
+      mgTitle.className = 'group-title';
+      mgTitle.textContent = '1985 Arcade & Range Challenges';
+      container.appendChild(mgTitle);
+
+      const recs = this.miniGameSystem?.getRecords?.() || {};
+      for (const mg of Object.values(MINIGAME_DEFS)) {
+        const row = document.createElement('div');
+        row.className = 'shop-item';
+        const bestStr = mg.id === 'arcade'
+          ? `Best ${recs.arcadeHighScore || 0} pts`
+          : (mg.id === 'shooting-range'
+            ? `Best ${recs.rangeBestScore || 0} pts`
+            : (recs.rcBestTime ? `Best ${recs.rcBestTime}s` : 'No record'));
+        row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${mg.title}</span><span class="shop-item-desc">Entry $${mg.cost} · Prize ~$${mg.baseReward} · ${bestStr}</span></div>`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'shop-btn';
+        btn.textContent = `PLAY $${mg.cost}`;
+        btn.disabled = cash < mg.cost;
+        btn.addEventListener('click', () => {
+          this.closePhone();
+          this.miniGameSystem?.start?.(mg.id);
+        });
+        row.appendChild(btn);
+        container.appendChild(row);
+      }
+
+      if (this.activitySystem) {
+        const actTitle = document.createElement('div');
+        actTitle.className = 'group-title';
+        actTitle.style.marginTop = '12px';
+        actTitle.textContent = 'Street Races, Contracts & Smuggling';
+        container.appendChild(actTitle);
+        for (const act of this.activitySystem.getCatalog()) {
+          const rec = this.activitySystem.getRecord(act.id);
+          const bestText = rec.bestTime !== null ? `Best ${rec.bestTime}s (${rec.bestRank})` : 'No record';
+          const row = document.createElement('div');
+          row.className = 'shop-item';
+          row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${act.title}</span><span class="shop-item-desc">${act.district} · $${act.rewardCash} · ${bestText}</span></div>`;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'shop-btn';
+          btn.textContent = 'START';
+          btn.disabled = this.mission.isActive() || this.activitySystem.isActive();
+          btn.addEventListener('click', () => {
+            this.closePhone();
+            if (this.activitySystem.start(act.id)) {
+              this.hud.toast(`${act.title.toUpperCase()} · FOLLOW TEAL CHECKPOINTS`);
+              this.hud.updateMission(this.mission, this.activitySystem.getHudState());
+            }
+          });
+          row.appendChild(btn);
+          container.appendChild(row);
+        }
+      }
+      return;
+    }
+
+    // stats dossier tab
+    container.innerHTML = '';
+    const mgRecs = this.miniGameSystem?.getRecords?.() || {};
+    const statsGrid = document.createElement('div');
+    statsGrid.className = 'phone-summary-bar';
+    statsGrid.innerHTML = `
+      <div class="phone-stat-cell"><span>STORY MISSIONS</span><strong>${this._completedMissions.length}/5</strong></div>
+      <div class="phone-stat-cell"><span>CONTRABAND</span><strong>${this.collectibles.getCount()}/${this.collectibles.getTotal()}</strong></div>
+      <div class="phone-stat-cell"><span>STUNT JUMPS</span><strong>${this.completedStuntJumps.size}/${this.worldBuilder?.getStuntRamps?.().length || 7}</strong></div>
+      <div class="phone-stat-cell"><span>EMPIRE FRONTS</span><strong>${this.empireSystem.getOwnedCount()}/4</strong></div>
+      <div class="phone-stat-cell"><span>VIPER HIGH SCORE</span><strong>${mgRecs.arcadeHighScore || 0}</strong></div>
+      <div class="phone-stat-cell"><span>RADIO DIAL</span><strong>${RADIO_STATION_LABELS[this.radioStation] || 'OFF'}</strong></div>
+    `;
+    container.appendChild(statsGrid);
+
+    const radioTitle = document.createElement('div');
+    radioTitle.className = 'group-title';
+    radioTitle.style.marginTop = '12px';
+    radioTitle.textContent = '1985 FM Radio Tuner';
+    container.appendChild(radioTitle);
+    for (const stId of RADIO_STATION_LIST) {
+      const row = document.createElement('div');
+      row.className = 'shop-item';
+      const label = RADIO_STATION_LABELS[stId] || stId;
+      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${label}</span><span class="shop-item-desc">${stId === 'none' ? 'Silence car & street radio' : '1985 synth, DJs & satirical commercials'}</span></div>`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'shop-btn';
+      btn.textContent = this.radioStation === stId ? 'TUNED' : 'TUNE';
+      btn.disabled = this.radioStation === stId;
+      btn.addEventListener('click', () => {
+        this.radioStation = stId;
+        if (stId === 'none') this.audioManager?.stopRadio?.();
+        else this.audioManager?.setRadioStation?.(stId);
+        if (ui.selectRadioStation) ui.selectRadioStation.value = stId;
+        this.hud.setRadioStation(label, stId !== 'none');
+        this._renderPhone();
+      });
+      row.appendChild(btn);
+      container.appendChild(row);
+    }
+  }
+
+  _resolveMissionSpeaker(def) {
+    if (def?.contactName) return def.contactName;
+    if (def?.contactId === 'character.sal-bellini') return 'Sal Bellini';
+    if (def?.contactId === 'character.camila-reyes') return 'Camila Reyes';
+    if (def?.contactId === 'character.rico-vega') return 'Payphone Dispatch';
+    if (def?.contactId === 'character.tessa-ward') return 'Tessa Ward';
+    return 'Rhea Solis';
+  }
+
+  _cleanupMissionEncounter() {
+    if (this.missionTargetVehicle) {
+      this.renderer?.scene?.remove?.(this.missionTargetVehicle);
+      disposeObject3DResources(this.missionTargetVehicle);
+      this.missionTargetVehicle = null;
+    }
+    this.missionTargetVehicleMeta = null;
+    this._missionSetupObjKey = null;
+    if (Array.isArray(this.missionHostileNPCs)) {
+      for (const h of this.missionHostileNPCs) {
+        if (h?.ring && this.renderer?.scene) {
+          this.renderer.scene.remove(h.ring);
+        }
+        if (h?.npc) {
+          h.npc.missionCritical = false;
+          h.npc.missionHostile = false;
+        }
+      }
+      this.missionHostileNPCs = [];
+    }
+    this.hud?.updateMissionTarget?.('', 0, 0, false);
+  }
+
+  _setupMissionEncounterForObjective() {
+    if (!this.mission?.isActive?.()) return;
+    const obj = this.mission.getCurrentObjective();
+    if (!obj) return;
+    const objKey = `${this.mission.getDefinition()?.id || ''}:${obj.id}`;
+    if (this._missionSetupObjKey === objKey) return;
+    this._cleanupMissionEncounter();
+    this._missionSetupObjKey = objKey;
+
+    if (obj.type === 'use-vehicle' && obj.requiredVehicleId) {
+      const hasParked = Array.isArray(this.parkedVehicles) && this.parkedVehicles.some(
+        (p) => p?.defId === obj.requiredVehicleId && p.position.distanceTo(obj.position) < 18,
+      );
+      if (!hasParked && this.renderer?.scene) {
+        const def = getVehicleDef(obj.requiredVehicleId);
+        const mesh = makeVehicleMesh(obj.requiredVehicleId, def.color || 0xff3fa4, false);
+        mesh.position.set(obj.position.x, 0, obj.position.z);
+        mesh.userData.defId = obj.requiredVehicleId;
+        this.renderer.scene.add(mesh);
+        this.parkedVehicles.push({ mesh, defId: obj.requiredVehicleId, position: mesh.position.clone(), yaw: 0 });
+        this._syncCameraVehicleColliders();
+      }
+    }
+
+    if (obj.type === 'destroy-target') {
+      const vehId = obj.targetVehicleId || 'vehicle.flatbed';
+      const color = vehId === 'vehicle.muscle' ? 0xb8329e : 0x263145;
+      const mesh = makeVehicleMesh(vehId, color, false);
+      mesh.position.set(obj.position.x, 0, obj.position.z);
+      mesh.userData.defId = vehId;
+      mesh.userData.isMissionTarget = true;
+      this.renderer?.scene?.add?.(mesh);
+      this.missionTargetVehicle = mesh;
+      const maxHp = Number.isFinite(obj.targetHp) ? obj.targetHp : 220;
+      obj.maxTargetHp = maxHp;
+      obj.targetHp = maxHp;
+      this.missionTargetVehicleMeta = {
+        objId: obj.id,
+        label: obj.label || 'TARGET VEHICLE',
+        anchorX: obj.position.x,
+        anchorZ: obj.position.z,
+        angle: 0,
+        hp: maxHp,
+        maxHp,
+      };
+      this.hud?.updateMissionTarget?.(this.missionTargetVehicleMeta.label, maxHp, maxHp, true);
+    }
+
+    const hostileCount = obj.type === 'assassinate'
+      ? Math.max(1, obj.enemyCount || 3)
+      : Math.max(0, obj.enemyCount || 0);
+    if (hostileCount > 0 && this.pedestrianAI) {
+      const pool = this.pedestrianAI.getNPCs().filter((n) => !n.dead && !n.missionCritical);
+      const count = Math.min(hostileCount, pool.length);
+      const totalHp = Number.isFinite(obj.targetHp) ? obj.targetHp : count * 60;
+      const hpEach = Math.max(40, Math.round(totalHp / Math.max(1, count)));
+      if (obj.type === 'assassinate') {
+        obj.maxTargetHp = hpEach * count;
+        obj.targetHp = hpEach * count;
+        this.hud?.updateMissionTarget?.(obj.label || 'ELIMINATE TARGETS', obj.targetHp, obj.maxTargetHp, true);
+      }
+      for (let i = 0; i < count; i++) {
+        const npc = pool[i];
+        const a = (i / Math.max(1, count)) * Math.PI * 2;
+        const r = 3.2 + (i % 2) * 2.2;
+        npc.position.set(obj.position.x + Math.cos(a) * r, 0, obj.position.z + Math.sin(a) * r);
+        npc.health = hpEach;
+        npc.maxHealth = hpEach;
+        npc.dead = false;
+        npc.missionHostile = true;
+        this.pedestrianAI.markMissionCritical(npc, true);
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.6, 0.9, 20),
+          new THREE.MeshBasicMaterial({ color: 0xff3fa4, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(npc.position.x, 0.14, npc.position.z);
+        this.renderer?.scene?.add?.(ring);
+        this.missionHostileNPCs.push({ npc, lastHp: hpEach, ring });
+      }
+    }
+  }
+
+  onMissionTargetHit(target, dmg = 20) {
+    if (!this.mission?.isActive?.() || !target) return false;
+    const obj = this.mission.getCurrentObjective();
+    if (!obj) return false;
+    if (this.missionTargetVehicle && target === this.missionTargetVehicle && this.missionTargetVehicleMeta) {
+      const dealt = Math.max(5, Number(dmg) || 20);
+      this.missionTargetVehicleMeta.hp = Math.max(0, this.missionTargetVehicleMeta.hp - dealt);
+      this.particles?.emitSparks?.(this.missionTargetVehicle.position);
+      const res = this.mission.reportTargetDamage(dealt);
+      this.hud?.updateMissionTarget?.(
+        this.missionTargetVehicleMeta.label,
+        this.missionTargetVehicleMeta.hp,
+        this.missionTargetVehicleMeta.maxHp,
+        this.missionTargetVehicleMeta.hp > 0,
+      );
+      if (res?.status === 'completed') {
+        this.finishMission();
+      } else if (this.missionTargetVehicleMeta.hp <= 0) {
+        this.particles?.emitVehicleFire?.(this.missionTargetVehicle.position, 0);
+        this.cameraController?.addShake?.(0.45, 0.3);
+        audio.playImpact();
+        this.hud?.toast('TARGET VEHICLE WRECKED');
+        this._setupMissionEncounterForObjective();
+      }
+      return true;
+    }
+    return false;
+  }
+
   /**
    * Show the mission-start briefing card before committing to a contract.
    */
-  async openMissionBrief(missionId = 'mission.marina-relay', { exitInteriorOnAccept = false } = {}) {
+  async openMissionBrief(missionId = 'mission.stolen-sunset', { exitInteriorOnAccept = false } = {}) {
     if (this.mission.isActive()) return;
     const def = await getMission(missionId);
     if (!def) {
@@ -2254,7 +2993,7 @@ export class GameApp {
       }
     }
     if (ui.briefReward) {
-      const payout = Math.round((def.reward || 1000) * this.difficulty.rewardMultiplier);
+      const payout = Math.round((def.rewards?.cash ?? def.reward ?? 1000) * this.difficulty.rewardMultiplier);
       ui.briefReward.textContent = `$${payout.toLocaleString('en-US')}`;
     }
     ui.missionBriefScreen.classList.remove('hidden');
@@ -2288,7 +3027,7 @@ export class GameApp {
         return id;
       }
     }
-    return 'mission.marina-relay';
+    return 'mission.stolen-sunset';
   }
 
   /**
@@ -2296,7 +3035,7 @@ export class GameApp {
    * @async
    * @param {string} missionId - Mission definition ID to start
    */
-  async startMission(missionId = 'mission.marina-relay') {
+  async startMission(missionId = 'mission.stolen-sunset') {
     if (this.mission.isActive()) return;
     if (this.activitySystem?.isActive?.()) {
       this.activitySystem.abort();
@@ -2323,6 +3062,7 @@ export class GameApp {
           if (protectObj.type === 'follow') this.mission.setFollowTarget(vipNpc);
         }
       }
+      this._setupMissionEncounterForObjective();
       const heatOnStart = def.heatOnStart || 1;
       wantedSystem.forceHeat(heatOnStart, 'mission_heat');
       this.playerState.wanted = wantedSystem.getLevel();
@@ -2345,7 +3085,7 @@ export class GameApp {
       });
       this.hud.toast(`JOB ACCEPTED · ${def.title}`);
       this.hud.updateMission(this.mission);
-      const speaker = def.contactId === 'character.tessa-ward' ? 'Tessa Ward' : 'Rhea Solis';
+      const speaker = this._resolveMissionSpeaker(def);
       const introLine = def.introCopy || 'Good luck out there.';
       this.dialogue.say(speaker, introLine);
       if (this.audioManager) this.audioManager.playVoiceCue(speaker, introLine, 4.0);
@@ -2363,6 +3103,7 @@ export class GameApp {
     if (!result) return;
     this.saveManager?.beginFragileTransition?.('mission-finish');
     try {
+      this._cleanupMissionEncounter();
       this.mission.clearCriticalProtections();
       if (this.pedestrianAI) {
         for (const npc of this.pedestrianAI.getNPCs()) {
@@ -2449,7 +3190,7 @@ export class GameApp {
       }
       this.economy.changeReputation('faction.street-racers', 5);
       this.economy.changeReputation('faction.dockworkers', 3);
-      const speaker = def?.contactId === 'character.tessa-ward' ? 'Tessa Ward' : 'Rhea Solis';
+      const speaker = this._resolveMissionSpeaker(def);
       const doneLine = `Nice work. Here's your $${awarded.toLocaleString('en-US')}.`;
       this.dialogue.say(speaker, doneLine);
       if (this.audioManager) this.audioManager.playVoiceCue(speaker, doneLine, 3.6);
@@ -2481,6 +3222,7 @@ export class GameApp {
     this.saveManager?.beginFragileTransition?.('mission-fail');
     try {
       const missionId = this.mission?.getDefinition()?.id || this._lastMissionId || 'unknown';
+      this._cleanupMissionEncounter();
       this.mission.fail(reason);
       this.mission.clearCriticalProtections();
       if (this.pedestrianAI) {
@@ -2499,6 +3241,7 @@ export class GameApp {
         eventBus.emit('wanted:changed', { level: 0, active: false, reason: 'mission_fail', heat: 0 });
       }
       eventBus.emit('mission:failed', { missionId, reason: String(reason) });
+      if (this.dialogue?.hide) this.dialogue.hide();
       this.hud.updateMission(this.mission);
       const reasonMap = {
         'time-expired': 'TIME EXPIRED',
@@ -2551,15 +3294,20 @@ export class GameApp {
       completed: this.mission.state.completed,
       completedMissions: this._completedMissions,
       difficulty: this.settings?.settings?.difficulty || this.difficulty?.name || 'normal',
+      adsMode: this.adsMode || 'hold',
       ...(this.combat ? this.combat.toSaveData() : { ownedWeapons: ['weapon.bare-hands'], equippedWeapon: 'weapon.bare-hands' }),
       playerOutfit: this.playerOutfit || 'outfit.default',
       radioStation: this.radioStation || 'none',
       audioMix: this.audioManager ? this.audioManager.exportMixState() : null,
       ...this.cameraSettings.toSaveData(),
       ...this.collectibles.toSaveData(),
+      ...(this.mapSystem?.toSaveData ? this.mapSystem.toSaveData() : {}),
       ...(this.pickupSystem ? this.pickupSystem.toSaveData() : {}),
       ...(this.activitySystem ? this.activitySystem.toSaveData() : {}),
       ...(this.input ? this.input.toSaveData() : {}),
+      empireState: this.empireSystem ? this.empireSystem.toSaveData() : null,
+      ...(this.miniGameSystem ? this.miniGameSystem.toSaveData() : {}),
+      stuntJumps: Array.from(this.completedStuntJumps || []),
       gamepadSettings: {
         deadzone: this.focusManager?.gamepadDeadzone ?? 0.16,
         sensitivity: this.focusManager?.gamepadSensitivity ?? 1.0,
@@ -2602,8 +3350,24 @@ export class GameApp {
     if (this.activitySystem) {
       this.activitySystem.fromSaveData(data);
     }
+    if (this.empireSystem && data.empireState) {
+      this.empireSystem.fromSaveData(data.empireState);
+    }
+    if (this.miniGameSystem) {
+      this.miniGameSystem.fromSaveData(data);
+    }
+    this.completedStuntJumps = new Set(Array.isArray(data.stuntJumps) ? data.stuntJumps : []);
+    if (this.mapSystem?.fromSaveData) {
+      this.mapSystem.fromSaveData(data);
+    }
     if (this.input && data.keybindings) {
       this.input.fromSaveData(data);
+    }
+    if (typeof data.adsMode === 'string') {
+      this.setAdsMode(data.adsMode);
+      if (this.settings?.settings) {
+        this.settings.settings.adsMode = this.adsMode;
+      }
     }
     if (typeof data.difficulty === 'string') {
       this.applyDifficulty(data.difficulty);
@@ -2645,10 +3409,15 @@ export class GameApp {
       if (paintDef) this._applyVehiclePaint(carDefId, paintDef.color);
     }
     if (typeof data.radioStation === 'string') {
-      this.radioStation = data.radioStation;
-      const names = { none: 'OFF', 'radio.solara-fm': 'SOLARA FM', 'radio.marina-waves': 'MARINA WAVES', 'radio.coastal-rock': 'COASTAL ROCK' };
+      const legacyMap = {
+        'radio.solara-fm': 'radio.wave-85',
+        'radio.marina-waves': 'radio.mirage-beat',
+        'radio.coastal-rock': 'radio.sunset-shred',
+      };
+      this.radioStation = legacyMap[data.radioStation] || data.radioStation;
+      if (!RADIO_STATION_LIST.includes(this.radioStation)) this.radioStation = 'none';
       if (this.ui.selectRadioStation) this.ui.selectRadioStation.value = this.radioStation;
-      this.hud.setRadioStation(names[this.radioStation] || 'OFF', this.radioStation !== 'none');
+      this.hud.setRadioStation(RADIO_STATION_LABELS[this.radioStation] || 'OFF', this.radioStation !== 'none');
     }
     if (data.audioMix && this.audioManager) {
       this.audioManager.applySavedMixState(data.audioMix);
@@ -2682,10 +3451,22 @@ export class GameApp {
     if (this.combat?.isGuarding) {
       this.combat.setGuard(false);
     }
+    if (this.cameraController?.aiming) {
+      this.cameraController.setAiming(false);
+    }
     if (this.weaponWheel?.isOpen?.()) {
       this.weaponWheel.close(false);
     }
     this._virtualKeys = Object.create(null);
+  }
+
+  setAdsMode(mode) {
+    const next = mode === 'toggle' ? 'toggle' : 'hold';
+    if (this.adsMode === next) return;
+    this.adsMode = next;
+    if (this.cameraController?.aiming) {
+      this.cameraController.setAiming(false);
+    }
   }
 
   /**
@@ -2767,7 +3548,7 @@ export class GameApp {
       if (this.radioStation && this.radioStation !== 'none') {
         this.audioManager.setRadioStation(this.radioStation);
       }
-      this.hud.toast('WELCOME TO SOLARA BAY');
+      this.hud.toast('WELCOME TO PALM MIRAGE · 1985');
     });
     ui.pauseButton.addEventListener('click', () => this.enterPause());
     ui.resumeButton.addEventListener('click', () => this.resumeGame());
@@ -2840,11 +3621,72 @@ export class GameApp {
         }
       });
     }
+    if (ui.mapJournalToggle) {
+      ui.mapJournalToggle.addEventListener('click', () => {
+        this.mapSystem?.toggleJournalPanel?.();
+      });
+    }
     if (ui.mapCloseButton) {
       ui.mapCloseButton.addEventListener('click', () => { if (this.mapSystem) this.mapSystem.hide(); });
     }
     if (ui.shopCloseButton) {
       ui.shopCloseButton.addEventListener('click', () => this.closeShop());
+    }
+    if (ui.terminalTabReplay) {
+      ui.terminalTabReplay.addEventListener('click', () => {
+        this._terminalTab = 'replay';
+        this._renderSafehouseTerminal();
+      });
+    }
+    if (ui.terminalTabLedger) {
+      ui.terminalTabLedger.addEventListener('click', () => {
+        this._terminalTab = 'ledger';
+        this._renderSafehouseTerminal();
+      });
+    }
+    if (ui.terminalCloseButton) {
+      ui.terminalCloseButton.addEventListener('click', () => this.closeSafehouseTerminal());
+    }
+    if (ui.phoneButton) {
+      ui.phoneButton.addEventListener('click', () => {
+        if (!this.running) return;
+        if (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden')) this.closePhone();
+        else this.openPhone();
+      });
+    }
+    if (ui.phoneCloseButton) {
+      ui.phoneCloseButton.addEventListener('click', () => this.closePhone());
+    }
+    if (ui.phoneTabContacts) {
+      ui.phoneTabContacts.addEventListener('click', () => { this._phoneTab = 'contacts'; this._renderPhone(); });
+    }
+    if (ui.phoneTabEmpire) {
+      ui.phoneTabEmpire.addEventListener('click', () => { this._phoneTab = 'empire'; this._renderPhone(); });
+    }
+    if (ui.phoneTabActivities) {
+      ui.phoneTabActivities.addEventListener('click', () => { this._phoneTab = 'activities'; this._renderPhone(); });
+    }
+    if (ui.phoneTabStats) {
+      ui.phoneTabStats.addEventListener('click', () => { this._phoneTab = 'stats'; this._renderPhone(); });
+    }
+    if (ui.shopScreen) {
+      ui.shopScreen.addEventListener('pointerdown', (e) => {
+        if (!this._shopPreviewMode || ui.shopScreen.classList.contains('hidden')) return;
+        if (e.target.closest('.settings-card, button, select, input')) return;
+        this._shopOrbitDrag = true;
+        this._shopLastPointerX = e.clientX;
+        this._shopOrbitGraceTimer = 2.5;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!this._shopOrbitDrag) return;
+        const dx = e.clientX - this._shopLastPointerX;
+        this._shopLastPointerX = e.clientX;
+        this._shopOrbitAngle -= dx * 0.0085;
+        this._shopOrbitGraceTimer = 2.5;
+      });
+      window.addEventListener('pointerup', () => {
+        this._shopOrbitDrag = false;
+      });
     }
     if (ui.selectMusicTrack) {
       ui.selectMusicTrack.addEventListener('change', (e) => {
@@ -2856,11 +3698,10 @@ export class GameApp {
     if (ui.selectRadioStation) {
       ui.selectRadioStation.addEventListener('change', (e) => {
         const val = e.target.value;
-        const names = { none: 'OFF', 'radio.solara-fm': 'SOLARA FM', 'radio.marina-waves': 'MARINA WAVES', 'radio.coastal-rock': 'COASTAL ROCK' };
         this.radioStation = val;
         if (val === 'none') this.audioManager.stopRadio();
         else this.audioManager.setRadioStation(val);
-        this.hud.setRadioStation(names[val] || 'OFF', val !== 'none');
+        this.hud.setRadioStation(RADIO_STATION_LABELS[val] || 'OFF', val !== 'none');
       });
     }
 
@@ -2870,12 +3711,15 @@ export class GameApp {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (!this.input.keys[e.code]) {
         if (e.code === 'Escape') {
+          if (this.miniGameSystem?.isActive?.()) return;
           if (ui.complete && !ui.complete.classList.contains('hidden')) {
             ui.complete.classList.add('hidden');
             if (this.focusManager) this.focusManager.deactivate(ui.complete);
             return;
           }
+          if (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden')) { this.closePhone(); return; }
           if (ui.missionBriefScreen && !ui.missionBriefScreen.classList.contains('hidden')) { this.closeMissionBrief(); return; }
+          if (ui.safehouseTerminalScreen && !ui.safehouseTerminalScreen.classList.contains('hidden')) { this.closeSafehouseTerminal(); return; }
           if (ui.activitiesScreen && !ui.activitiesScreen.classList.contains('hidden')) { this.closeActivitiesModal(); return; }
           if (ui.shopScreen && !ui.shopScreen.classList.contains('hidden')) { this.closeShop(); return; }
           if (this.mapSystem && this.mapSystem.isVisible()) { this.mapSystem.hide(); return; }
@@ -2886,12 +3730,22 @@ export class GameApp {
         }
         if (this.input.matchesAction('vehicle', e.code)) this.toggleVehicle();
         if (this.input.matchesAction('interact', e.code)) this.interact();
-        if (this.input.matchesAction('map', e.code)) { this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show(); }
+        if (this.input.matchesAction('map', e.code)) {
+          if (this.paused) this.resumeGame();
+          this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show();
+        }
         if (e.code === 'NumpadAdd' && !this.mapSystem?.isVisible?.() && this.minimap?.cycleZoom) {
           const z = this.minimap.cycleZoom();
           this.hud.toast(`MINIMAP ZOOM · ${z.toFixed(1)}×`);
         }
-        if (this.input.matchesAction('settings', e.code)) { this.settings.toggle(); }
+        if (this.input.matchesAction('settings', e.code)) {
+          if (this.paused) this.resumeGame();
+          this.settings.toggle();
+        }
+        if (this.input.matchesAction('phone', e.code) && this.running && !this.miniGameSystem?.isActive?.()) {
+          if (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden')) this.closePhone();
+          else this.openPhone();
+        }
         if (this.input.matchesAction('weather', e.code) && this.running) {
           const w = this.weather.cycleWeather();
           eventBus.emit('weather:changed', {
@@ -2913,17 +3767,16 @@ export class GameApp {
           }
         }
         if (this.input.matchesAction('radio', e.code) && this.running) {
-          const stations = ['none', 'radio.solara-fm', 'radio.marina-waves', 'radio.coastal-rock'];
-          const names = { none: 'OFF', 'radio.solara-fm': 'SOLARA FM', 'radio.marina-waves': 'MARINA WAVES', 'radio.coastal-rock': 'COASTAL ROCK' };
-          const cur = this.audioManager.getCurrentRadio()?.id || 'none';
-          const idx = stations.indexOf(cur);
-          const next = stations[((idx >= 0 ? idx : 0) + 1) % stations.length];
+          const cur = this.audioManager.getCurrentRadio()?.id || this.radioStation || 'none';
+          const idx = RADIO_STATION_LIST.indexOf(cur);
+          const next = RADIO_STATION_LIST[((idx >= 0 ? idx : 0) + 1) % RADIO_STATION_LIST.length];
+          const label = RADIO_STATION_LABELS[next] || 'OFF';
           this.radioStation = next;
           if (next === 'none') this.audioManager.stopRadio();
           else this.audioManager.setRadioStation(next);
           if (ui.selectRadioStation) ui.selectRadioStation.value = next;
-          this.hud.setRadioStation(names[next], next !== 'none');
-          this.hud.toast(`RADIO · ${names[next]}`);
+          this.hud.setRadioStation(label, next !== 'none');
+          this.hud.toast(`RADIO · ${label}`);
         }
         if (this.input.matchesAction('shoulder_swap', e.code) && this.running && !this.playerState.inVehicle && !this.playerState.inBoat) {
           const side = this.cameraController.swapShoulder();
@@ -3017,7 +3870,12 @@ export class GameApp {
         const modalOpen = Boolean(
           this.mapSystem?.isVisible?.()
           || this.settings?.isVisible?.()
+          || this.miniGameSystem?.isActive?.()
+          || (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden'))
           || (ui.shopScreen && !ui.shopScreen.classList.contains('hidden'))
+          || (ui.safehouseTerminalScreen && !ui.safehouseTerminalScreen.classList.contains('hidden'))
+          || (ui.activitiesScreen && !ui.activitiesScreen.classList.contains('hidden'))
+          || (ui.missionBriefScreen && !ui.missionBriefScreen.classList.contains('hidden'))
           || this.weaponWheel?.isOpen?.(),
         );
         if (modalOpen) return;
@@ -3025,6 +3883,8 @@ export class GameApp {
           && this.combat?.getWeapon?.().type === 'melee';
         if (onFootMelee) {
           this.combat.setGuard(true);
+        } else if (this.adsMode === 'toggle') {
+          this.cameraController.setAiming(!this.cameraController.aiming);
         } else {
           this.cameraController.setAiming(true);
         }
@@ -3032,7 +3892,9 @@ export class GameApp {
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 2) {
-        this.cameraController.setAiming(false);
+        if (this.adsMode !== 'toggle') {
+          this.cameraController.setAiming(false);
+        }
         if (this.combat?.isGuarding) this.combat.setGuard(false);
       }
     });
@@ -3051,7 +3913,10 @@ export class GameApp {
       this.mapSystem?.isVisible?.()
       || this.settings?.isVisible?.()
       || this.dialogue?.isActive?.()
+      || this.miniGameSystem?.isActive?.()
+      || (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden'))
       || (ui.shopScreen && !ui.shopScreen.classList.contains('hidden'))
+      || (ui.safehouseTerminalScreen && !ui.safehouseTerminalScreen.classList.contains('hidden'))
       || (ui.activitiesScreen && !ui.activitiesScreen.classList.contains('hidden'))
       || (ui.missionBriefScreen && !ui.missionBriefScreen.classList.contains('hidden'))
       || (ui.complete && !ui.complete.classList.contains('hidden')),
@@ -3141,7 +4006,7 @@ export class GameApp {
         } else if (!owned) {
           const def = getVehicleDef(parked.defId);
           const district = this.districtFor(parked.position);
-          label = district === 'MARINA CRESCENT'
+          label = (district === 'MARINA CRESCENT' || district === 'OCEAN MIRAGE STRIP')
             ? `DRIVE ${def.name.toUpperCase()} (RESTRICTED LOT)`
             : `BORROW ${def.name.toUpperCase()}`;
         } else {
@@ -3244,9 +4109,17 @@ export class GameApp {
     });
     this.day = this.dayNight.dayFactor;
 
+    const prevHours = this._lastClockHours;
     this.gameSeconds = (this.gameSeconds + dt * 6.5) % 86400;
     const hours = Math.floor(this.gameSeconds / 3600);
     const minutes = Math.floor((this.gameSeconds % 3600) / 60);
+    this._lastClockHours = hours;
+    if (prevHours !== null && prevHours >= 20 && hours < prevHours && this.empireSystem) {
+      const res = this.empireSystem.advanceDay(1);
+      if (res.accrued > 0) {
+        this.hud.toast(`EMPIRE VAULTS +$${res.accrued} · COLLECT ON PHONE (N)`);
+      }
+    }
     this.ui.clock.textContent = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
   }
 
@@ -3634,6 +4507,75 @@ export class GameApp {
   }
 
   updateMission(dt) {
+    let targetPos = null;
+    let targetDestroyed = false;
+
+    if (this._missionRamCooldown > 0) {
+      this._missionRamCooldown = Math.max(0, this._missionRamCooldown - dt);
+    }
+
+    if (this.missionTargetVehicle && this.missionTargetVehicleMeta) {
+      const meta = this.missionTargetVehicleMeta;
+      if (meta.hp > 0) {
+        meta.angle += dt * 0.48;
+        const r = 7.5;
+        const nx = meta.anchorX + Math.cos(meta.angle) * r;
+        const nz = meta.anchorZ + Math.sin(meta.angle) * r;
+        this.missionTargetVehicle.position.set(nx, 0, nz);
+        this.missionTargetVehicle.rotation.y = -meta.angle;
+        targetPos = this.missionTargetVehicle.position;
+
+        if (this.playerState.inVehicle && this.playerCar && Math.abs(this.carState.velocity) > 8 && this._missionRamCooldown <= 0) {
+          const dist = this.playerCar.position.distanceTo(this.missionTargetVehicle.position);
+          if (dist < 4.1) {
+            this._missionRamCooldown = 0.45;
+            const ramDmg = Math.min(75, Math.round(Math.abs(this.carState.velocity) * 2.4));
+            this.onMissionTargetHit(this.missionTargetVehicle, ramDmg);
+          }
+        }
+      }
+      if (this.missionTargetVehicleMeta && this.missionTargetVehicleMeta.hp <= 0) {
+        targetDestroyed = true;
+      }
+    }
+
+    if (Array.isArray(this.missionHostileNPCs) && this.missionHostileNPCs.length > 0 && this.mission.isActive()) {
+      const curObj = this.mission.getCurrentObjective();
+      let aliveCount = 0;
+      let totalHp = 0;
+      let maxHpSum = 0;
+      for (const h of this.missionHostileNPCs) {
+        if (!h?.npc) continue;
+        const npc = h.npc;
+        maxHpSum += npc.maxHealth || 60;
+        if (h.ring) {
+          h.ring.visible = !npc.dead;
+          h.ring.position.set(npc.position.x, 0.14, npc.position.z);
+        }
+        if (npc.dead) {
+          if (h.lastHp > 0) {
+            const delta = h.lastHp;
+            h.lastHp = 0;
+            this.mission.reportTargetDamage(delta);
+          }
+        } else {
+          aliveCount++;
+          totalHp += Math.max(0, npc.health || 0);
+          if (npc.health < h.lastHp) {
+            const delta = h.lastHp - npc.health;
+            h.lastHp = npc.health;
+            this.mission.reportTargetDamage(delta);
+          }
+          if (!targetPos) targetPos = npc.position;
+        }
+      }
+      if (curObj?.type === 'assassinate') {
+        this.hud?.updateMissionTarget?.(curObj.label || 'ELIMINATE TARGETS', totalHp, Math.max(1, maxHpSum), aliveCount > 0);
+        if (aliveCount === 0) targetDestroyed = true;
+      }
+    }
+
+    const prevIdx = this.mission.state.index;
     const status = this.mission.update(dt, this.getFocusPosition(), {
       inVehicle: this.playerState.inVehicle,
       inBoat: this.playerState.inBoat,
@@ -3641,6 +4583,8 @@ export class GameApp {
       vehicleId: this.playerCar?.userData?.defId || null,
       playerHealth: this.playerState.health,
       wantedLevel: wantedSystem.getLevel(),
+      targetPosition: targetPos,
+      targetDestroyed,
     });
     if (status && status.status === 'completed') {
       this.finishMission();
@@ -3651,6 +4595,9 @@ export class GameApp {
       return;
     }
     if (this.mission.isActive()) {
+      if (this.mission.state.index !== prevIdx) {
+        this._setupMissionEncounterForObjective();
+      }
       this.hud.updateMission(this.mission);
       const pos = this.getFocusPosition();
       const obj = this.mission.getCurrentObjective();
@@ -3975,8 +4922,11 @@ export class GameApp {
       const modalOpen = Boolean(
         this.mapSystem?.isVisible?.()
         || this.settings?.isVisible?.()
+        || this.miniGameSystem?.isActive?.()
+        || (this.ui.phoneScreen && !this.ui.phoneScreen.classList.contains('hidden'))
         || !this.ui.complete.classList.contains('hidden')
         || (this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden'))
+        || (this.ui.safehouseTerminalScreen && !this.ui.safehouseTerminalScreen.classList.contains('hidden'))
         || (this.ui.activitiesScreen && !this.ui.activitiesScreen.classList.contains('hidden'))
         || (this.ui.missionBriefScreen && !this.ui.missionBriefScreen.classList.contains('hidden')),
       );
@@ -3988,6 +4938,10 @@ export class GameApp {
         this.weaponWheel.update(dt, gp);
       }
       let simScale = this.timeScale || 1.0;
+      if (this._stuntSlowMoTimer > 0) {
+        this._stuntSlowMoTimer = Math.max(0, this._stuntSlowMoTimer - dt);
+        simScale = Math.min(simScale, 0.45);
+      }
       if (this.combat && this.combat.hitstopTimer > 0) {
         this.combat.hitstopTimer = Math.max(0, this.combat.hitstopTimer - dt);
         simScale = 0.04;
@@ -4231,8 +5185,28 @@ export class GameApp {
           const bonus = this.carState.lastStuntReward;
           this.carState.lastStuntReward = 0;
           this.economy.addCash(bonus, 'stunt');
-          this.playerState.cash = this.economy.getCash();
-          this.hud.toast(`STUNT JUMP · +$${bonus}`);
+          const ramps = this.worldBuilder?.getStuntRamps?.() || [];
+          let uniqueRamp = null;
+          let bestDist = 28;
+          for (const r of ramps) {
+            const d = Math.hypot(this.playerCar.position.x - r.x, this.playerCar.position.z - r.z);
+            if (d < bestDist) {
+              bestDist = d;
+              uniqueRamp = r;
+            }
+          }
+          if (uniqueRamp && !this.completedStuntJumps.has(uniqueRamp.id)) {
+            this.completedStuntJumps.add(uniqueRamp.id);
+            const uCash = uniqueRamp.bonusCash || 500;
+            this.economy.addCash(uCash, `stunt-unique:${uniqueRamp.id}`);
+            this._stuntSlowMoTimer = 0.55;
+            this.playerState.cash = this.economy.getCash();
+            this.hud.toast(`UNIQUE STUNT JUMP · ${uniqueRamp.name.toUpperCase()} (+$${bonus + uCash})`);
+            this.saveGame();
+          } else {
+            this.playerState.cash = this.economy.getCash();
+            this.hud.toast(`STUNT JUMP · +$${bonus}`);
+          }
           if (this.cameraController) this.cameraController.addShake(0.28, 0.22);
         }
       } else if (this.playerState.inBoat) {
@@ -4353,7 +5327,41 @@ export class GameApp {
     if (this.mapSystem && this.running && !this.paused) {
       const newlyFound = this.mapSystem.checkDiscoveryNear(focus.x, focus.z);
       if (newlyFound && newlyFound.length > 0) {
-        this.hud.toast(`DISCOVERED · ${newlyFound[0].name.toUpperCase()}`);
+        const discoverables = this.mapSystem.getDiscoverables();
+        for (let i = 0; i < newlyFound.length; i++) {
+          const loc = newlyFound[i];
+          let rewardPaid = 0;
+          if ((loc.reward || 0) > 0 && this.economy) {
+            const res = this.economy.rewardOnce(`discovery:${loc.id}`, loc.reward, { reason: `discovery:${loc.id}` });
+            if (res.granted) rewardPaid = res.amount;
+          }
+          let districtBonus = false;
+          if (loc.district && this.economy) {
+            const sameDist = discoverables.filter((d) => d.district === loc.district);
+            if (sameDist.length > 0 && sameDist.every((d) => d.discovered)) {
+              const bRes = this.economy.rewardOnce(`discovery:district:${loc.district}`, 400, { reason: `district-complete:${loc.district}` });
+              if (bRes.granted) districtBonus = true;
+            }
+          }
+          this.playerState.cash = this.economy.getCash();
+          eventBus.emit('journal:discovered', {
+            locationId: loc.id,
+            name: loc.name,
+            district: loc.district || 'SOLARA BAY',
+            reward: rewardPaid + (districtBonus ? 400 : 0),
+            districtBonus,
+          });
+          audio.playBeep(720, 'triangle', 0.12);
+          if (districtBonus) {
+            this.hud.toast(`DISTRICT SURVEYED · ${loc.district} (+$${rewardPaid + 400})`);
+          } else if (rewardPaid > 0) {
+            this.hud.toast(`DISCOVERED · ${loc.name.toUpperCase()} (+$${rewardPaid})`);
+          } else {
+            this.hud.toast(`DISCOVERED · ${loc.name.toUpperCase()}`);
+          }
+        }
+        if (this.mapSystem.isVisible()) this.mapSystem.renderJournalPanel();
+        this.saveGame();
       }
     }
     if (this.audioManager) {
@@ -4366,7 +5374,13 @@ export class GameApp {
     }
     if (this._shopPreviewMode && this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden') && this.renderer?.camera) {
       // Live 3D Shop / Wardrobe Showcase Orbit Camera
-      this._shopOrbitAngle += dt * 0.42;
+      if (!this._shopOrbitDrag) {
+        if (this._shopOrbitGraceTimer > 0) {
+          this._shopOrbitGraceTimer = Math.max(0, this._shopOrbitGraceTimer - dt);
+        } else {
+          this._shopOrbitAngle += dt * 0.42;
+        }
+      }
       const isWardrobe = this._shopPreviewMode === 'wardrobe' || !this.playerCar?.visible;
       const subject = isWardrobe ? this.player : this.playerCar;
       if (subject) {
@@ -4435,13 +5449,64 @@ export class GameApp {
         this._projVec.set(tx, ty, tz).project(this.renderer.camera);
         let sx = (this._projVec.x * 0.5 + 0.5) * 100;
         let sy = (-this._projVec.y * 0.5 + 0.5) * 100;
+        let offscreenDir = null;
         if (this._projVec.z > 1) {
-          sx = 100 - sx;
+          sx = clamp(100 - sx, 8, 92);
           sy = 82;
+          offscreenDir = 'behind';
+        } else if (sx < 8) {
+          offscreenDir = 'left';
+        } else if (sx > 92) {
+          offscreenDir = 'right';
         }
-        this.hud.updateObjectiveWaypoint({ distanceMeters: distM, screenX: sx, screenY: sy, visible: distM > 6 });
+        this.hud.updateObjectiveWaypoint({ distanceMeters: distM, screenX: sx, screenY: sy, visible: distM > 6, offscreenDir });
       } else {
         this.hud.updateObjectiveWaypoint({ distanceMeters: null, visible: false });
+      }
+
+      if (this.hud?.updateEnemyTelegraph) {
+        let bestUnit = null;
+        let bestIsFinisher = false;
+        let bestDist = 16;
+        const onFoot = !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane;
+        if (onFoot && this.police?.getUnits) {
+          const units = this.police.getUnits();
+          for (let i = 0; i < units.length; i++) {
+            const u = units[i];
+            if (!u || !u.mesh?.visible || u.state === 'idle' || u.state === 'cooldown') continue;
+            const d = Math.hypot(u.mesh.position.x - focus.x, u.mesh.position.z - focus.z);
+            const isFin = (u.stagger || 0) >= 85 && d <= 4.5;
+            const isTel = Boolean(u.telegraphActive) && d <= 14;
+            const hasStagger = (u.stagger || 0) > 10 && d <= 14;
+            if ((isFin || isTel || hasStagger) && ((isFin && !bestIsFinisher) || d < bestDist)) {
+              bestDist = d;
+              bestUnit = u;
+              bestIsFinisher = isFin;
+            }
+          }
+        }
+        if (bestUnit) {
+          this._projVec.set(bestUnit.mesh.position.x, (bestUnit.mesh.position.y || 0) + 2.15, bestUnit.mesh.position.z).project(this.renderer.camera);
+          if (this._projVec.z < 1 && Math.abs(this._projVec.x) <= 1.05 && Math.abs(this._projVec.y) <= 1.05) {
+            const tx = (this._projVec.x * 0.5 + 0.5) * 100;
+            const ty = (-this._projVec.y * 0.5 + 0.5) * 100;
+            const telText = bestIsFinisher
+              ? '◆ FINISHER READY'
+              : (bestUnit.telegraphActive ? '! INCOMING' : `STAGGER ${Math.round(bestUnit.stagger || 0)}%`);
+            this.hud.updateEnemyTelegraph({
+              visible: true,
+              text: telText,
+              finisher: bestIsFinisher,
+              stagger: bestUnit.stagger || 0,
+              screenX: tx,
+              screenY: ty,
+            });
+          } else {
+            this.hud.updateEnemyTelegraph({ visible: false });
+          }
+        } else {
+          this.hud.updateEnemyTelegraph({ visible: false });
+        }
       }
     }
     // Update THREE.LOD hero structures and parked vehicle LODs against active camera

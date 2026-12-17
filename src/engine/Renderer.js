@@ -353,10 +353,56 @@ export class Renderer {
   }
 
   setAnimationLoop(callback) {
-    this.renderer.setAnimationLoop(callback);
+    this._swLoopToken = (this._swLoopToken || 0) + 1;
+    if (this._swLoopTimer) {
+      window.clearTimeout(this._swLoopTimer);
+      this._swLoopTimer = null;
+    }
+    if (!this.isSoftwareGl) {
+      this.renderer.setAnimationLoop(callback);
+      return;
+    }
+    this.renderer.setAnimationLoop(null);
+    if (!callback) return;
+    const token = this._swLoopToken;
+    const afterDraw = (next) => {
+      if (this._swLoopToken !== token || this.contextLost) return;
+      const gl = this.renderer?.getContext?.();
+      const sync = gl && typeof gl.fenceSync === 'function' ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+      if (sync && gl) {
+        gl.flush();
+        const poll = () => {
+          if (this._swLoopToken !== token || this.contextLost) {
+            try { gl.deleteSync(sync); } catch {}
+            return;
+          }
+          const state = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+          if (state === gl.UNSIGNALED) {
+            this._swLoopTimer = window.setTimeout(poll, 5);
+          } else {
+            try { gl.deleteSync(sync); } catch {}
+            this._swLoopTimer = window.setTimeout(next, 60);
+          }
+        };
+        this._swLoopTimer = window.setTimeout(poll, 5);
+      } else {
+        this._swLoopTimer = window.setTimeout(next, 60);
+      }
+    };
+    const tick = () => {
+      if (this._swLoopToken !== token) return;
+      callback(performance.now());
+      afterDraw(tick);
+    };
+    this._swLoopTimer = window.setTimeout(tick, 16);
   }
 
   dispose() {
+    this._swLoopToken = (this._swLoopToken || 0) + 1;
+    if (this._swLoopTimer) {
+      window.clearTimeout(this._swLoopTimer);
+      this._swLoopTimer = null;
+    }
     window.clearTimeout(this._contextRecoveryTimer);
     if (this.canvas) {
       this.canvas.removeEventListener('webglcontextlost', this._onContextLost);

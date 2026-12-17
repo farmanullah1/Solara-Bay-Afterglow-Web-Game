@@ -31,9 +31,11 @@ const ROOM_CONFIGS = {
     exitSpot: [0, 0, 6.0],
     station: { x: -3.2, z: -3.6, action: 'save', label: 'REST & SAVE PROGRESS' },
     extraStation: { x: 3.4, z: -3.6, action: 'wardrobe', label: 'OPEN WARDROBE & OUTFITS' },
+    terminalStation: { x: 3.4, z: 0.4, action: 'terminal', label: 'OPEN LOFT TERMINAL' },
     props: [
       { kind: 'bed', x: -3.6, z: -3.6, hx: 1.4, hz: 1.8, color: 0xf0a68b },
-      { kind: 'lounge', x: 3.4, z: -1.5, hx: 1.8, hz: 1.1, color: 0x3b6e84 },
+      { kind: 'lounge', x: 3.4, z: -1.8, hx: 1.5, hz: 0.9, color: 0x3b6e84 },
+      { kind: 'desk', x: 3.4, z: 0.4, hx: 0.85, hz: 0.55, color: 0x243b5a },
     ],
   },
   'interior.shop': {
@@ -47,6 +49,7 @@ const ROOM_CONFIGS = {
     spawn: [0, 0, 3.8],
     exitSpot: [0, 0, 5.1],
     station: { x: 0, z: -3.2, action: 'shop', label: 'BROWSE ARMORY & GEAR' },
+    extraStation: { x: 4.4, z: -2.0, action: 'shooting-range', label: 'TIMED SHOOTING RANGE' },
     props: [
       { kind: 'counter', x: 0, z: -3.6, hx: 3.8, hz: 0.75, color: 0x243b5a },
       { kind: 'rack', x: -5.2, z: -0.5, hx: 0.6, hz: 2.8, color: 0xffbd91 },
@@ -63,9 +66,46 @@ const ROOM_CONFIGS = {
     spawn: [0, 0, 6.2],
     exitSpot: [0, 0, 8.0],
     station: { x: 0, z: -5.2, action: 'mission', label: 'SPEAK WITH CONTACT' },
+    extraStation: { x: 6.2, z: 1.8, action: 'arcade', label: 'PLAY 1985 ARCADE CABINET' },
     props: [
       { kind: 'stage', x: 0, z: -6.4, hx: 5.5, hz: 1.6, color: 0xa88bc9 },
       { kind: 'counter', x: -6.8, z: 0.5, hx: 1.0, hz: 3.5, color: 0xff7fa8 },
+    ],
+  },
+  'interior.palm-mall': {
+    title: 'Palm Mall',
+    width: 24,
+    depth: 22,
+    height: 6.8,
+    floorColor: 0x241934,
+    wallColor: 0x3b486b,
+    accentColor: 0xff5fd2,
+    spawn: [0, 0, 7.6],
+    exitSpot: [0, 0, 9.6],
+    station: { x: -4.8, z: -4.0, action: 'arcade', label: 'PLAY STAR VIPER ARCADE' },
+    extraStation: { x: 5.2, z: -4.0, action: 'rc-course', label: 'RACE HIDDEN RC CAR COURSE' },
+    terminalStation: { x: 0, z: -6.8, action: 'wardrobe', label: 'PALM MALL BOUTIQUE' },
+    props: [
+      { kind: 'counter', x: -7.5, z: -4.5, hx: 1.2, hz: 2.2, color: 0x00f0ff },
+      { kind: 'stage', x: 6.2, z: -6.5, hx: 3.6, hz: 1.4, color: 0xff5fd2 },
+      { kind: 'lounge', x: 0, z: 0.5, hx: 1.8, hz: 1.1, color: 0xffbd91 },
+    ],
+  },
+  'interior.sals-bar': {
+    title: "Sal's Edge Bar",
+    width: 16,
+    depth: 14,
+    height: 4.8,
+    floorColor: 0x2a1d19,
+    wallColor: 0x4b2f28,
+    accentColor: 0xffb347,
+    spawn: [0, 0, 4.4],
+    exitSpot: [0, 0, 6.0],
+    station: { x: 0, z: -3.2, action: 'mission', label: 'SPEAK WITH SAL BELLINI' },
+    extraStation: { x: -4.8, z: 0.2, action: 'arcade', label: 'PLAY BARTOP ARCADE' },
+    props: [
+      { kind: 'counter', x: 0, z: -4.2, hx: 4.4, hz: 0.85, color: 0x6e432b },
+      { kind: 'lounge', x: 4.8, z: 1.0, hx: 1.4, hz: 1.2, color: 0x8f5b58 },
     ],
   },
 };
@@ -81,6 +121,7 @@ export class InteriorManager {
     this.bounds = null;
     this.station = null;
     this.extraStation = null;
+    this.terminalStation = null;
     this.exitSpot = null;
     this._savedFog = null;
     this.playerRef = null;
@@ -135,6 +176,9 @@ export class InteriorManager {
     if (this.extraStation && Math.hypot(pos.x - this.extraStation.x, pos.z - this.extraStation.z) < 3.0) {
       return { action: this.extraStation.action, label: this.extraStation.label, key: 'E' };
     }
+    if (this.terminalStation && Math.hypot(pos.x - this.terminalStation.x, pos.z - this.terminalStation.z) < 2.8) {
+      return { action: this.terminalStation.action, label: this.terminalStation.label, key: 'E' };
+    }
     return null;
   }
 
@@ -160,6 +204,7 @@ export class InteriorManager {
     };
     this.station = { ...cfg.station };
     this.extraStation = cfg.extraStation ? { ...cfg.extraStation } : null;
+    this.terminalStation = cfg.terminalStation ? { ...cfg.terminalStation } : null;
     this.exitSpot = [...cfg.exitSpot];
 
     if (this.worldGroup) this.worldGroup.visible = false;
@@ -238,6 +283,19 @@ export class InteriorManager {
       group.add(extraRing);
     }
 
+    if (cfg.terminalStation) {
+      const termMat = new THREE.MeshStandardMaterial({
+        color: 0x5eead4,
+        emissive: 0x5eead4,
+        emissiveIntensity: 1.4,
+        roughness: 0.25,
+      });
+      const termRing = new THREE.Mesh(new THREE.RingGeometry(0.78, 1.05, 24), termMat);
+      termRing.rotation.x = -Math.PI / 2;
+      termRing.position.set(cfg.terminalStation.x, 0.03, cfg.terminalStation.z);
+      group.add(termRing);
+    }
+
     const exitMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0x5eead4,
@@ -279,6 +337,7 @@ export class InteriorManager {
     this.bounds = null;
     this.station = null;
     this.extraStation = null;
+    this.terminalStation = null;
     this.exitSpot = null;
 
     return prevEntrance

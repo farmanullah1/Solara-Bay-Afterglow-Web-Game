@@ -131,8 +131,10 @@ export class SettingsSystem {
       cameraVehicleDistance: 100,
       gamepadDeadzone: 16,
       gamepadSensitivity: 100,
+      adsMode: 'hold',
       keybindings: null,
       visualIntensity: 100,
+      retroFilter: 'full',
     };
     this._listeningAction = null;
 
@@ -366,6 +368,12 @@ export class SettingsSystem {
       this.save();
     });
 
+    on(this.ui.selectRetroFilter, 'change', (e) => {
+      this.settings.retroFilter = ['full', 'subtle', 'off'].includes(e.target.value) ? e.target.value : 'full';
+      this._applyRetroFilter();
+      this.save();
+    });
+
     // Audio (8 independent buses)
     const bindBusSlider = (slider, label, prop) => {
       on(slider, 'input', (e) => {
@@ -481,6 +489,12 @@ export class SettingsSystem {
       this.settings.cameraVehicleDistance = parseInt(e.target.value, 10);
       if (this.ui.settingCamVehicleDist) this.ui.settingCamVehicleDist.textContent = `${this.settings.cameraVehicleDistance}%`;
       this._applyCameraSettings();
+      this.save();
+    });
+
+    on(this.ui.selectAdsMode, 'change', (e) => {
+      this.settings.adsMode = e.target.value === 'toggle' ? 'toggle' : 'hold';
+      this._applyAdsMode();
       this.save();
     });
 
@@ -618,6 +632,7 @@ export class SettingsSystem {
     if (this.ui.toggleMotionBlur) this.ui.toggleMotionBlur.checked = Boolean(s.motionBlurEnabled);
     if (this.ui.toggleDof) this.ui.toggleDof.checked = Boolean(s.dofEnabled);
     if (this.ui.toggleTelemetryHud) this.ui.toggleTelemetryHud.checked = Boolean(s.telemetryHud);
+    if (this.ui.selectRetroFilter) this.ui.selectRetroFilter.value = s.retroFilter || 'full';
 
     if (this.ui.sliderVolumeMaster) this.ui.sliderVolumeMaster.value = String(s.volumeMaster ?? 100);
     if (this.ui.settingVolumeMaster) this.ui.settingVolumeMaster.textContent = `${s.volumeMaster ?? 100}%`;
@@ -656,6 +671,7 @@ export class SettingsSystem {
     if (this.ui.settingCamShake) this.ui.settingCamShake.textContent = `${s.cameraShake ?? 100}%`;
     if (this.ui.sliderCamVehicleDist) this.ui.sliderCamVehicleDist.value = String(s.cameraVehicleDistance ?? 100);
     if (this.ui.settingCamVehicleDist) this.ui.settingCamVehicleDist.textContent = `${s.cameraVehicleDistance ?? 100}%`;
+    if (this.ui.selectAdsMode) this.ui.selectAdsMode.value = s.adsMode === 'toggle' ? 'toggle' : 'hold';
     if (this.ui.sliderVisualIntensity) this.ui.sliderVisualIntensity.value = String(s.visualIntensity ?? 100);
     if (this.ui.settingVisualIntensity) this.ui.settingVisualIntensity.textContent = `${s.visualIntensity ?? 100}%`;
     if (this.ui.sliderGamepadDeadzone) this.ui.sliderGamepadDeadzone.value = String(s.gamepadDeadzone ?? 16);
@@ -742,9 +758,23 @@ export class SettingsSystem {
     this._applyUiScale();
     this._applyDifficulty();
     this._applyCameraSettings();
+    this._applyAdsMode();
     this._applyGamepadSettings();
     this._applyKeybindings();
     this._applyVisualIntensity();
+    this._applyRetroFilter();
+  }
+
+  _applyRetroFilter() {
+    if (typeof document !== 'undefined' && document.body && document.body.dataset) {
+      document.body.dataset.retroFilter = this.settings.retroFilter || 'full';
+    }
+  }
+
+  _applyAdsMode() {
+    if (this.app && typeof this.app.setAdsMode === 'function') {
+      this.app.setAdsMode(this.settings.adsMode === 'toggle' ? 'toggle' : 'hold');
+    }
   }
 
   _applyGamepadSettings() {
@@ -1041,6 +1071,9 @@ export class SettingsSystem {
   }
 
   show() {
+    if (this.app?.ui?.pause && !this.app.ui.pause.classList.contains('hidden')) {
+      this.app.resumeGame();
+    }
     if (this.app && this.app.mapSystem && this.app.mapSystem.isVisible()) {
       this.app.mapSystem.hide();
     }
