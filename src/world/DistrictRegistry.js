@@ -159,12 +159,13 @@ export const CORAL_KEY_ISLANDS = [
 export const BOAT_LAUNCH_ZONES = [
   { id: 'launch.marina-pier', name: 'Marina Pier Slip', x: -122, z: -28, hx: 14, hz: 14 },
   { id: 'launch.beach-ramp', name: 'Crescent Beach Launch', x: -123, z: 58, hx: 14, hz: 12 },
+  { id: 'launch.coral-villa-slip', name: 'Coral Villa Boat Slip', x: -174, z: 36, hx: 10, hz: 10 },
 ];
 
 export const INTERIOR_ENTRANCES = [
   {
     id: 'interior.garage',
-    name: 'Marina Auto Works',
+    name: "Sal's Auto Works",
     pos: [-45, 0, 2],
     exitPos: [-45, 0, 6.2],
     exitYaw: 0,
@@ -173,7 +174,7 @@ export const INTERIOR_ENTRANCES = [
   },
   {
     id: 'interior.safehouse',
-    name: 'Marina Loft',
+    name: 'Ocean Mirage Loft',
     pos: [-110, 0, 30],
     exitPos: [-105, 0, 30],
     exitYaw: Math.PI / 2,

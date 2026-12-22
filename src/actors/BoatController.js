@@ -152,3 +152,43 @@ export class BoatController {
     this.mesh.rotation.z = lerp(this.mesh.rotation.z, -this.state.steer * speedRatio * 0.22, clamp(dt * 5, 0, 1));
   }
 }
+
+export function resolveBoatExitPosition(boatPos, worldBuilder = null) {
+  const bx = Number(boatPos?.x) || -131;
+  const bz = Number(boatPos?.z) || 0;
+
+  // Coral Villa eastern timber boat slip (-174, 36)
+  if (Math.abs(bx - (-174)) <= 13 && Math.abs(bz - 36) <= 13) {
+    return { x: -175.5, y: 0.48, z: 36, zone: 'coral-villa-dock' };
+  }
+
+  // Disembark onto nearest offshore Coral Key island shoreline if nearby
+  let bestIsland = null;
+  let bestDist = Infinity;
+  for (const isl of CORAL_KEY_ISLANDS) {
+    const d = Math.hypot(bx - isl.x, bz - isl.z);
+    if (d <= Math.max(isl.rx, isl.rz) + 12 && d < bestDist) {
+      bestDist = d;
+      bestIsland = isl;
+    }
+  }
+  if (bestIsland) {
+    const dx = bx - bestIsland.x;
+    const dz = bz - bestIsland.z;
+    const ang = Math.atan2(dz, dx);
+    const lx = bestIsland.x + Math.cos(ang) * bestIsland.rx * 0.55;
+    const lz = bestIsland.z + Math.sin(ang) * bestIsland.rz * 0.55;
+    const ly = typeof worldBuilder?.groundHeightAt === 'function'
+      ? Math.max(0.15, worldBuilder.groundHeightAt(lx, lz))
+      : bestIsland.height * 0.6;
+    return { x: lx, y: ly, z: lz, zone: bestIsland.id };
+  }
+
+  // Default mainland boardwalk promenade
+  return {
+    x: clamp(bx + 12, -118, -104),
+    y: 0,
+    z: clamp(bz, -110, 110),
+    zone: 'mainland',
+  };
+}

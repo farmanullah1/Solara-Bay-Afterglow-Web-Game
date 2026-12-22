@@ -2,9 +2,49 @@ import * as THREE from 'three';
 import { clamp, lerp } from '../engine/Time.js';
 import { AnimationGraph } from './AnimationGraph.js';
 import { audio } from '../audio/AudioSystem.js';
-import { makeHumanoid as makeSkeletonHumanoid, outfitFromSaveRecord, createContactShadowDisc } from './CharacterModel.js';
+import { makeHumanoid as makeSkeletonHumanoid, createContactShadowDisc } from './CharacterModel.js';
 import { MOVEMENT_CONFIG, mergeMovementConfig } from '../data/movement-config.js';
 import { RaycastVehicleController } from './RaycastVehicleController.js';
+import { getPaintFinishDef, getWindowTintDef } from '../data/economy/customization-catalog.js';
+
+export function computeWetGripScale(wetness = 0) {
+  const w = Math.max(0, Math.min(1, Number(wetness) || 0));
+  if (w <= 0.25) return 1.0;
+  const t = (w - 0.25) / 0.75;
+  return 1.0 - t * 0.24;
+}
+
+const STRIPE_HEX_MAP = Object.freeze({
+  cyan: 0x00f0ff,
+  gold: 0xffb347,
+  magenta: 0xff3fa4,
+});
+const UNDERGLOW_HEX_MAP = Object.freeze({
+  cyan: 0x00f0ff,
+  magenta: 0xff3fa4,
+  amber: 0xffb347,
+  emerald: 0x4ade80,
+});
+let _underglowGlowTex = null;
+function getUnderglowTexture() {
+  if (_underglowGlowTex || typeof document === 'undefined') return _underglowGlowTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const grad = ctx.createRadialGradient(64, 64, 16, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255,255,255,0.85)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.38)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _underglowGlowTex = tex;
+  return tex;
+}
 
 const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
@@ -26,13 +66,7 @@ const _moveAxes = { forward: 0, right: 0 };
 const _dodgeFallback = new THREE.Vector3();
 
 const expBlend = (rate, dt) => 1 - Math.exp(-Math.max(0, rate) * Math.max(0, dt));
-const lerpAngle = (a, b, t) => {
-  const d = ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-  return a + d * t;
-};
-
 export function makeHumanoid(clothing = 0x315c67, isPlayer = false, outfitId = 'outfit.default', faceVariant = 'face.default') {
-  const outfit = outfitFromSaveRecord({ outfitId });
   const group = makeSkeletonHumanoid(outfitId, faceVariant, isPlayer);
   if (typeof clothing === 'number') {
     const top = group.userData.rig && group.userData.rig.chest;
@@ -80,16 +114,18 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
 
   const paint = new THREE.MeshPhysicalMaterial({
     color,
-    roughness: 0.16,
-    metalness: 0.52,
+    roughness: 0.14,
+    metalness: 0.56,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.07,
+    clearcoatRoughness: 0.05,
     reflectivity: 1.0,
     ior: 1.5,
+    envMapIntensity: 1.25,
   });
 
   const wheels = [];
   const wheelSteerPivots = [];
+  const rimMeshes = [];
   const headlightMats = [];
   const taillightMats = [];
   const paintMeshes = [];
@@ -97,7 +133,7 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
   if (isBike) {
     // 2-wheel coastal motorcycle with front fork steering pivot, fuel tank, seat & exhaust
     const frameMat = mat(0x20262e, 0.48, 0.52);
-    const chromeMat = mat(0xd2dde8, 0.16, 0.90);
+    const chromeMat = mat(0xdce6f0, 0.12, 0.96, { envMapIntensity: 1.35 });
     const frame = new THREE.Mesh(makeExtrudedBoxGeometry(0.28, 0.36, 1.38, 0.06, 0.025), frameMat);
     frame.position.set(0, 0.54, 0);
     frame.castShadow = true;
@@ -214,7 +250,7 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
   const bodyY = isGolfCart ? 0.58 : (isFlatbed ? 0.78 : (isVan ? 0.92 : (isSport ? 0.68 : 0.76)));
 
   const trimMat = mat(0x192029, 0.82, 0.16);
-  const chromeMat = mat(0xcfd8e2, 0.18, 0.88);
+  const chromeMat = mat(0xdce6f0, 0.12, 0.96, { envMapIntensity: 1.35 });
   const rotorMat = mat(0x6e7884, 0.36, 0.78);
 
   const body = new THREE.Mesh(makeExtrudedBoxGeometry(bodyW, bodyH, bodyL, 0.16, 0.055), paint);
@@ -254,10 +290,11 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
 
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: police ? 0x1d2834 : 0x5c8b99,
-    roughness: 0.10,
-    metalness: 0.22,
+    roughness: 0.08,
+    metalness: 0.28,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.35,
     transparent: true,
     opacity: 0.84,
   });
@@ -384,7 +421,9 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
       wheelPivot.add(wheel);
       const hub = new THREE.Mesh(rimGeo, chromeMat);
       hub.rotation.z = Math.PI / 2;
+      hub.userData.baseRadius = wheelRadius;
       wheelPivot.add(hub);
+      rimMeshes.push(hub);
       const rotor = new THREE.Mesh(rotorGeo, rotorMat);
       rotor.rotation.z = Math.PI / 2;
       wheelPivot.add(rotor);
@@ -440,11 +479,14 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
   group.userData.baseColor = color;
   group.userData.contactShadow = contactShadow;
   group.userData.wheels = wheels;
+  group.userData.rimMeshes = rimMeshes;
   group.userData.wheelSteerPivots = wheelSteerPivots;
   group.userData.paintMeshes = paintMeshes;
+  group.userData.bodyDims = { w: bodyW, h: bodyH, l: bodyL, y: bodyY };
   group.userData.bodyMesh = body;
   group.userData.hoodMesh = hood;
   group.userData.glassMesh = cabin;
+  group.userData.plateMesh = plate;
   group.userData.headlightMats = headlightMats;
   group.userData.taillightMats = taillightMats;
   group.userData.driverDoorPivot = driverDoorPivot;
@@ -453,6 +495,241 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
   group.userData.doorAngle = 0;
   group.userData.doorHoldTimer = 0;
   return group;
+}
+
+export function applyPlateTextureToVehicle(mesh, plateText = 'PALM 85', maxAnisotropy = 4) {
+  const target = mesh?.userData?.lod0 || mesh;
+  const plateMesh = target?.userData?.plateMesh || mesh?.userData?.plateMesh;
+  if (!plateMesh || !plateMesh.material) return false;
+  const text = String(plateText || 'PALM 85').toUpperCase().slice(0, 7) || 'PALM 85';
+  plateMesh.userData.plateText = text;
+  if (typeof document === 'undefined') return true;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+
+  ctx.fillStyle = '#f6efe0';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = '#ff6b35';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(6, 6, 244, 116);
+  ctx.fillStyle = '#0c8a88';
+  ctx.fillRect(10, 10, 236, 24);
+  ctx.fillStyle = '#fff5e6';
+  ctx.font = '700 14px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('PALM MIRAGE · 85', 128, 22);
+  ctx.fillStyle = '#112233';
+  ctx.font = '900 44px monospace';
+  ctx.fillText(text, 128, 78);
+
+  if (plateMesh.userData.plateTexture && typeof plateMesh.userData.plateTexture.dispose === 'function') {
+    plateMesh.userData.plateTexture.dispose();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, Math.max(1, Number(maxAnisotropy) || 4));
+  tex.needsUpdate = true;
+  plateMesh.userData.plateTexture = tex;
+  plateMesh.material.map = tex;
+  plateMesh.material.color.setHex(0xffffff);
+  plateMesh.material.needsUpdate = true;
+  return true;
+}
+
+export function applyVehicleStyleToMesh(mesh, style = null) {
+  const target = mesh?.userData?.lod0 || mesh;
+  if (!target || typeof target.add !== 'function') return false;
+  const stripeId = typeof style?.stripeId === 'string' ? style.stripeId : 'none';
+  const underglowId = typeof style?.underglowId === 'string' ? style.underglowId : 'none';
+  const paintFinish = typeof style?.paintFinish === 'string' ? style.paintFinish : 'gloss';
+  const rimStyle = typeof style?.rimStyle === 'string' ? style.rimStyle : 'stock';
+  const spoilerStyle = typeof style?.spoilerStyle === 'string' ? style.spoilerStyle : 'none';
+  const windowTint = typeof style?.windowTint === 'string' ? style.windowTint : 'clear';
+  const hornTone = typeof style?.hornTone === 'string' ? style.hornTone : 'stock';
+
+  // Apply paint finish (gloss / metallic / matte / pearl) across body paint materials
+  const finishDef = getPaintFinishDef(paintFinish);
+  if (Array.isArray(target.userData?.paintMeshes)) {
+    for (const pm of target.userData.paintMeshes) {
+      const m = pm?.material;
+      if (!m || !m.isMeshPhysicalMaterial) continue;
+      m.roughness = finishDef.roughness;
+      m.metalness = finishDef.metalness;
+      m.clearcoat = finishDef.clearcoat;
+      m.clearcoatRoughness = finishDef.clearcoatRoughness;
+      m.envMapIntensity = finishDef.envMapIntensity !== undefined ? finishDef.envMapIntensity : 1.25;
+      m.needsUpdate = true;
+    }
+  }
+
+  // Apply window tint level & metallic mirror sheen
+  const tintDef = getWindowTintDef(windowTint);
+  const glassMat = target.userData?.glassMesh?.material;
+  if (glassMat) {
+    glassMat.color.setHex(tintDef.color);
+    glassMat.opacity = tintDef.opacity;
+    glassMat.roughness = tintDef.roughness;
+    glassMat.metalness = tintDef.metalness;
+    glassMat.needsUpdate = true;
+  }
+
+  // Apply custom wheel rim style (color/metalness + visual profile scale)
+  if (Array.isArray(target.userData?.rimMeshes) && target.userData.rimMeshes.length > 0) {
+    const rimPalette = {
+      stock: { color: 0xdce6f0, roughness: 0.12, metalness: 0.96, scale: 1.0 },
+      'five-spoke': { color: 0xeef5fc, roughness: 0.08, metalness: 0.98, scale: 1.08 },
+      'deep-dish': { color: 0xe3b857, roughness: 0.18, metalness: 0.92, scale: 1.12 },
+      wire: { color: 0xcbd5e1, roughness: 0.14, metalness: 0.95, scale: 1.04 },
+      'turbo-fan': { color: 0x1ee2f0, roughness: 0.24, metalness: 0.82, scale: 1.15 },
+    };
+    const rp = rimPalette[rimStyle] || rimPalette.stock;
+    for (const rim of target.userData.rimMeshes) {
+      if (!rim) continue;
+      if (!rim.userData.customRimMat) {
+        rim.material = rim.material.clone();
+        rim.userData.customRimMat = true;
+      }
+      rim.material.color.setHex(rp.color);
+      rim.material.roughness = rp.roughness;
+      rim.material.metalness = rp.metalness;
+      rim.scale.set(rp.scale, 1.0, rp.scale);
+    }
+  }
+
+  // Build / toggle rear spoiler kit on 4-wheel vehicles
+  const dims = target.userData?.bodyDims;
+  if (dims) {
+    let spoilerGroup = target.userData?.spoilerGroup || null;
+    if (spoilerStyle !== 'none') {
+      if (!spoilerGroup) {
+        spoilerGroup = new THREE.Group();
+        spoilerGroup.name = 'custom_spoiler';
+        target.add(spoilerGroup);
+        target.userData.spoilerGroup = spoilerGroup;
+      }
+      while (spoilerGroup.children.length > 0) {
+        const ch = spoilerGroup.children.pop();
+        if (ch.geometry) ch.geometry.dispose();
+        if (ch.material) ch.material.dispose();
+      }
+      const deckY = dims.y + dims.h * 0.5;
+      const deckZ = -(dims.l * 0.45);
+      const wingMat = target.userData.bodyMesh?.material
+        ? target.userData.bodyMesh.material.clone()
+        : new THREE.MeshStandardMaterial({ color: 0x1a2230, roughness: 0.25, metalness: 0.65 });
+      const strutMat = new THREE.MeshStandardMaterial({ color: 0x1a202c, roughness: 0.5, metalness: 0.7 });
+
+      if (spoilerStyle === 'lip') {
+        const lip = new THREE.Mesh(new THREE.BoxGeometry(dims.w * 0.9, 0.08, 0.2), wingMat);
+        lip.position.set(0, deckY + 0.05, deckZ);
+        lip.castShadow = true;
+        spoilerGroup.add(lip);
+      } else if (spoilerStyle === 'street-wing') {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(dims.w * 0.96, 0.07, 0.34), wingMat);
+        blade.position.set(0, deckY + 0.24, deckZ);
+        blade.rotation.x = 0.08;
+        blade.castShadow = true;
+        for (const sx of [-dims.w * 0.28, dims.w * 0.28]) {
+          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.16), strutMat);
+          strut.position.set(sx, deckY + 0.12, deckZ);
+          spoilerGroup.add(strut);
+        }
+        spoilerGroup.add(blade);
+      } else if (spoilerStyle === 'gt-wing') {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(dims.w * 1.12, 0.06, 0.44), wingMat);
+        blade.position.set(0, deckY + 0.44, deckZ - 0.08);
+        blade.rotation.x = 0.14;
+        blade.castShadow = true;
+        for (const sx of [-dims.w * 0.34, dims.w * 0.34]) {
+          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.44, 0.2), strutMat);
+          strut.position.set(sx, deckY + 0.22, deckZ - 0.05);
+          spoilerGroup.add(strut);
+        }
+        for (const ex of [-dims.w * 0.56, dims.w * 0.56]) {
+          const plate = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.26, 0.46), strutMat);
+          plate.position.set(ex, deckY + 0.44, deckZ - 0.08);
+          spoilerGroup.add(plate);
+        }
+        spoilerGroup.add(blade);
+      }
+      spoilerGroup.visible = true;
+    } else if (spoilerGroup) {
+      spoilerGroup.visible = false;
+    }
+  }
+
+  // Ensure twin racing-stripe overlay group
+  let stripeGroup = target.userData?.stripeGroup || null;
+  const stripeHex = STRIPE_HEX_MAP[stripeId] ?? null;
+  if (stripeHex !== null) {
+    if (!stripeGroup) {
+      stripeGroup = new THREE.Group();
+      stripeGroup.name = 'racing_stripes';
+      const sMat = new THREE.MeshStandardMaterial({
+        color: stripeHex,
+        roughness: 0.28,
+        metalness: 0.25,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const hoodL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 4.18), sMat);
+      hoodL.position.set(-0.22, 0.96, 0);
+      const hoodR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 4.18), sMat);
+      hoodR.position.set(0.22, 0.96, 0);
+      const roofL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 1.92), sMat);
+      roofL.position.set(-0.22, 1.49, -0.18);
+      const roofR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 1.92), sMat);
+      roofR.position.set(0.22, 1.49, -0.18);
+      stripeGroup.add(hoodL, hoodR, roofL, roofR);
+      stripeGroup.userData.stripeMat = sMat;
+      target.add(stripeGroup);
+      target.userData.stripeGroup = stripeGroup;
+    } else if (stripeGroup.userData?.stripeMat) {
+      stripeGroup.userData.stripeMat.color.setHex(stripeHex);
+    }
+    stripeGroup.visible = true;
+  } else if (stripeGroup) {
+    stripeGroup.visible = false;
+  }
+
+  // Ensure soft ground-projected neon underglow plane (no PointLight overhead)
+  let underglowMesh = target.userData?.underglowMesh || null;
+  const glowHex = UNDERGLOW_HEX_MAP[underglowId] ?? null;
+  if (glowHex !== null) {
+    if (!underglowMesh) {
+      const geo = new THREE.PlaneGeometry(3.2, 5.6);
+      geo.rotateX(-Math.PI / 2);
+      const glowMat = new THREE.MeshBasicMaterial({
+        color: glowHex,
+        map: getUnderglowTexture(),
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      underglowMesh = new THREE.Mesh(geo, glowMat);
+      underglowMesh.name = 'neon_underglow';
+      underglowMesh.position.set(0, 0.06, 0);
+      target.add(underglowMesh);
+      target.userData.underglowMesh = underglowMesh;
+    } else if (underglowMesh.material) {
+      underglowMesh.material.color.setHex(glowHex);
+    }
+    underglowMesh.visible = true;
+  } else if (underglowMesh) {
+    underglowMesh.visible = false;
+  }
+
+  target.userData.vehicleStyle = { stripeId, underglowId, paintFinish, rimStyle, spoilerStyle, windowTint, hornTone };
+  return true;
 }
 
 export function makeCar(color = 0xd54d46, police = false, defId = 'vehicle.coupe') {
@@ -1382,11 +1659,20 @@ export class CharacterController {
   }
 }
 
+/**
+ * Authoritative Horizontal Vehicle Kinematics & State Controller.
+ * Owns planar velocity, gear torque, drift grip, steering yaw, collision response,
+ * and delegates vertical 4-wheel suspension + ramp launches to RaycastVehicleController
+ * when `this.flags.useRaycastVehicle` is enabled (default: true).
+ */
 export class VehicleController {
-  constructor(mesh, worldBuilder, vehicleDef, physics = null, upgradeBonuses = null) {
+  constructor(mesh, worldBuilder, vehicleDef, physics = null, upgradeBonuses = null, options = {}) {
     this.mesh = mesh;
     this.worldBuilder = worldBuilder;
     this.physics = physics;
+    this.flags = {
+      useRaycastVehicle: options?.useRaycastVehicle !== false,
+    };
     this.baseDef = vehicleDef || {
       id: 'vehicle.coupe',
       class: 'sports-coupe',
@@ -1434,7 +1720,7 @@ export class VehicleController {
       gear: 1,
       rpm: 0,
       groundedWheels: this.def.class === 'motorcycle' ? 2 : 4,
-      raycastSuspended: true,
+      raycastSuspended: this.flags.useRaycastVehicle,
     };
     this.raycastVehicle = new RaycastVehicleController(this.def, this.worldBuilder, this.physics);
     if (upgradeBonuses) this.applyUpgrades(upgradeBonuses);
@@ -1692,7 +1978,7 @@ export class VehicleController {
     forwardSpeed *= Math.exp(-drag * safeDt);
     forwardSpeed = clamp(forwardSpeed, this.def.reverseMax, this.def.maxSpeed * boostMult);
 
-    const baseGrip = (handbrake ? (susp.driftGrip || 2.1) : (susp.lateralGrip || 8.0)) * (1 - wetness * 0.42);
+    const baseGrip = (handbrake ? (susp.driftGrip || 2.1) : (susp.lateralGrip || 8.0)) * computeWetGripScale(wetness);
     lateralSpeed *= Math.exp(-baseGrip * safeDt);
 
     this.state.steer = lerp(this.state.steer, steerInput, expBlend(this.def.steerRate * 1.4, safeDt));
@@ -1796,7 +2082,24 @@ export class VehicleController {
     this.state.rpm = lerp(this.state.rpm || 0, targetRPM, expBlend(10, safeDt));
 
     const accelDelta = (forwardSpeed - prevVel) / Math.max(safeDt, 0.001);
-    const suspOut = this.raycastVehicle.stepSuspension(safeDt, this.mesh.position, this.state.yaw, this.state, accelDelta, lateralSpeed);
+    this.state.raycastSuspended = Boolean(this.flags?.useRaycastVehicle);
+    let suspOut;
+    if (this.flags?.useRaycastVehicle && this.raycastVehicle) {
+      suspOut = this.raycastVehicle.stepSuspension(safeDt, this.mesh.position, this.state.yaw, this.state, accelDelta, lateralSpeed);
+    } else {
+      const groundY = (this.worldBuilder && typeof this.worldBuilder.groundHeightAt === 'function')
+        ? this.worldBuilder.groundHeightAt(this.mesh.position.x, this.mesh.position.z)
+        : 0;
+      this.mesh.position.y = groundY;
+      this.state.verticalVel = 0;
+      this.state.airborne = false;
+      suspOut = {
+        groundedWheels: this.def.class === 'motorcycle' ? 2 : 4,
+        gripFactor: 1.0,
+        targetPitch: 0,
+        targetRoll: 0,
+      };
+    }
     this.state.groundedWheels = this.def.class === 'motorcycle'
       ? Math.min(2, suspOut.groundedWheels)
       : suspOut.groundedWheels;

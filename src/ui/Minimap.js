@@ -2,6 +2,14 @@ import { CITY_LAYOUT } from '../world/RoadNetwork.js';
 
 const ZOOM_LEVELS = [1.0, 1.5, 0.72];
 
+export function computeSpeedTargetZoom(speedMs = 0, inVehicle = false) {
+  if (!inVehicle) return 1.15;
+  const spd = Math.max(0, Math.abs(Number(speedMs) || 0));
+  if (spd <= 6) return 1.1;
+  const t = Math.min(1, (spd - 6) / 32);
+  return 1.1 - t * 0.4; // smoothly zooms from 1.10 down to 0.70 at high speed
+}
+
 export class Minimap {
   constructor(canvas, worldSize, roadGap) {
     this.canvas = canvas;
@@ -12,6 +20,7 @@ export class Minimap {
     this.h = canvas.height;
     this.zoomIndex = 0;
     this.zoom = ZOOM_LEVELS[0];
+    this._manualZoomScale = 1.0;
     this.baseScale = (this.w / this.worldSize) * 1.35;
     this.scale = this.baseScale * this.zoom;
     this.zoomBadge = typeof document !== 'undefined' ? document.getElementById('minimap-zoom-badge') : null;
@@ -19,7 +28,8 @@ export class Minimap {
 
   cycleZoom() {
     this.zoomIndex = (this.zoomIndex + 1) % ZOOM_LEVELS.length;
-    this.zoom = ZOOM_LEVELS[this.zoomIndex];
+    this._manualZoomScale = ZOOM_LEVELS[this.zoomIndex];
+    this.zoom = this._manualZoomScale;
     this.scale = this.baseScale * this.zoom;
     if (this.zoomBadge) this.zoomBadge.textContent = `${this.zoom.toFixed(1)}×`;
     return this.zoom;
@@ -27,9 +37,23 @@ export class Minimap {
 
   setZoom(zoom) {
     const z = Math.max(0.6, Math.min(2.2, Number(zoom) || 1.0));
+    this._manualZoomScale = z;
     this.zoom = z;
     this.scale = this.baseScale * this.zoom;
     if (this.zoomBadge) this.zoomBadge.textContent = `${this.zoom.toFixed(1)}×`;
+  }
+
+  updateDynamicZoom(dt, speedMs = 0, inVehicle = false) {
+    const safeDt = Math.max(0, Math.min(0.1, Number(dt) || 0.016));
+    const target = Math.max(0.6, Math.min(2.0, computeSpeedTargetZoom(speedMs, inVehicle) * this._manualZoomScale));
+    const alpha = 1 - Math.exp(-3.5 * safeDt);
+    this.zoom += (target - this.zoom) * alpha;
+    this.scale = this.baseScale * this.zoom;
+    if (this.zoomBadge) {
+      const label = `${this.zoom.toFixed(1)}×`;
+      if (this.zoomBadge.textContent !== label) this.zoomBadge.textContent = label;
+    }
+    return this.zoom;
   }
 
   draw(buildingCollision, missionState, contactPos, checkpoints, policePos, policeActive, focusPos, focusYaw, _inVehicle, extra = {}) {
@@ -202,6 +226,61 @@ export class Minimap {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('N', nx, ny);
+
+    // Directional rim pips for nearest ready payphone (teal diamond) & Empire vault (amber triangle)
+    const drawRimPip = (positions, color, shape) => {
+      if (!Array.isArray(positions) || positions.length === 0) return;
+      let best = null;
+      let bestD2 = Infinity;
+      for (let i = 0; i < positions.length; i++) {
+        const pt = positions[i];
+        if (!pt) continue;
+        const dx = pt.x - px;
+        const dz = pt.z - pz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          best = pt;
+        }
+      }
+      if (!best) return;
+      // Rotate world delta into screen space matching canvas rotation by yaw
+      const wx = (best.x - px) * s;
+      const wz = (best.z - pz) * s;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      let rx = wx * cosY - wz * sinY;
+      let ry = wx * sinY + wz * cosY;
+      const dist = Math.hypot(rx, ry);
+      const rimR = w * 0.5 - 10;
+      if (dist > rimR) {
+        rx = (rx / dist) * rimR;
+        ry = (ry / dist) * rimR;
+      }
+      ctx.save();
+      ctx.translate(cx + rx, cy + ry);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      if (shape === 'diamond') {
+        ctx.moveTo(0, -4.5);
+        ctx.lineTo(4.5, 0);
+        ctx.lineTo(0, 4.5);
+        ctx.lineTo(-4.5, 0);
+      } else {
+        ctx.moveTo(0, -5);
+        ctx.lineTo(4.5, 3.5);
+        ctx.lineTo(-4.5, 3.5);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+    drawRimPip(extra.payphonePositions, '#5eead4', 'diamond');
+    drawRimPip(extra.vaultPositions, '#ffb347', 'triangle');
+    if (Array.isArray(extra.turfAlerts) && extra.turfAlerts.length > 0) {
+      const hasRaid = extra.turfAlerts.some((a) => a.kind === 'raid');
+      drawRimPip(extra.turfAlerts, hasRaid ? '#ff5f8f' : '#f59e0b', 'diamond');
+    }
 
     // Player arrow centered pointing forward (up)
     ctx.save();

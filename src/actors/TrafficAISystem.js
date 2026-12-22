@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import {
   buildRoadNetwork,
   junctionAhead,
-  inJunction,
   lightAllowsLane,
   stopLinePos,
   wrapPosition,

@@ -36,10 +36,54 @@ const DISTRICT_FOG_TUNING = {
   default: 0.0027,
 };
 
+export const VISUAL_MOOD_IDS = Object.freeze(['postcard', 'neon', 'crisp']);
+
+export const VISUAL_MOODS = Object.freeze({
+  postcard: {
+    id: 'postcard',
+    label: 'Coastal Postcard',
+    horizonTint: 0xffb899,
+    horizonMix: 0.14,
+    fogMult: 1.0,
+    exposureOffset: 0.03,
+    neonMult: 1.05,
+    bloomMult: 1.0,
+    cloudCoverage: 0.5,
+    godRayIntensity: 0.48,
+    lampConeOpacity: 0.14,
+  },
+  neon: {
+    id: 'neon',
+    label: 'Miami Neon',
+    horizonTint: 0x4b2b7a,
+    horizonMix: 0.24,
+    fogMult: 1.16,
+    exposureOffset: 0.06,
+    neonMult: 1.38,
+    bloomMult: 1.3,
+    cloudCoverage: 0.42,
+    godRayIntensity: 0.34,
+    lampConeOpacity: 0.22,
+  },
+  crisp: {
+    id: 'crisp',
+    label: 'Balanced Crisp',
+    horizonTint: 0xb7d9f2,
+    horizonMix: 0.1,
+    fogMult: 0.86,
+    exposureOffset: -0.02,
+    neonMult: 0.88,
+    bloomMult: 0.82,
+    cloudCoverage: 0.36,
+    godRayIntensity: 0.26,
+    lampConeOpacity: 0.1,
+  },
+});
+
 /**
  * Unified atmosphere state controller driving sun/moon orbits, skybox gradients,
  * star field intensity, directional/CSM lights, horizon-matched FogExp2,
- * tone-mapping exposure, and quantized PMREM environment map updates.
+ * tone-mapping exposure, visual moods, and quantized PMREM environment map updates.
  */
 export class DayNightSystem {
   constructor() {
@@ -69,12 +113,28 @@ export class DayNightSystem {
     this.neonIntensity = 1.6;
     this.windowEmissiveIntensity = 0.7;
     this.neonScale = 1.0;
+    this.visualMood = 'postcard';
 
     // Quantized PMREM update tracking (never rebuilds every frame)
     this._lastPmremDay = -999;
     this._lastPmremOvercast = -999;
     this._lastPmremUpdateTime = -999;
     this._pmremCooldown = 3.5; // seconds minimum between PMREM regenerations
+  }
+
+  setVisualMood(moodId) {
+    this.visualMood = VISUAL_MOOD_IDS.includes(moodId) ? moodId : 'postcard';
+    // Force a fresh PMREM refresh on the next frame
+    this._lastPmremDay = -999;
+    return this.visualMood;
+  }
+
+  getVisualMood() {
+    return this.visualMood;
+  }
+
+  getVisualMoodConfig() {
+    return VISUAL_MOODS[this.visualMood] || VISUAL_MOODS.postcard;
   }
 
   _sampleKeyframes(hour) {
@@ -141,6 +201,10 @@ export class DayNightSystem {
     this.skyMid.lerp(stormHorizon.clone().multiplyScalar(0.75), this.overcast * 0.76);
     this.skyZenith.lerp(stormHorizon.clone().multiplyScalar(0.55), this.overcast * 0.8);
 
+    const moodCfg = this.getVisualMoodConfig();
+    COLOR_SCRATCH_A.setHex(moodCfg.horizonTint);
+    this.skyHorizon.lerp(COLOR_SCRATCH_A, moodCfg.horizonMix * (1 - this.overcast * 0.45));
+
     // Match fog color strictly to skybox horizon color for seamless blending
     this.fogColor.copy(this.skyHorizon);
     if (district === 'GATOR MIST BAYOU') {
@@ -150,22 +214,25 @@ export class DayNightSystem {
 
     const baseDistrictDensity = DISTRICT_FOG_TUNING[district] ?? DISTRICT_FOG_TUNING.default;
     const nightMist = (1 - this.dayFactor) * 0.00035;
-    this.fogDensity = baseDistrictDensity + nightMist + this.overcast * 0.0024;
+    this.fogDensity = (baseDistrictDensity + nightMist + this.overcast * 0.0024) * moodCfg.fogMult;
 
     this.sunIntensity = rawSunInt * (1 - this.overcast * 0.65);
     this.moonIntensity = rawMoonInt * (1 - this.overcast * 0.7);
     this.hemiIntensity = rawHemiInt * (1 - this.overcast * 0.25);
     this.starIntensity = clamp((0.48 - this.dayFactor) / 0.42, 0, 1);
-    this.exposure = rawExp - this.overcast * 0.04;
+    this.exposure = clamp(rawExp + moodCfg.exposureOffset - this.overcast * 0.04, 0.85, 1.38);
 
     // Coherent neon signage & building window curve from the same day/night state
     const nightWeight = clamp(1.0 - this.dayFactor * 0.9, 0.2, 1.0);
     const duskBoost = clamp(1.0 - Math.abs(this.dayFactor - 0.35) * 2.1, 0, 0.45);
-    this.neonIntensity = (0.65 + nightWeight * 1.45 + duskBoost) * clamp(this.neonScale, 0, 1.5);
-    this.windowEmissiveIntensity = (0.18 + nightWeight * 0.72) * clamp(this.neonScale, 0.2, 1.4);
+    this.neonIntensity = (0.65 + nightWeight * 1.45 + duskBoost) * clamp(this.neonScale * moodCfg.neonMult, 0, 1.9);
+    this.windowEmissiveIntensity = (0.18 + nightWeight * 0.72) * clamp(this.neonScale * moodCfg.neonMult, 0.2, 1.5);
 
     if (worldBuilder && worldBuilder.updateTimeOfDayMaterials) {
       worldBuilder.updateTimeOfDayMaterials(this.neonIntensity, this.windowEmissiveIntensity);
+    }
+    if (worldBuilder && worldBuilder.updateAtmosphereVisuals) {
+      worldBuilder.updateAtmosphereVisuals(totalTime, this.dayFactor, this.wetness, this.overcast, moodCfg);
     }
 
     if (rendererWrapper) {
@@ -230,6 +297,8 @@ export class DayNightSystem {
         su.uSunColor.value.copy(this.sunColor);
         su.uMoonColor.value.copy(this.moonColor);
         su.uStarIntensity.value = this.starIntensity;
+        if (su.uCloudCoverage) su.uCloudCoverage.value = moodCfg.cloudCoverage;
+        if (su.uGodRayIntensity) su.uGodRayIntensity.value = moodCfg.godRayIntensity;
       }
 
       // Quantized PMREM update ONLY when time-of-day or weather shifts significantly

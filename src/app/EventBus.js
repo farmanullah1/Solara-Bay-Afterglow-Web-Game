@@ -125,6 +125,78 @@ export const EVENT_CONTRACTS = Object.freeze({
     required: { gameId: 'string' },
     optional: { score: 'number', payout: 'number', records: 'object' },
   },
+  'radio:changed': {
+    required: { stationId: 'string', label: 'string' },
+    optional: { frequency: 'string', segmentTitle: 'string' },
+  },
+  'payphone:answered': {
+    required: { payphoneId: 'string', contractId: 'string' },
+    optional: { district: 'string', bounty: 'number' },
+  },
+  'bribe:applied': {
+    required: { cost: 'number', prevLevel: 'number' },
+    optional: { cooldownUntil: 'number', contact: 'string' },
+  },
+  'plate:customized': {
+    required: { vehicleId: 'string', plate: 'string' },
+    optional: { cost: 'number' },
+  },
+  'dyno:completed': {
+    required: { vehicleId: 'string', quarterMileSec: 'number', zeroSixtySec: 'number' },
+    optional: { isNewRecord: 'boolean', bonus: 'number' },
+  },
+  'pursuit:spotlightLock': {
+    required: { locked: 'boolean', level: 'number' },
+    optional: { distance: 'number' },
+  },
+  'radio:newsFlash': {
+    required: { stationId: 'string', headline: 'string' },
+    optional: { trigger: 'string', frequency: 'string' },
+  },
+  'vehicle:styled': {
+    required: { vehicleId: 'string', stripeId: 'string', underglowId: 'string' },
+    optional: { cost: 'number', paintFinish: 'string', rimStyle: 'string', spoilerStyle: 'string', windowTint: 'string', hornTone: 'string' },
+  },
+  'weapon:customized': {
+    required: { weaponId: 'string', skinId: 'string' },
+    optional: { attachmentId: 'string', cost: 'number' },
+  },
+  'turf:raidStarted': {
+    required: { frontId: 'string', frontName: 'string', factionId: 'string', wave: 'number', totalWaves: 'number' },
+    optional: {},
+  },
+  'turf:waveAdvanced': {
+    required: { frontId: 'string', wave: 'number', totalWaves: 'number', enemies: 'number' },
+    optional: {},
+  },
+  'turf:raidWon': {
+    required: { frontId: 'string', factionId: 'string', bounty: 'number', reputation: 'number' },
+    optional: {},
+  },
+  'turf:raidLost': {
+    required: { frontId: 'string', factionId: 'string', reason: 'string' },
+    optional: {},
+  },
+  'turf:reputationChanged': {
+    required: { factionId: 'string', reputation: 'number', tier: 'string', tierChanged: 'boolean' },
+    optional: {},
+  },
+  'photo:entered': {
+    required: { district: 'string' },
+    optional: {},
+  },
+  'photo:exited': {
+    required: { printCount: 'number' },
+    optional: {},
+  },
+  'photo:captured': {
+    required: { id: 'string', filterId: 'string', count: 'number' },
+    optional: {},
+  },
+  'photo:deleted': {
+    required: { id: 'string' },
+    optional: {},
+  },
 });
 
 function isDevEnvironment() {

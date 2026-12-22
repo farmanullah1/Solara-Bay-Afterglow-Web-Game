@@ -4,40 +4,41 @@
 
 - **App Name:** Palm Mirage · Vice 1985 (package manifest `"solara-bay-afterglow"` `v0.1.0`, built atop the Solara Bay: Afterglow engine)
 - **One-line Description:** A browser-based, 1985 Miami/LA/Havana-inspired 3D open-world action-driving game built with Three.js, Rapier3D WASM physics, procedural Web Audio synthesis, and vanilla DOM/CSS UI.
-- **Long Description:** Set in stylized 1985 **Palm Mirage**, players play as Marco "Mako" Vargas—fresh out of lockup with `$2,450`—exploring seven coastal zones (`Ocean Mirage Strip`, `Havana Quarter`, `Mirage Downtown`, `Estate Heights` / `Salazar's Mansion`, `Breakwater Docks`, `Gator Mist Bayou & Sunfield Airstrip`, and offshore `Coral Cays` islands). Players walk, sprint, swim, hijack or purchase 9 vehicle classes (plus speedboats and the Sunbird seaplane), enter 6 isolated 3D interiors, wield 9 melee/ranged weapons (including 12-gauge shotgun, M4-85 carbine, and RPG-85 rocket launcher), use a slow-motion radial weapon/stim/armor wheel, progress through a 5-mission Palm Mirage crime saga plus 7 secondary missions (12 total), run 10 replayable side activities, acquire and collect profits from 4 criminal empire fronts via the 1985 Dynatel 8500X Brick Phone, play 3 interactive 2D canvas mini-games, hit 7 unique neon stunt ramps, hunt 12 contraband packages, evade a 0–5★ witness-gated police system, tune cars in a 3D garage showcase, and persist progress across 4 IndexedDB Schema v3 save slots.
+- **Long Description:** Set in stylized 1985 **Palm Mirage**, players play as Marco "Mako" Vargas—fresh out of lockup with `$2,450`—exploring seven coastal zones (`Ocean Mirage Strip`, `Havana Quarter`, `Mirage Downtown`, `Estate Heights` / `Salazar's Mansion`, `Breakwater Docks`, `Gator Mist Bayou & Sunfield Airstrip`, and offshore `Coral Cays` islands). Players walk, sprint, swim, hijack or purchase 9 vehicle classes (plus speedboats and the Sunbird seaplane), enter 6 isolated 3D interiors, wield 9 melee/ranged weapons (including 12-gauge shotgun, M4-85 carbine, and RPG-85 rocket launcher), use a slow-motion radial weapon/stim/armor wheel, progress through a 5-mission Palm Mirage crime saga plus 7 secondary missions (12 total), run 10 replayable side activities, acquire and collect profits from 4 criminal empire fronts via the 1985 Dynatel 8500X Brick Phone, play 4 interactive 2D canvas mini-games (incl. *Neon Blackjack 1985*), own 4 safehouses (incl. *Coral Keys Stilt Villa* with boat slip), hit 7 unique neon stunt ramps, hunt 12 contraband packages, evade a 0–5★ witness-gated police system, tune cars in a 3D garage showcase, and persist progress across 4 IndexedDB Schema v3 save slots.
 - **Problem Solved / Target Users:** Delivers an install-free, zero-backend 1980s coastal sandbox directly in a WebGL 2 browser without external media CDNs or proprietary engine runtimes. Target users are desktop (keyboard/mouse), gamepad, and mobile-touch players, as well as developers and AI agents iterating on the game.
-- **Current Stage:** Playable vertical-slice MVP (`0.1.0`). Core 3D city streaming, vehicles, AI, hybrid combat, 12 missions, 10 activities, criminal empire, mini-games, 6 interiors, Brick Phone UI, CRT/VHS filter, 4-station 1985 FM radio, and IndexedDB v3 saves work end-to-end (`62/62` passing unit/contract tests). Recorded studio voice-over, commissioned live radio stems, an optional external GLB player rig (`ASSET_LICENSES.md`), and real hardware-GPU performance profiling (`docs/performance-gate-report.md`) remain pending, alongside several legacy "Solara Bay" naming remnants from the rebrand (see Section 9).
+- **Current Stage:** Playable vertical-slice MVP (`0.1.0`). Core 3D city streaming, unified vehicle physics (incl. wet-road traction curve & wheel spray), connected `SIDEWALK_GRAPH` (including `Coral Keys` and `Bayou`), Bayou gators & mansion guards, 3 interactive payphone booths, **Coral Keys Stilt Villa** safehouse with eastern timber boat dock, blinking harbor buoy & dock lanterns, animated safehouse markers (`SafehouseSystem.update`), 4–5★ SWAT roadblock vans & 5★ orbiting Police Interceptor Chopper with spotlight lock, hybrid combat (with modal input isolation & touch `WeaponWheel` drag), 12 story/side missions + playable Criminal Empire takeover missions, 10 activities, 4 paused/ducked 2D mini-games (incl. Club Afterglow *Neon Blackjack 1985* styled with brass/emerald theme & ARIA labels), 6 interiors, Dynatel 8500X Brick Phone (with LCD header, Corrupt Precinct Bribe & Remote Impound Tow), Custom License Plates, 80s Racing Stripes, Neon Underglow & 1/4-Mile Dyno Trial with cyan PB Ghost replay, CRT/VHS filter, 4-station 1985 FM radio + Stereo Banner + reactive DJ news flashes, speed-scaled `Minimap` zoom + payphone/vault rim pips + hover/focus `#minimap-legend`, live keyboard/gamepad Controls Reference Card inside Settings (`buildControlsCardRows`), clean teardown/disposal (`ShopController.dispose`, `audioManager.disposeReactiveNewsListeners`), IndexedDB v3 saves (`WORLD_BOUNDS` Coral Cays clamp + `vehicleStyles` + `blackjackProfit` + prototype-pollution guards), strict ESLint v9 static checks (`import/no-cycle: 'error'`, `0` warnings), headless smoke script (`tools/browser_smoke.mjs`), and `0`-vulnerability production dependencies work end-to-end (`82/82` passing automated tests). Recorded studio voice-over, commissioned live radio stems, an optional external GLB player rig (`ASSET_LICENSES.md`), and real hardware-GPU performance profiling (`docs/performance-gate-report.md`) remain pending, alongside intentional legacy `solara-bay-*` storage keys retained for save compatibility (see Section 9 & `docs/security-audit.md`).
 
 ### Repo Layout at a Glance
 
 ```text
 /
 ├── index.html                  # Single-page shell; all HUD clusters, modals, shop, map, phone, settings, and touch markup
-├── package.json                # Node >=22.12.0 ESM manifest (three, @dimforge/rapier3d-compat, vite, stats.js)
+├── package.json                # Node >=22.12.0 ESM manifest (three, @dimforge/rapier3d-compat, vite, eslint, stats.js)
+├── eslint.config.js            # ESLint v9 flat config (recommended, no-undef & import/no-cycle error, no-unused-vars warn)
 ├── vite.config.js              # Vite config (host 0.0.0.0, port 3000, ES2022 target, sourcemaps, DEV/PROD defines)
 ├── bun.lock                    # Dependency lockfile
 ├── ASSET_LICENSES.md           # Provenance register & PENDING tracker for external audio stems and GLB rig
-├── README.md                   # High-level project README (still carries Solara Bay title & V5 planning index)
+├── README.md                   # High-level project README (retains legacy Solara Bay title & V5 planning index)
 ├── agent.md                    # Complete codebase architecture & reference guide for AI agents (this file)
 ├── skills-lock.json            # Local tool/skill lockfile (non-runtime)
 ├── public/assets/              # Original SVGs, key art (.jpg/.webp/.png), diagrams, and asset-manifest.json
 ├── src/
 │   ├── main.js                 # JS entry point; caches DOM refs, initializes UI systems, error log, and GameApp
 │   ├── style.css               # Global CSS (Trapper Keeper neon stripes, CRT/VHS filter, HUD, modals, @media breakpoints)
-│   ├── app/                    # GameApp orchestrator (~5,638 lines), InputManager, CameraSettings, EventBus
+│   ├── app/                    # GameApp orchestrator (4,451 lines), Phone/Shop/MissionEncounter/WorldLoop/CameraRig controllers, SaveStateMapper, InputManager, CameraSettings, EventBus
 │   ├── engine/                 # Renderer (WebGL2/CSM), PostProcessor, PhysicsWorld, DayNightSystem, WeatherSystem, pools
 │   ├── world/                  # WorldBuilder, WorldStreamer (LOD), DistrictRegistry, DistrictKit, RoadNetwork, Interiors
-│   ├── actors/                 # Player/vehicle/boat/plane controllers, CharacterAnimator/Model, Pedestrian/Traffic/Police AI
-│   ├── gameplay/               # MissionSystem, ActivitySystem, PickupSystem, Collectibles, Wanted, TrafficLaw, MiniGames, combat/, economy/
-│   ├── audio/                  # Web Audio 8-bus AudioManager (4 radio stations + ads + VO cues) & vehicle/SFX AudioSystem
-│   ├── ui/                     # HUD, WeaponWheel, Minimap, MapSystem, SettingsSystem, Dialogue, SubtitleOverlay, TouchControls, MenuFocusManager, debug/
-│   ├── persistence/            # SaveManager (IndexedDB v3 + rotating backups + client prefs) & ContentValidator
-│   └── data/                   # Catalogs for missions (12), activities (10), vehicles (9), weapons (9), shops/safehouses, audio, movement
+│   ├── actors/                 # Player/vehicle/boat/plane controllers, CharacterAnimator/Model, Pedestrian/Traffic/Police AI (incl. SWAT van & 5★ chopper)
+│   ├── gameplay/               # MissionSystem, ActivitySystem, PickupSystem, Collectibles, Wanted, TrafficLaw, MiniGames, BlackjackEngine, combat/ (incl. ui-blocking.js), economy/
+│   ├── audio/                  # Web Audio 8-bus AudioManager (with ducking, 4 radio stations, reactive DJ news flashes, ads, VO cues) & AudioSystem
+│   ├── ui/                     # HUD, WeaponWheel (touch drag), Minimap (speed-scaled zoom + rim pips), MapSystem (5 layer filters), SettingsSystem, Dialogue, SubtitleOverlay, TouchControls, MenuFocusManager, debug/
+│   ├── persistence/            # SaveManager (IndexedDB v3 + backups + pollution stripping), save-bounds.js & ContentValidator
+│   └── data/                   # Catalogs for brand.js, world-bounds.js, missions (12), activities (10 + 3 payphones), vehicles (9), weapons (9), shops/safehouses, audio, movement
 ├── tests/
-│   ├── core.test.js            # 55 automated unit, contract, and golden-scenario tests (node:test)
-│   └── palm-mirage.test.js     # 7 automated Palm Mirage 1985 content, Empire, MiniGame, and Save v3 tests
-├── tools/                      # validate_project_assets.py (SHA-256 + SVG validator) & headless verification scripts
-├── docs/                       # performance-gate-report.md, blender/physics docs, specs/, archive/
+│   ├── core.test.js            # 59 automated unit, contract, combat-blocking, save-sanitization, mini-game pause, map/radio, and golden tests (node:test)
+│   └── palm-mirage.test.js     # 16 automated Palm Mirage 1985 content, Coral Cays clamp, stunt ramp, Empire, Phone, Dyno/Plates/Styles, Bayou/Payphone, Chopper/DJ/Blackjack tests
+├── tools/                      # validate_project_assets.py (SHA-256 + SVG validator), browser_smoke.mjs (Playwright WebGL smoke), & diagnostics scripts
+├── docs/                       # performance-gate-report.md, security-audit.md, blender/physics docs, specs/, archive/
 ├── prompts/                    # Project planning prompt packs (non-runtime)
 └── archive/                    # Historical snapshots (non-runtime)
 ```
@@ -58,8 +59,8 @@
 | State & Routing | Custom ES6 classes + DOM + `EventBus` | Single-page SPA (`index.html`), URL query flags `?autostart=1`, `?safeMode=1` |
 | Persistence | Browser `IndexedDB` + `localStorage` fallback | Centralized in `src/persistence/SaveManager.js` (`solara-bay-db` / `saves`, 4 slots + rotating backups + pref helpers) |
 | Audio | Browser Web Audio API | 8-bus mixer (`master`, `music`, `radio`, `ambience`, `sfx`, `vehicle`, `voice`, `ui`), `ConvolverNode`, 3D `PannerNode` |
-| Testing | Node built-in test runner (`node:test`) | `npm test` runs `node --test tests/*.test.js` (`62/62` tests pass) |
-| Linting / Formatting | None configured | No ESLint, Prettier, or `"lint"` script in `package.json`; syntax validated via `node --check` |
+| Testing | Node built-in test runner (`node:test`) | `npm test` runs `node --test tests/*.test.js` (`82/82` tests pass); `tools/browser_smoke.mjs` optional headless Chromium check |
+| Linting & Security | ESLint v9 flat config + `npm audit` | `eslint` (`^9.39.5`), `@eslint/js` (`^9.39.5`), `eslint-plugin-import` (`^2.32.0`), `globals` (`^17.15.0`); `npm run lint` (`--max-warnings 0`, `0` errors/`0` warnings) + `npm run audit` (`0` prod vulns) |
 | Asset Validation | Python 3 stdlib (`tools/validate_project_assets.py`) | Verifies file existence, sizes, SHA-256 against `public/assets/asset-manifest.json`, and SVG XML |
 | Backend / Cloud DB | None | 100% client-side offline application; no server routes, auth, or remote telemetry |
 
@@ -72,9 +73,10 @@
 ```text
   [index.html DOM] <───(refs)─── [src/main.js] ───(creates)───> [GameApp (src/app/GameApp.js)]
          ^                             │                                   │
-         │                             ├─ SettingsSystem / MapSystem       ├─ InputManager + TouchControls + EventBus
-         │                             ├─ DialogueSystem / SubtitleOverlay ├─ Renderer (WebGL2/CSM) + PostProcessor
-         │                             └─ MenuFocusManager (Gamepad)       ├─ DayNightSystem + WeatherSystem
+         │                             ├─ SettingsSystem / MapSystem       ├─ Phone / Shop / MissionEncounter / WorldLoop Controllers
+         │                             ├─ DialogueSystem / SubtitleOverlay ├─ InputManager + TouchControls + EventBus (39 contracts)
+         │                             └─ MenuFocusManager (Gamepad)       ├─ Renderer (WebGL2/CSM) + PostProcessor
+         │                                                                 ├─ DayNightSystem + WeatherSystem
          │                                                                 ├─ PhysicsWorld (Rapier3D) + SpatialGrid2D
          │                                                                 ├─ WorldBuilder + WorldStreamer + InteriorManager
          │                                                                 ├─ PedestrianAI / TrafficAISystem / PoliceController
@@ -88,15 +90,16 @@
 
 ### Key Architectural Patterns & Layering
 
-- **Central Orchestrator + Fixed-Step Simulation:** `GameApp` (`src/app/GameApp.js`) owns the `requestAnimationFrame` loop, a fixed-step `FixedTimer` at `60 Hz` (max 4 substeps, `dt` clamped to `0.1 s` in `src/engine/Time.js`), time-scale modulation (`0.35×` during `WeaponWheel` hold, brief stunt slow-mo `_stuntSlowMoTimer`), entity pools, and cross-system wiring.
+- **Central Orchestrator + Domain Controllers:** `GameApp` (`src/app/GameApp.js`, `4,451` lines) owns the `requestAnimationFrame` loop, a fixed-step `FixedTimer` at `60 Hz` (max 4 substeps, `dt` clamped to `0.1 s` in `src/engine/Time.js`), time-scale modulation (`0.35×` during `WeaponWheel` hold, brief stunt slow-mo `_stuntSlowMoTimer`), and cross-system wiring, delegating UI/domain workflows to `PhoneController.js`, `ShopController.js`, `MissionEncounterController.js`, `WorldLoopController.js`, `CameraRigController.js`, and `SaveStateMapper.js`.
 - **Data-Driven Catalogs & Schema Validation:** Static definitions live under `src/data/` (`missions/`, `activities/activity-catalog.js`, `vehicles/vehicle-catalog.js`, `combat/equipment-catalog.js`, `economy/shop-catalog.js`, `audio/audio-catalog.js`, `movement-config.js`) and are checked at load/test time by `src/persistence/ContentValidator.js`.
 - **Separation of Concerns:**
+  - *App Orchestration & Domain Controllers:* `src/app/` (`GameApp.js`, `PhoneController.js`, `ShopController.js`, `MissionEncounterController.js`, `WorldLoopController.js`, `CameraRigController.js`, `SaveStateMapper.js`)
   - *Simulation & Rules:* `src/actors/`, `src/gameplay/`, `src/world/`, `src/engine/`
   - *UI Presentation:* `src/ui/` (`HUD.js`, `WeaponWheel.js`, `Minimap.js`, `MapSystem.js`, `SettingsSystem.js`, `Dialogue.js`, `SubtitleOverlay.js`, `TouchControls.js`, `MenuFocusManager.js`) + `index.html` / `src/style.css`
   - *Persistence:* `src/persistence/SaveManager.js` (single storage boundary for `IndexedDB` and `localStorage`)
 - **Cross-System Invariants:**
   - *Single Atmosphere Owner:* `DayNightSystem` is the sole owner of `skyDome.uniforms`, sun/moon orbits, fog density/color (including Bayou dense fog), tone-mapping exposure, and throttled PMREM map rebuilds (`WeatherSystem` never mutates sky uniforms directly).
-  - *Typed `EventBus` (`src/app/EventBus.js`):* 31 `EVENT_CONTRACTS` validated via `validatePayload()` in dev/strict mode, recording malformed/undeclared events to a 40-entry `violations` buffer.
+  - *Typed `EventBus` (`src/app/EventBus.js`):* 39 `EVENT_CONTRACTS` validated via `validatePayload()` in dev/strict mode, recording malformed/undeclared events to a 40-entry `violations` buffer.
   - *Semantic Input Intents (`src/app/InputManager.js`):* Controllers poll `moveAxes(out)`, `crouchHeld()`, `proneHeld()`, `pitchDownHeld()`, `sprintHeld()`, `walkHeld()`, and `brakeHeld()`.
   - *Wanted Suppression Boundary:* Missions control police heat via `WantedSystem.suppressHeat()`, `clearHeatSuppression()`, and `forceHeat()`.
   - *Centralized Storage:* All `localStorage` and `indexedDB` calls in `src/` go through `SaveManager.js` (`readClientPref`, `writeClientPref`, `readJsonPref`, `writeJsonPref`, `save`, `load`).
@@ -113,22 +116,22 @@
 | 4.1 | Procedural 3D City & Streaming LOD | 7 zones + Gator Mist Bayou + Salazar Mansion + Palm Mall + Coral Cays; 4×4 spatial LOD chunks | ✅ Working | `WorldBuilder.js`, `WorldStreamer.js`, `DistrictRegistry.js`, `DistrictKit.js`, `RoadNetwork.js` |
 | 4.2 | Day/Night Cycle & Weather | 24h lighting/sky/PMREM cycle + clear/overcast/rain/fog weather + Bayou mist | ✅ Working | `DayNightSystem.js`, `WeatherSystem.js` |
 | 4.3 | On-Foot Locomotion & Rig | Walk/sprint/crouch/prone/dodge/swim/vault + 29 anim clips + 2-bone IK + 4 outfits | ⚠️ Partial | `CharacterController.js`, `CharacterAnimator.js`, `CharacterModel.js`, `anim-clips.js` |
-| 4.4 | Land Vehicles, Speedboats & Aircraft | 9 land vehicle classes (incl. Muscle, Golf Cart, Flatbed), speedboat, Sunbird seaplane | ⚠️ Partial | `CharacterController.js`, `RaycastVehicleController.js`, `BoatController.js`, `AircraftController.js`, `vehicle-catalog.js` |
-| 4.5 | Stunt Ramps & Drift/Air Bonuses | 7 neon-trimmed stunt ramps + drift cash rewards + slow-mo camera shake | ✅ Working | `WorldBuilder.js`, `CharacterController.js`, `GameApp.js` |
-| 4.6 | Pedestrian AI & Bounded Panic | 5-state FSM, `SIDEWALK_GRAPH`, district/time schedules, distance LOD, bounded flee | ✅ Working | `PedestrianAI.js`, `AgentPerception.js`, `SpatialGrid.js` |
-| 4.7 | Traffic AI & Law Enforcement | Multi-lane road following, signals, yielding, hijacks, witness-gated traffic citations | ✅ Working | `TrafficAISystem.js`, `RoadNetwork.js`, `TrafficLawSystem.js` |
-| 4.8 | Wanted System, Arrest & Respawn | 0–5★ pursuit, roadblocks, hide spots, precinct arrest/impound, clinic/safehouse respawn | ✅ Working | `WantedSystem.js`, `PoliceController.js`, `CombatSystem.js`, `GameApp.js` |
-| 4.9 | Hybrid Combat, Armor & Slow-Mo Wheel | 9 weapons (Shotgun, Carbine, RPG-85), Colada Stim, Armor Plate, parry/finisher, stagger HUD | ✅ Working | `CombatSystem.js`, `MeleeComboSystem.js`, `CoverSystem.js`, `WeaponWheel.js`, `equipment-catalog.js` |
-| 4.10 | Story Campaign (5 Main + 7 Side Jobs) | 5-mission Palm Mirage saga (Sal, Camila, Rico, Don Salazar) + 7 secondary jobs (12 total) | ✅ Working | `MissionSystem.js`, `src/data/missions/*.js`, `ContentValidator.js` |
-| 4.11 | Replayable Side Activities (10 Contracts) | Races, courier, taxi, cargo, regatta, sky rings, Havana payphone hit, Bayou/seaplane smuggling | ✅ Working | `ActivitySystem.js`, `activity-catalog.js` |
-| 4.12 | 1985 Brick Phone & Criminal Empire | `N` phone modal: Contacts, 4 purchasable/upgradable Empire fronts, Activities/Gigs, Stats & FM tuner | ⚠️ Partial | `EmpireSystem.js`, `GameApp.js`, `index.html` |
-| 4.13 | Interactive 1985 Mini-Games (3 Games) | Canvas arcade (*Star Viper 1985*), *Boardwalk Armory Range*, and *Palm Mall RC Circuit* | ✅ Working | `MiniGameSystem.js`, `InteriorManager.js`, `GameApp.js` |
+| 4.4 | Land Vehicles, Speedboats & Aircraft | 9 land vehicle classes (Muscle, Golf Cart, Flatbed, etc.), speedboat, Sunbird seaplane | ✅ Working | `CharacterController.js`, `RaycastVehicleController.js`, `BoatController.js`, `AircraftController.js`, `vehicle-catalog.js` |
+| 4.5 | Stunt Ramps & Drift/Air Bonuses | 7 neon-trimmed stunt ramps + launch-point ramp tracking + drift bonuses + slow-mo shake | ✅ Working | `WorldBuilder.js`, `RaycastVehicleController.js`, `CharacterController.js`, `GameApp.js` |
+| 4.6 | Pedestrian AI & Bayou/Mansion Ambient Life | 5-state FSM, full `SIDEWALK_GRAPH` incl. Coral Keys & Bayou, Bayou gators & armed mansion guards | ✅ Working | `PedestrianAI.js`, `WorldLoopController.js`, `AgentPerception.js`, `SpatialGrid.js` |
+| 4.7 | Traffic AI & Law Enforcement | Multi-lane road following, signals, yielding, hijacks, witness-gated traffic citations | ✅ Working | `TrafficAISystem.js`, `RoadNetwork.js`, `TrafficLawSystem.js`, `WorldLoopController.js` |
+| 4.8 | Wanted System, Arrest & Respawn | 0–5★ pursuit, 4–5★ SWAT roadblock vans, 5★ Police Interceptor Chopper w/ spotlight lock, hide spots, arrest/impound | ✅ Working | `WantedSystem.js`, `PoliceController.js`, `CombatSystem.js`, `GameApp.js` |
+| 4.9 | Hybrid Combat, Armor & Slow-Mo Wheel | 9 weapons (Shotgun, Carbine, RPG-85), Colada Stim, Armor Plate, parry/finisher, modal block, touch wheel drag | ✅ Working | `CombatSystem.js`, `ui-blocking.js`, `MeleeComboSystem.js`, `CoverSystem.js`, `WeaponWheel.js`, `equipment-catalog.js` |
+| 4.10 | Story Campaign (5 Main + 7 Side Jobs) | 5-mission Palm Mirage saga (Sal, Camila, Rico, Don Salazar) + 7 secondary jobs (12 total) | ✅ Working | `MissionSystem.js`, `MissionEncounterController.js`, `src/data/missions/*.js`, `ContentValidator.js` |
+| 4.11 | Replayable Side Activities & Payphones | 10 contracts (races, courier, taxi, regatta, sky rings, smuggling) + 3 ringing neon payphone booths | ✅ Working | `ActivitySystem.js`, `MissionEncounterController.js`, `activity-catalog.js` |
+| 4.12 | 1985 Brick Phone (`N`), Bribe & Empire | Dynatel 8500X LCD header, Corrupt Bribe, Remote Tow, 4 Empire fronts + `TAKEOVER` missions, FM tuner | ✅ Working | `PhoneController.js`, `EmpireSystem.js`, `MissionSystem.js`, `index.html` |
+| 4.13 | Interactive 1985 Mini-Games (4 Games) | Canvas *Star Viper 1985*, *Armory Range*, *Palm Mall RC Circuit*, *Neon Blackjack 1985* w/ pause + audio ducking | ✅ Working | `MiniGameSystem.js`, `BlackjackEngine.js`, `AudioManager.js`, `InteriorManager.js`, `GameApp.js` |
 | 4.14 | World Pickups & 12 Contraband Packages | 9 pickups (health/armor/ammo/cash) + 12 rotating neon contraband pickups (`$250` + `$2,500` set bonus) | ✅ Working | `PickupSystem.js`, `CollectiblesSystem.js` |
-| 4.15 | 6 Enterable 3D Interiors & Loft Terminal | Garage, Loft (with Replay/Ledger Terminal), Armory, Club Afterglow, Palm Mall, Sal's Edge Bar | ✅ Working | `InteriorManager.js`, `InteriorSystem.js`, `DistrictRegistry.js` |
-| 4.16 | Economy, Shops, 3D Showcase & Safehouses | Idempotent ledger, vehicle/paint/upgrade/dyno showcase, armory, 4 food items, 3 safehouses | ✅ Working | `EconomySystem.js`, `SafehouseSystem.js`, `shop-catalog.js`, `GameApp.js` |
-| 4.17 | 8-Bus Web Audio, 4 FM Radio Stations & Ads | Procedural synth music, 4 1985 FM stations + DJ banter + 4 satirical commercials, 3D SFX | ⚠️ Partial | `AudioManager.js`, `AudioSystem.js`, `audio-catalog.js`, `SubtitleOverlay.js` |
-| 4.18 | HUD, Discovery Map, Controls & CRT/VHS UI | Hitmarkers, stagger gauge, combat tips, interactive GPS/Journal map, fast travel, Trapper Keeper & CRT/VHS | ✅ Working | `HUD.js`, `Minimap.js`, `MapSystem.js`, `InputManager.js`, `TouchControls.js`, `MenuFocusManager.js` |
-| 4.19 | Quality Presets, Telemetry & Schema v3 Saves | `auto`/`low`/`medium`/`high`/`ultra`/`custom`, CSM/Post-FX, context recovery, 4 IndexedDB v3 slots | ✅ Working | `Renderer.js`, `PostProcessor.js`, `PerformanceTelemetry.js`, `SettingsSystem.js`, `SaveManager.js` |
+| 4.15 | 6 Enterable 3D Interiors & Loft Terminal | Sal's Auto Works, Ocean Mirage Loft (Replay/Ledger Terminal), Armory, Club Afterglow (Blackjack), Palm Mall, Sal's Edge Bar | ✅ Working | `InteriorManager.js`, `InteriorSystem.js`, `DistrictRegistry.js` |
+| 4.16 | Economy, Shops, Plates, Styles, Dyno & Safehouses | 3D showcase, upgrades, Plates (`$250`), Racing Stripes/Underglow (`$200`), 1/4-Mile Dyno + PB Ghost (`$350`), 4 safehouses (incl. Coral Keys Stilt Villa & boat slip) | ✅ Working | `ShopController.js`, `EconomySystem.js`, `SafehouseSystem.js`, `shop-catalog.js` |
+| 4.17 | 8-Bus Web Audio, 4 FM Radio Stations & Ads | Procedural synth music, 4 1985 FM stations + DJ banter + reactive news flashes + 4 ads + Stereo Banner | ⚠️ Partial | `AudioManager.js`, `AudioSystem.js`, `audio-catalog.js`, `HUD.js`, `SubtitleOverlay.js` |
+| 4.18 | HUD, Map Pins, Controls & CRT/VHS UI | Hitmarkers, stagger bar, speed-scaled `Minimap` + rim pips, GPS/Journal + 5 filters, onboarding hint, CRT/VHS | ✅ Working | `HUD.js`, `Minimap.js`, `MapSystem.js`, `InputManager.js`, `TouchControls.js`, `MenuFocusManager.js` |
+| 4.19 | Quality Presets, Telemetry & Schema v3 Saves | `auto`/`low`/`medium`/`high`/`ultra`/`custom`, CSM/Post-FX, context recovery, 4 IndexedDB v3 slots | ✅ Working | `Renderer.js`, `PostProcessor.js`, `PerformanceTelemetry.js`, `SettingsSystem.js`, `SaveManager.js`, `SaveStateMapper.js` |
 
 ### 4.1 Procedural 3D City, Districts & Streaming LOD
 - **Summary:** Generates the `252×252 m` coastal metropolis plus offshore Coral Cays and streams 16 spatial chunks across three LOD tiers.
@@ -159,23 +162,23 @@
 - **User-facing behavior:** Players press `F` to enter/exit or hijack 9 road vehicle classes (`vehicle.coupe`, `sedan`, `sport`, `muscle`, `motorcycle`, `compact`, `golf-cart`, `van`, `flatbed`), docked speedboats (`BoatController`), or the Sunbird light plane (`AircraftController`); control gears, boost (`Shift`), handbrake (`Space`), headlights (`L`), and horn (`H`); and suffer progressive damage (`intact` → `scratched` → `damaged` → `critical` → `destroyed` with smoke/fire).
 - **Files / components involved:** `src/actors/CharacterController.js` (`VehicleController`, `makeVehicleMesh`, `makeVehicleLOD`), `src/actors/RaycastVehicleController.js`, `src/actors/BoatController.js`, `src/actors/AircraftController.js`, `src/data/vehicles/vehicle-catalog.js`.
 - **Data / APIs it depends on:** `vehicleCatalog`, `InputManager`, `PhysicsWorld`, `EventBus` (`'vehicle:entered'`, `'vehicle:exited'`, `'vehicle:collision'`).
-- **Edge cases and current limitations:** `VehicleController` in `CharacterController.js` instantiates `RaycastVehicleController` alongside arcade ground-driving integration (`⚠️ UNCLEAR — verify` exact live physics weight between `RaycastVehicleController` suspension/raycasts and `VehicleController` fallback math).
-- **Status:** ⚠️ Partial (playable arcade/boat/plane loop; `RaycastVehicleController` integration split needs audit)
-
-### 4.5 Stunt Ramps & Drift/Air Bonuses
-- **Summary:** Seven unique neon-lipped stunt ramps plus live drift cash rewards across Palm Mirage.
-- **User-facing behavior:** Sustaining high-angle drifts pays cash bonuses (`DRIFT BONUS · +$...`); launching off ramps triggers air-time stunt bonuses, and clearing each of the 7 unique ramps (`Marina Seawall Leap`, `Havana Alley Jump`, `Sunfield Tarmac Launch`, `Gator Mist Bayou Ramp`, `Breakwater Container Gap`, `Mirage Plaza Skyjump`, `Estate Hedge Launcher`) awards `$500–$850`, triggers a `0.55 s` stunt slow-motion camera shake, and increments `STUNT JUMPS` (`x/7`) on the Brick Phone dossier.
-- **Files / components involved:** `src/world/WorldBuilder.js` (`rampSpecs`, `getStuntRamps`), `src/actors/CharacterController.js`, `src/app/GameApp.js` (`completedStuntJumps`), `src/persistence/SaveManager.js` (`stuntJumps`).
-- **Data / APIs it depends on:** `EconomySystem.addCash()`, `SaveManager.save()`.
-- **Edge cases and current limitations:** `GameApp` identifies which unique ramp was hit using a `28 m` 2D proximity check against `rampSpecs` upon landing (`this.carState.lastStuntReward`).
+- **Edge cases and current limitations:** Authoritative physics split is explicitly documented and deterministic: `VehicleController` handles horizontal throttle/steering/drift/gear/boost kinematics (`120`-step fixed-`dt` golden test verified), while `RaycastVehicleController` (gated behind `VehicleController.flags.useRaycastVehicle`, default `true` with `groundHeightAt` fallback when `false`) handles 4-wheel ground raycast suspension, ramp launch detection, and airborne gravity.
 - **Status:** ✅ Working
 
-### 4.6 Pedestrian AI & Bounded Crowd Panic
-- **Summary:** Sidewalk crowd simulation with time-of-day district schedules, perception, obstacle avoidance, and panic.
-- **User-facing behavior:** Pedestrians stroll `SIDEWALK_GRAPH` nodes, gather/idle at district spots, steer around the player and vehicles, and sprint away for a bounded radius/duration if gunshots or wrecks happen nearby.
-- **Files / components involved:** `src/actors/PedestrianAI.js`, `src/actors/AgentPerception.js`, `src/engine/SpatialGrid.js`, `src/world/RoadNetwork.js`.
-- **Data / APIs it depends on:** `SIDEWALK_GRAPH`, `PedestrianAI.getDistrictPedestrianSchedule()`, `SeededRandom`, `Renderer` frustum culling.
-- **Edge cases and current limitations:** `SIDEWALK_GRAPH` covers mainland streets (offshore `Coral Cays` islands do not have pedestrian sidewalk routes). Uses distance simulation LOD (`near`/`mid`/`far`) and `55 m` head-detail culling.
+### 4.5 Stunt Ramps & Drift/Air Bonuses
+- **Summary:** Seven unique neon-lipped stunt ramps with launch-point attribution plus live drift cash rewards across Palm Mirage.
+- **User-facing behavior:** Sustaining high-angle drifts pays cash bonuses (`DRIFT BONUS · +$...`); launching off ramps triggers air-time stunt bonuses, and clearing each of the 7 unique ramps (`Marina Seawall Leap`, `Havana Alley Jump`, `Sunfield Tarmac Launch`, `Gator Mist Bayou Ramp`, `Breakwater Container Gap`, `Mirage Plaza Skyjump`, `Estate Hedge Launcher`) awards `$500–$850`, triggers a `0.55 s` stunt slow-motion camera shake, and increments `STUNT JUMPS` (`x/7`) on the Brick Phone dossier.
+- **Files / components involved:** `src/world/WorldBuilder.js` (`rampSpecs`, `getStuntRamps`), `src/actors/RaycastVehicleController.js` (`resolveStuntLandingRamp`), `src/actors/CharacterController.js`, `src/app/GameApp.js` (`completedStuntJumps`), `src/persistence/SaveManager.js` (`stuntJumps`).
+- **Data / APIs it depends on:** `EconomySystem.addCash()`, `SaveManager.save()`.
+- **Edge cases and current limitations:** `RaycastVehicleController.stepSuspension()` records `state.lastLaunchRampId` at the moment of ramp-lip launch (clearing it on low-airtime non-stunt landings), and `resolveStuntLandingRamp()` attributes unique stunt completions by `lastLaunchRampId` first—falling back to `28 m` landing proximity only with a `DEV` console warning.
+- **Status:** ✅ Working
+
+### 4.6 Pedestrian AI, Bayou Life & Mansion Guards
+- **Summary:** Sidewalk crowd simulation across all mainland districts, Coral Keys, and Bayou boardwalks, paired with animated Bayou gators and armed Salazar Mansion guards.
+- **User-facing behavior:** Pedestrians stroll a single connected bidirectional `SIDEWALK_GRAPH` spanning mainland districts, `Coral Keys` (`sw.ck.0`..`sw.ck.south`), and `Gator Mist Bayou` (`sw.bayou.0`..`sw.bayou.2`), gather at district spots, steer around traffic, and panic within a bounded radius; 4 animated alligators prowl `Gator Mist Bayou` waters (`computeBayouGatorPos()`), and 4 armed perimeter guards patrol `MANSION_COMPOUND` (`WAYPOINT_MANSION_LOOP`) outside story missions.
+- **Files / components involved:** `src/actors/PedestrianAI.js`, `src/app/WorldLoopController.js`, `src/actors/AgentPerception.js`, `src/engine/SpatialGrid.js`, `src/world/RoadNetwork.js`.
+- **Data / APIs it depends on:** `SIDEWALK_GRAPH`, `BAYOU_ZONE`, `MANSION_COMPOUND`, `PedestrianAI.getDistrictPedestrianSchedule()`, `SeededRandom`, `Renderer` frustum culling.
+- **Edge cases and current limitations:** Uses distance simulation LOD (`near`/`mid`/`far`) and `55 m` head-detail culling; ambient Bayou gators and mansion perimeter guards render/patrol via `WorldLoopController` and dispose cleanly on app shutdown.
 - **Status:** ✅ Working
 
 ### 4.7 Traffic AI & Law Enforcement Rules
@@ -199,39 +202,39 @@
 - **User-facing behavior:** Tap `Q` to swap or hold `Q` (`0.35×` slow-mo) to open `WeaponWheel` across owned weapons (9 catalog weapons: `Bare Hands`, `Crowbar`, `Baseball Bat`, `Service Pistol`, `Compact SMG`, `12-Gauge Pump Shotgun` 6 pellets, `M4-85 Assault Carbine`, `Marksman Rifle`, `RPG-85 Rocket Launcher` with `6 m+` explosive blast radius) plus `Colada Stim` (`+35 HP`) and `Armor Plate` (`+35 Armor` for `$120`). Supports dodge i-frames (`L-Ctrl`), melee guard/timed parry (`RMB`), staggered finisher takedowns (`#enemy-telegraph` with `#enemy-stagger-fill`), cover/peek (`G`), contextual `#combat-tip` prompts, hitzone 4-tick hitmarkers, 6-arc damage indicators, pooled ragdolls/decals/particles, and toggle-or-hold ADS.
 - **Files / components involved:** `src/gameplay/combat/CombatSystem.js`, `MeleeComboSystem.js`, `CoverSystem.js`, `src/data/combat/equipment-catalog.js`, `src/ui/WeaponWheel.js`, `src/ui/HUD.js`, `src/engine/BulletSystem.js`, `ParticleEffects.js`, `MuzzleFlashPool.js`, `BulletDecals.js`, `RagdollPool.js`.
 - **Data / APIs it depends on:** `equipmentCatalog`, `WHEEL_ICON_PATHS`, `PhysicsWorld` raycasts, `EventBus` (`'combat:hitmarker'`, `'combat:parry'`, `'combat:armorApplied'`, `'weapon:changed'`, `'tip:shown'`).
-- **Edge cases and current limitations:** **Bug:** `CombatSystem._isUiBlocking()` checks `mapSystem`, `settings`, `dialogue`, `complete`, `shopScreen`, and `safehouseTerminalScreen`, but does **not** check `phoneScreen`, `activitiesScreen`, `missionBriefScreen`, or `miniGameSystem.isActive()` (see Section 9).
+- **Edge cases and current limitations:** `CombatSystem._isUiBlocking()` delegates to pure `shouldBlockCombat(flags)` (`src/gameplay/combat/ui-blocking.js`), blocking combat input across all 10 modal/overlay states (`mapOpen`, `settingsOpen`, `dialogueActive`, `missionCompleteOpen`, `shopOpen`, `safehouseTerminalOpen`, `phoneOpen`, `activitiesOpen`, `missionBriefOpen`, `miniGameActive`).
 - **Status:** ✅ Working
 
 ### 4.10 Story Campaign (5 Palm Mirage Main Missions + 7 Secondary Jobs)
 - **Summary:** Twelve multi-objective jobs led by a 5-mission 1985 Palm Mirage narrative arc starring Sal Bellini, Camila Reyes, Rico "Chrome" Vega, and Don Mateo Salazar.
-- **User-facing behavior:** Players accept jobs via world contacts (`E`), `#phone-screen` (`Contacts` tab), or the Marina Loft terminal; track objectives across 15 validated types (including `destroy-target` and `assassinate` with live `#mission-target-bar` boss/vehicle HP); earn S/A/B/C ranks, first-clear cash (`$3,200`–`$15,000`), story flags, and replay at 50% payout with checkpoint retry on failure.
+- **User-facing behavior:** Players accept jobs via world contacts (`E`), `#phone-screen` (`Contacts` tab), or the Ocean Mirage Loft terminal; track objectives across 15 validated types (including `destroy-target` and `assassinate` with live `#mission-target-bar` boss/vehicle HP); earn S/A/B/C ranks, first-clear cash (`$3,200`–`$15,000`), story flags, and replay at 50% payout with checkpoint retry on failure.
 - **Files / components involved:** `src/gameplay/MissionSystem.js`, `src/data/missions/index.js`, `stolen-sunset.js`, `sals-debt.js`, `camila-sting.js`, `chrome-vendetta.js`, `kingpin-mansion.js`, `marina-relay.js`, `coastal-courier.js`, `downtown-collect.js`, `harbor-deliver.js`, `escort-protect.js`, `city-race.js`, `heat-escape.js`, `src/persistence/ContentValidator.js`.
 - **Data / APIs it depends on:** `checkMissionPreconditions()`, `EconomySystem.rewardOnce()`, `WantedSystem`, `EventBus` (`'mission:started'`, `'mission:completed'`, `'mission:failed'`).
-- **Edge cases and current limitations:** 12 missions exist in `src/data/missions/index.js`; the `#phone-screen` `1985 DOSSIER` tab explicitly displays `STORY MISSIONS: X/5` (`GameApp.js` line 2783).
+- **Edge cases and current limitations:** 12 story/side missions exist in `src/data/missions/index.js` (plus dynamically built Empire Tier 2/3 takeover missions); the `#phone-screen` `1985 DOSSIER` tab displays `STORY MISSIONS: X/5`.
 - **Status:** ✅ Working
 
-### 4.11 Replayable Side Activities (10 Contracts)
-- **Summary:** Ten timed free-roam contracts across street racing, couriers, taxi fares, cargo, boat regatta, sky rings, payphone assassinations, and smuggling.
-- **User-facing behavior:** Players launch any of the 10 `SIDE_ACTIVITIES` (7 core + `Payphone Contract: Havana Hit`, `Bayou Moonshine Smuggle`, `Coral Keys Contraband Drop`) from world gates (`E`), `#activities-screen`, or the Brick Phone (`Arcade / Gigs` tab), earn cash + faction reputation + S/A/B/C ranks, and record personal best times.
-- **Files / components involved:** `src/gameplay/ActivitySystem.js`, `src/data/activities/activity-catalog.js`, `src/app/GameApp.js`.
-- **Data / APIs it depends on:** `SIDE_ACTIVITIES`, `ContentValidator.validateActivityDefinition()`, `EconomySystem`, `EventBus` (`'activity:started'`, `'activity:completed'`, `'activity:failed'`).
-- **Edge cases and current limitations:** Water/air activities verify or provide boat/seaplane access; `#activities-screen` and Brick Phone `Arcade / Gigs` tab both render `activitySystem.getCatalog()`.
+### 4.11 Replayable Side Activities & Payphone Booths
+- **Summary:** Ten timed free-roam contracts plus 3 glowing 1985 payphone booths that ring when approached and dispatch anonymous hit/smuggling gigs.
+- **User-facing behavior:** Players launch any of the 10 `SIDE_ACTIVITIES` from world gates (`E`), `#activities-screen`, or the Brick Phone (`Arcade / Gigs` tab), or answer 3 neon-cyan `PAYPHONE_BOOTHS` (`Havana Quarter`, `Ocean Mirage Strip`, `Breakwater Docks`) when within range (`E`) to start rotating anonymous contracts (`Payphone Contract: Havana Hit`, `Bayou Moonshine Smuggle`, `Coral Keys Contraband Drop`).
+- **Files / components involved:** `src/gameplay/ActivitySystem.js`, `src/app/MissionEncounterController.js`, `src/data/activities/activity-catalog.js` (`PAYPHONE_BOOTHS`, `getPayphoneBooths`), `src/app/GameApp.js`.
+- **Data / APIs it depends on:** `SIDE_ACTIVITIES`, `ContentValidator.validateActivityDefinition()`, `EconomySystem`, `EventBus` (`'activity:started'`, `'activity:completed'`, `'activity:failed'`, `'payphone:answered'`).
+- **Edge cases and current limitations:** Answering a payphone starts a `45 s` booth cooldown and cannot overlap an active story mission or activity; water/air activities verify or provide boat/seaplane access.
 - **Status:** ✅ Working
 
-### 4.12 1985 Brick Phone (`N`) & Criminal Empire
-- **Summary:** Dynatel 8500X mobile menu with Contacts, 4 purchasable/upgradable Empire fronts, Arcade/Gigs launcher, and 1985 Dossier + FM tuner.
-- **User-facing behavior:** Pressing `N` (or clicking `#phone-button`) opens `#phone-screen` with 4 tabs: `CONTACTS` (accept/replay any unlocked mission remotely), `EMPIRE` (buy `Club Mirage Nightclub`, `Sunburst Taxi Company`, `Coral Marina Docks`, or `Mirage Counterfeit Print Shop`, upgrade to Tier 3, collect daily-accruing vaults, or set GPS), `ARCADE / GIGS` (launch 3 mini-games or 10 activities), and `1985 DOSSIER` (view progress + tune FM radio). Daily income accrues automatically whenever the in-game clock wraps midnight (`GameApp.js` line 4117).
-- **Files / components involved:** `src/gameplay/economy/EmpireSystem.js`, `src/app/GameApp.js` (`openPhone`, `_renderPhone`), `index.html` (`#phone-screen`), `src/persistence/SaveManager.js`.
-- **Data / APIs it depends on:** `EMPIRE_FRONTS`, `EconomySystem`, `EventBus` (`'empire:purchased'`, `'empire:upgraded'`, `'empire:incomeAccrued'`, `'empire:collected'`).
-- **Edge cases and current limitations:** `EMPIRE_FRONTS` defines `assetMissions` metadata per front (`tier: 2`, `tier: 3`) and `EmpireSystem.upgradeFront(id, { freeFromMission })` supports mission-earned upgrades, but there is no playable asset-mission trigger wired in `GameApp.js` yet—upgrades currently happen directly by spending cash inside the Phone Empire tab.
-- **Status:** ⚠️ Partial (buy, upgrade, midnight accrual, vault collect, GPS, and save round-trip work; playable `assetMissions` are unhooked)
+### 4.12 1985 Brick Phone (`N`), Corrupt Bribe & Criminal Empire
+- **Summary:** Dynatel 8500X mobile menu with hardware LCD telemetry, Corrupt Precinct Bribe, Remote Impound Tow, Contacts, 4 Empire fronts, Arcade/Gigs launcher, and 1985 Dossier + FM tuner.
+- **User-facing behavior:** Pressing `N` (or `#phone-button`) opens `#phone-screen` displaying `#phone-lcd-header` (`SIG 3–5/5`, `BAT %`, live district name, vault cash). Across 4 tabs, players accept unlocked jobs (`CONTACTS`), use `Corrupt Precinct Contact` to wipe `1–3★` (`$600`) or `4–5★` (`$1,200`) heat (`90 s` cooldown, locked on active missions) or call `Remote Impound Tow` (`$250`), buy/upgrade/collect or launch `TAKEOVER` missions for 4 Empire fronts (`EMPIRE`), launch mini-games/activities (`ARCADE / GIGS`), and tune FM stations (`1985 DOSSIER`).
+- **Files / components involved:** `src/app/PhoneController.js` (`computeBribeCost`, `evaluateBribeAvailability`, `computeDistrictSignalBars`), `src/gameplay/economy/EmpireSystem.js` (`getEmpireMissionId`, `buildEmpireAssetMissionDef`, `resolveEmpireMissionById`), `src/gameplay/MissionSystem.js`, `src/app/GameApp.js`, `index.html` (`#phone-screen`), `src/persistence/SaveManager.js`.
+- **Data / APIs it depends on:** `EMPIRE_FRONTS`, `EconomySystem.remoteImpoundRelease()`, `WantedSystem.forceHeat()`, `EventBus` (`'bribe:applied'`, `'empire:purchased'`, `'empire:upgraded'`, `'empire:incomeAccrued'`, `'empire:collected'`).
+- **Edge cases and current limitations:** `bribeCooldownUntil` persists across saves in Schema v3. Completing a dynamically resolved `mission.empire.*` takeover mission awards mission cash once via `EconomySystem.rewardOnce()` and invokes `EmpireSystem.upgradeFront(frontId, { freeFromMission: true, grantRewardCash: false })`.
+- **Status:** ✅ Working
 
 ### 4.13 Interactive 1985 Mini-Games (3 Canvas Games)
-- **Summary:** Three playable 1985 2D canvas mini-games launchable from interiors or the Brick Phone.
+- **Summary:** Three playable 1985 2D canvas mini-games launchable from interiors or the Brick Phone with world-simulation pause and audio ducking.
 - **User-facing behavior:** Players pay an entry fee (`$25`–`$50`) to play *Star Viper 1985* (`arcade` space shooter at Club Afterglow / Palm Mall / Sal's Edge Bar), *Boardwalk Armory Range* (`shooting-range` timed click-target gallery), or *Palm Mall RC Circuit* (`rc-course` 8-gate overhead RC time trial), winning cash payouts and saving `arcadeHighScore`, `rangeBestScore`, and `rcBestTime`.
-- **Files / components involved:** `src/gameplay/MiniGameSystem.js`, `src/world/InteriorManager.js`, `src/app/GameApp.js`, `src/style.css` (`.minigame-overlay`).
-- **Data / APIs it depends on:** `MINIGAME_DEFS`, `EconomySystem`, `EventBus` (`'minigame:started'`, `'minigame:completed'`), `SaveManager` (`miniGameRecords`).
-- **Edge cases and current limitations:** Rendered dynamically into `document.body` (`#minigame-overlay`) on first `start()`. Pressing `Escape` closes the overlay cleanly, though `GameApp` audio/time keeps running softly behind it if not paused.
+- **Files / components involved:** `src/gameplay/MiniGameSystem.js` (`shouldPauseForMiniGame`, `end`), `src/audio/AudioManager.js` (`duck`, `updateDucking`), `src/world/InteriorManager.js`, `src/app/GameApp.js`, `src/style.css` (`.minigame-overlay`).
+- **Data / APIs it depends on:** `MINIGAME_DEFS`, `EconomySystem`, `EventBus` (`'minigame:started'`, `'minigame:completed'`, `'game:paused'`), `SaveManager` (`miniGameRecords`).
+- **Edge cases and current limitations:** Rendered dynamically into `document.body` (`#minigame-overlay`) on `start()`. Starting sets `app.paused = true`, preserves `_priorPaused`, emits `game:paused` (`{ paused: true, reason: 'minigame' }`), and ducks `worldSfx`, `vehicle`, and `radio` audio buses to `0.2` while keeping `ui` arcade SFX at `1.0`. Calling `stop()` or `end()` / `Escape` restores prior pause state and restores audio buses to `1.0`.
 - **Status:** ✅ Working
 
 ### 4.14 World Pickups & 12 Contraband Packages
@@ -242,36 +245,36 @@
 - **Edge cases and current limitations:** Health/armor/ammo pickups refuse collection when full (`cap_full`), ammo pickups refuse if the matching weapon isn't owned (`not_applicable`), and `SaveManager` stores collectibles under `collectedVinyls` / `vinylBonusAwarded` for backward save compatibility.
 - **Status:** ✅ Working
 
-### 4.15 6 Enterable 3D Interiors & Marina Loft Terminal
-- **Summary:** Six isolated 3D interior rooms with stations, reverb, GPU resource cleanup, and a Marina Loft replay/ledger terminal.
-- **User-facing behavior:** Players press `E` at exterior doors (`Marina Auto Works`, `Marina Loft`, `Boardwalk Armory`, `Club Afterglow`, `Palm Mall`, `Sal's Edge Bar`) to fade into self-contained rooms; access garage/armory/boutique shops, save at the Loft bed, launch mini-games (`arcade`, `shooting-range`, `rc-course`), talk to contacts (`Sal Bellini`), or use `#safehouse-terminal-screen` inside Marina Loft to replay missions and inspect the `moneyLedger`.
+### 4.15 6 Enterable 3D Interiors & Ocean Mirage Loft Terminal
+- **Summary:** Six isolated 3D interior rooms with stations, reverb, GPU resource cleanup, and an Ocean Mirage Loft replay/ledger terminal.
+- **User-facing behavior:** Players press `E` at exterior doors (`Sal's Auto Works`, `Ocean Mirage Loft`, `Boardwalk Armory`, `Club Afterglow`, `Palm Mall`, `Sal's Edge Bar`) to fade into self-contained rooms; access garage/armory/boutique shops, save at the Loft bed, launch mini-games (`arcade`, `shooting-range`, `rc-course`), talk to contacts (`Sal Bellini`), or use `#safehouse-terminal-screen` inside Ocean Mirage Loft to replay missions and inspect the `moneyLedger`.
 - **Files / components involved:** `src/world/InteriorManager.js`, `src/world/InteriorSystem.js`, `src/world/DistrictRegistry.js` (`INTERIOR_ENTRANCES`), `src/app/GameApp.js`.
 - **Data / APIs it depends on:** `ROOM_CONFIGS`, `WorldStreamer.disposeObject3DResources()`, `AudioManager` reverb zones, `#interior-fade`, `#safehouse-terminal-screen`.
 - **Edge cases and current limitations:** Entering an interior hides `worldGroup`; exiting disposes interior GPU geometries/materials to prevent memory leaks across transitions.
 - **Status:** ✅ Working
 
-### 4.16 Economy, Shops, 3D Showcase & Safehouses
-- **Summary:** Idempotent cash ledger powering vehicle/upgrade/paint/dyno purchases, weapons/ammo, outfits, healing items, and 3 safehouses.
-- **User-facing behavior:** Earn cash from jobs/activities/empire/stunts/drifts/pickups; open `#shop-screen` (docked over a draggable 3D turntable camera) to preview paint colors, compare engine/brakes/suspension upgrade bars (`#shop-dyno`), buy 9 vehicles, 9 weapons, 4 food/clinic items (`Cuban Espresso`, `Solara Fish Taco`, `Clinic Field Kit`, `Solara Clinic Checkup`), 4 outfits, 3 safehouses (`Marina Loft`, `Town Apartment`, `Heights Penthouse`), or clear impounded cars.
-- **Files / components involved:** `src/gameplay/economy/EconomySystem.js`, `src/gameplay/economy/SafehouseSystem.js`, `src/data/economy/shop-catalog.js`, `src/data/vehicles/vehicle-catalog.js`, `src/app/GameApp.js`.
-- **Data / APIs it depends on:** `shopCatalog`, `vehicleCatalog`, `ContentValidator`, `SaveManager` (`moneyLedger`, `rewardOnceKeys`), `EventBus` (`'economy:transaction'`).
-- **Edge cases and current limitations:** `moneyLedger` retains the last 100 entries on save sanitization. `shopCatalog.foodItems` and safehouse names still include legacy `"Solara"`/`"Marina"` labels.
+### 4.16 Economy, Shops, Custom Plates, 1/4-Mile Dyno & Safehouses
+- **Summary:** Idempotent cash ledger powering vehicle/upgrade/paint/custom-plate showcase, coastal quarter-mile dyno trials, weapons/ammo, outfits, healing items, and 4 safehouses (incl. `Coral Keys Stilt Villa` with private boat slip).
+- **User-facing behavior:** Earn cash from jobs/activities/empire/stunts/drifts/pickups; open `#shop-screen` (managed by `ShopController.js` over a draggable 3D turntable camera) to preview paint colors, compare engine/brakes/suspension bars (`#shop-dyno`), stamp Custom 1985 License Plates (`$250`, live 3D rear plate canvas texture `applyPlateTextureToVehicle()`), launch a coastal `1/4-Mile Dyno Trial` (`#dyno-trial-hud`, `0–60 mph` & `402.34 m` checkpoint gate, `$350` first-run bonus per vehicle), buy 9 vehicles, 9 weapons, 4 food/clinic items, 4 outfits, 4 safehouses, or clear impounded cars.
+- **Files / components involved:** `src/app/ShopController.js` (`computeDynoStep`, `QUARTER_MILE_METERS`), `src/actors/CharacterController.js` (`applyPlateTextureToVehicle`), `src/gameplay/economy/EconomySystem.js` (`setVehiclePlate`, `recordDynoRun`), `src/gameplay/economy/SafehouseSystem.js`, `src/data/economy/shop-catalog.js`, `src/data/vehicles/vehicle-catalog.js`.
+- **Data / APIs it depends on:** `shopCatalog`, `vehicleCatalog`, `ContentValidator`, `SaveManager` (`moneyLedger`, `rewardOnceKeys`, `vehiclePlates`, `dynoRecords`), `EventBus` (`'economy:transaction'`, `'plate:customized'`, `'dyno:completed'`).
+- **Edge cases and current limitations:** Starting a story mission cleanly aborts any active dyno trial (`abortQuarterMileTrial()`); `moneyLedger` retains the last 100 entries on save sanitization. Centralized brand strings live in `src/data/brand.js` (`BRAND`).
 - **Status:** ✅ Working
 
 ### 4.17 Procedural 8-Bus Audio, Spatial SFX & 4 FM Radio Stations
-- **Summary:** Web Audio synthesizer with 8 independent mix buses, 4 1985 FM radio stations with DJ banter and satirical ads, spatial 3D SFX, and reverb.
-- **User-facing behavior:** Switch between `Wave 85 FM · Synth-Pop`, `Sunset Shred 104 · Glam`, `Mirage Beat 98 · Hip-Hop`, `Fuego 107 FM · Freestyle`, or `OFF` via `B`, Settings, or the Brick Phone; hear procedural basslines, timed subtitled DJ banter (`DJ Roxanne`, `Blaze Vance`, etc.) & 4 satirical 1985 commercials (`Brick Phone 3000`, `Pastellon Hairspray`, `Vice-Tan SPF 2`, `Gator Mist Tours`), dynamic pursuit music, 5-surface footsteps, vehicle/siren synth, and interior reverb.
-- **Files / components involved:** `src/audio/AudioManager.js`, `src/audio/AudioSystem.js`, `src/data/audio/audio-catalog.js`, `src/ui/SubtitleOverlay.js`, `ASSET_LICENSES.md`.
-- **Data / APIs it depends on:** `RADIO_STATION_LIST`, `SATIRICAL_ADS_1985`, `audioCatalog`, `SaveManager` (`solara-bay-audio-mix-v1`), browser Web Audio API.
+- **Summary:** Web Audio synthesizer with 8 independent mix buses, 4 1985 FM radio stations with DJ banter and satirical ads, animated Stereo Banner, spatial 3D SFX, and reverb.
+- **User-facing behavior:** Switch between `Wave 85.5 FM · Synth-Pop`, `Sunset Shred 104 · Glam`, `Mirage Beat 98 · Hip-Hop`, `Fuego 107 FM · Freestyle`, or `OFF` via `B`, Settings, or the Brick Phone; view the `#stereo-banner` car-dash frequency/station pop-in (`getRadioStationMeta()`, `'radio:changed'`); hear procedural basslines, timed subtitled DJ banter (`DJ Roxanne`, `Blaze Vance`, etc.) & 4 satirical 1985 commercials, dynamic pursuit music, 5-surface footsteps, vehicle/siren synth, and interior reverb.
+- **Files / components involved:** `src/audio/AudioManager.js` (`RADIO_FREQUENCIES`, `getRadioStationMeta`), `src/audio/AudioSystem.js`, `src/data/audio/audio-catalog.js`, `src/ui/HUD.js` (`showStereoBanner`), `src/ui/SubtitleOverlay.js`, `ASSET_LICENSES.md`.
+- **Data / APIs it depends on:** `RADIO_STATION_LIST`, `SATIRICAL_ADS_1985`, `audioCatalog`, `SaveManager` (`solara-bay-audio-mix-v1`), `EventBus` (`'radio:changed'`).
 - **Edge cases and current limitations:** Audio unlocks on user gesture. Live recorded voice-over (`voice/*.ogg`) and commissioned radio music files (`radio/*.ogg`) remain `PENDING` in `ASSET_LICENSES.md`.
 - **Status:** ⚠️ Partial (procedural synthesis + subtitles complete; external `.ogg` stems pending)
 
-### 4.18 HUD, Interactive GPS Map & Discovery Journal, Controls & 1985 Retro Filter
-- **Summary:** Full 1985 HUD, circular minimap, interactive A* GPS map + Discovery Journal with fast travel, remappable controls, gamepad/touch, and toggleable CRT/VHS filter.
-- **User-facing behavior:** Track vitals/armor with `.bar-ghost` trails, conditional stamina, low-HP vignette, `#mission-target-bar`, off-screen clamped `#objective-chevron`, projected `#enemy-telegraph` + stagger bar, `#combat-tip`, `WeaponWheel` (`Q`), rotating minimap, full map (`M`) with GPS routing (`RoadNetwork` A*), `J`-toggled Discovery Journal (`DISCOVERABLE_LOCATIONS`, `0/9` with district postcard art & safehouse fast travel), remappable keybinds (`HUD.syncKeybindingHints()`), gamepad calibration, mobile touch controls, and 3-mode 1985 Retro CRT/VHS filter (`off`, `subtle`, `full`).
-- **Files / components involved:** `src/ui/HUD.js`, `src/ui/Minimap.js`, `src/ui/map/MapSystem.js`, `src/ui/MenuFocusManager.js`, `src/ui/TouchControls.js`, `src/ui/Dialogue.js`, `src/app/InputManager.js`.
-- **Data / APIs it depends on:** `DISCOVERABLE_LOCATIONS`, `DISTRICT_ART_CARDS`, `RoadNetwork`, `REBINDABLE_ACTIONS`, `EventBus` (`'journal:discovered'`, `'map:fastTravel'`).
-- **Edge cases and current limitations:** Touch layout (`390×844`) verified in headless Chromium prior to Palm Mirage additions; physical mobile/gamepad ergonomics remain unverified. `#map-screen` header subtitle still reads `SOLARA BAY · MARINA CRESCENT`.
+### 4.18 HUD, Map Pin Filters, Controls & 1985 Retro Filter
+- **Summary:** Full 1985 HUD, circular minimap, interactive A* GPS map + 5 toggleable pin layer filters + Discovery Journal, pause shortcuts, one-time onboarding hint, remappable controls, gamepad/touch, and CRT/VHS filter.
+- **User-facing behavior:** Track vitals/armor with `.bar-ghost` trails, conditional stamina, `#stereo-banner`, `#dyno-trial-hud`, one-time progressive `#onboarding-hint` (`Sal's Edge Bar`, `F` ride, `N` Brick Phone), `#mission-target-bar`, off-screen `#objective-chevron`, projected `#enemy-telegraph` + stagger bar, `#combat-tip`, `WeaponWheel` (`Q`), rotating minimap, full map (`M`) with 5 `#map-filters` chips (`Safehouses`, `Empire`, `Stunt Ramps`, `Payphones`, `Contraband`), GPS routing (`RoadNetwork` A*), `J`-toggled Discovery Journal (`0/9`), Pause shortcuts (`#pause-phone-button`, `#pause-quickload-button`), and 3-mode CRT/VHS filter (`off`, `subtle`, `full`).
+- **Files / components involved:** `src/ui/HUD.js`, `src/ui/Minimap.js`, `src/ui/map/MapSystem.js` (`layerFilters`, `toggleLayer`, `setLayerVisible`), `src/ui/MenuFocusManager.js`, `src/ui/TouchControls.js`, `src/ui/Dialogue.js`, `src/app/InputManager.js`.
+- **Data / APIs it depends on:** `DISCOVERABLE_LOCATIONS`, `DISTRICT_ART_CARDS`, `PAYPHONE_BOOTHS`, `EMPIRE_FRONTS`, `RoadNetwork`, `REBINDABLE_ACTIONS`, `EventBus` (`'journal:discovered'`, `'map:fastTravel'`, `'radio:changed'`).
+- **Edge cases and current limitations:** Touch layout (`390×844`) verified in headless Chromium prior to Palm Mirage additions; physical mobile/gamepad ergonomics remain unverified. `#map-screen` header subtitle reads `PALM MIRAGE · OCEAN MIRAGE STRIP`.
 - **Status:** ✅ Working
 
 ### 4.19 Quality Presets, Adaptive Resolution, Context Recovery & Multi-Slot Saves
@@ -293,15 +296,15 @@
 | `#loading-screen` | Startup overlay (`z-index: 20`) | Initial startup (`PM / TUNING PALM MIRAGE · 1985`), fades out after `GameApp.init()` |
 | `#attract-banner` | Flyover banner (`z-index: 11`) | First-run flyover notice (`PALM MIRAGE 1985 · WELCOME FLYOVER`); skips on any key/click |
 | `#start-screen` | Title overlay (`z-index: 10`) | Key art backdrop (`--start-image`), Trapper Keeper stripes, `ENTER PALM MIRAGE` (`#start-button`), live-synced keycaps |
-| `#game-shell` HUD | Live overlay (`z-index: 1–9`) | `.topbar` (`#clock-readout`, `#district-label`, `#phone-button` `[N]`, `#pause-button` `[Esc]`), `.hud-left` (mission copy, progress, `#mission-target-bar`, `#objective-distance`), `.hud-right` (`#minimap-frame`, `#map-district`), `.hud-bottom-left` (cash, vitals/armor + `.bar-ghost`, `#stamina-block`, `#weapon-value`), `.hud-bottom-right` (`#radio-badge`, `#law-badge`, 5 wanted stars, `#wanted-search-bar`, speed/gear/`#boost-fill`), `#crosshair`, `#hitmarker`, `#directional-damage`, `#objective-chevron`, `#enemy-telegraph` (with `#enemy-stagger-fill`), `#combat-tip`, `#weapon-wheel`, `#damage-numbers`, `#interaction-prompt`, `#toast`, `#fps-counter`, `#subtitle-box`, `#dialogue-box` |
-| `#phone-screen` | Modal (`N`, `z-index: 10`) | `.phone-card` (`trapper-card`): 4 tabs (`CONTACTS`, `EMPIRE`, `ARCADE / GIGS`, `1985 DOSSIER`), `#phone-cash`, Hang Up (`#phone-close-button`) |
+| `#game-shell` HUD | Live overlay (`z-index: 1–9`) | `.topbar` (`#clock-readout`, `#district-label`, `#phone-button` `[N]`, `#pause-button` `[Esc]`), `#stereo-banner` (car-dash FM banner), `#dyno-trial-hud` (1/4-mile timer & speed), `#onboarding-hint` (1-time progressive tip), `.hud-left` (mission copy, progress, `#mission-target-bar`, `#objective-distance`), `.hud-right` (`#minimap-frame`, `#map-district`), `.hud-bottom-left` (cash, vitals/armor + `.bar-ghost`, `#stamina-block`, `#weapon-value`), `.hud-bottom-right` (`#radio-badge`, `#law-badge`, 5 wanted stars, `#wanted-search-bar`, speed/gear/`#boost-fill`), `#crosshair`, `#hitmarker`, `#directional-damage`, `#objective-chevron`, `#enemy-telegraph` (with `#enemy-stagger-fill`), `#combat-tip`, `#weapon-wheel`, `#damage-numbers`, `#interaction-prompt`, `#toast`, `#fps-counter`, `#subtitle-box`, `#dialogue-box` |
+| `#phone-screen` | Modal (`N`, `z-index: 10`) | `.phone-card` (`trapper-card`): `#phone-lcd-header` (signal bars, battery %, district, vault total), 4 tabs (`CONTACTS` incl. Corrupt Bribe & Remote Tow, `EMPIRE`, `ARCADE / GIGS`, `1985 DOSSIER`), `#phone-cash`, Hang Up (`#phone-close-button`) |
 | `#minigame-overlay` | Modal (`z-index: 16`) | Created dynamically by `MiniGameSystem.js` (`trapper-card`), `640×380` `<canvas id="minigame-canvas">`, score/timer pills, `EXIT (ESC)` |
-| `#pause-screen` | Modal (`Esc`, `z-index: 10`) | `Hold the tape.` Resume, City Map (`M`), Side Activities, Settings (`/`), Save Progress, Export Diagnostics, `.pause-controls-ref` legend |
+| `#pause-screen` | Modal (`Esc`, `z-index: 10`) | `Hold the tape.` Resume, `#pause-phone-button` (`N`), `#pause-quickload-button`, City Map (`M`), Side Activities, Settings (`/`), Save Progress, Export Diagnostics, `.pause-controls-ref` legend |
 | `#activities-screen` | Modal (`z-index: 10`) | Lists all 10 `SIDE_ACTIVITIES` with district, reward, personal bests, Start/Abort buttons |
-| `#map-screen` | Modal (`M`, `z-index: 10`) | `760×540` interactive map canvas (`MapSystem.js`) + collapsible `#map-journal-panel` (`J`) with district postcard banners, discovery checklist, safehouse fast travel, Center (`C`), Clear GPS |
+| `#map-screen` | Modal (`M`, `z-index: 10`) | `760×540` interactive map canvas (`MapSystem.js`), `#map-filters` (5 pin toggle chips: Safehouses, Empire, Stunt Ramps, Payphones, Contraband), collapsible `#map-journal-panel` (`J`) with district postcard banners, discovery checklist, safehouse fast travel, Center (`C`), Clear GPS |
 | `#settings-screen` | Modal (`/`, `z-index: 10`) | Graphics presets, shadows/AA/SSAO/SSR/bloom/neon/grain/retro CRT filter (`#select-retro-filter`), 8-bus audio + 4 FM stations, accessibility, camera/ADS Hold-vs-Toggle, gamepad calibration, `#keybindings-list`, locked-in-combat difficulty, telemetry, 4-slot Save Manager & JSON import/export |
-| `#shop-screen` | Docked modal (`E`, `z-index: 10`) | Showroom banner, `#shop-dyno` stat comparison bars, draggable 3D showcase turntable, `#shop-items` |
-| `#safehouse-terminal-screen` | Modal (`E` at Marina Loft, `z-index: 10`) | `MARINA LOFT TERMINAL`: `MISSION REPLAY` (with best ranks) and `MONEY LEDGER` tabs |
+| `#shop-screen` | Docked modal (`E`, `z-index: 10`) | Showroom banner, `#shop-dyno` stat comparison bars, Custom Plate editor + 1/4-Mile Dyno Trial trigger, draggable 3D showcase turntable, `#shop-items` |
+| `#safehouse-terminal-screen` | Modal (`E` at Ocean Mirage Loft, `z-index: 10`) | `OCEAN MIRAGE LOFT TERMINAL`: `MISSION REPLAY` (with best ranks) and `MONEY LEDGER` tabs |
 | `#mission-brief-screen` | Modal (`E` / Phone) | Contract title, copy, objective list, payout, Accept (`#brief-accept-button`) / Decline |
 | `#mission-complete` | Modal | Rank badge, objective checklist (`✓` / `★`), optional/time bonus, total reward, Back to the City |
 | `#context-recovery-screen` | Modal | Shown on `webglcontextlost`: Reload in Low Safe Mode or Reload Page |
@@ -335,9 +338,9 @@
 
 ### Data Models & Schemas
 
-1. **Save Schema v3 (`src/persistence/SaveManager.js`):**
-   - **Storage:** IndexedDB `solara-bay-db` (`saves` store), 4 slots (`autosave`, `slot1`, `slot2`, `slot3`) with rotating backups (`backup_0`, `backup_1`) and metadata (`meta`), automatic legacy migration (`solara-bay-save-v1`), and memory/`localStorage` fallback. Max import JSON size: `512 KB`.
-   - **Fields:** `schemaVersion` (`3`), `slotId`, `savedAt`, `cash`, `health` (`1..100`), `armor` (`0..100`), `x`, `z` (`-120..120` clamped), `yaw`, `completed`, `completedMissions` (`string[]`), `difficulty` (`'easy'|'normal'|'hard'`), `adsMode` (`'hold'|'toggle'`), `ownedWeapons` (`string[]`), `equippedWeapon`, `weaponAmmo` (`Record<id, { mag, reserve }>`), `ownedOutfits` (`string[]`), `playerOutfit`, `ownedVehicles` (`Record<id, { health, paintId, upgrades, stored, impounded }>`), `activeVehicleId`, `radioStation`, `audioMix`, `cameraSensitivity`, `cameraAimSensitivity`, `cameraVehicleDistance`, `combatVisualIntensity`, `collectedVinyls` (`string[]`, stores all 12 contraband IDs), `vinylBonusAwarded` (`boolean`), `collectedPickups` (`string[]`), `discoveredLocations` (`string[]`), `activityRecords` (`Record<id, { completions, bestTime, bestRank, lastPlayedAt }>`), `empireState` (`{ daysElapsed, fronts: Record<id, { owned, tier, vaultCash, totalCollected, completedAssetMissions }> }`), `miniGameRecords` (`{ arcadeHighScore, rangeBestScore, rcBestTime, plays }`), `stuntJumps` (`string[]`), `retroFilter` (`'off'|'subtle'|'full'`), `moneyLedger` (capped at 100 entries), `rewardOnceKeys` (`string[]`), `storyFlags` (`Record<string, boolean>`), `reputation` (`Record<factionId, number>`), `unlockedDistricts` (`string[]`), `missionRatings` (`Record<missionId, rank>`), `stats`, `keybindings`, `gamepadSettings`.
+1. **Save Schema v3 (`src/persistence/SaveManager.js` + `src/persistence/save-bounds.js`):**
+   - **Storage:** IndexedDB `solara-bay-db` (`saves` store), 4 slots (`autosave`, `slot1`, `slot2`, `slot3`) with rotating backups (`backup_0`, `backup_1`) and metadata (`meta`), automatic legacy migration (`solara-bay-save-v1`), and memory/`localStorage` fallback. Max import JSON size: `512 KB`. Imported JSON and migrated saves run through `stripDangerousKeys()` to remove `__proto__`, `constructor`, and `prototype` keys recursively (`docs/security-audit.md`).
+   - **Fields:** `schemaVersion` (`3`), `slotId`, `savedAt`, `cash`, `health` (`1..100`), `armor` (`0..100`), `x` (`-260..130` clamped via `WORLD_BOUNDS`), `z` (`-130..130` clamped via `WORLD_BOUNDS`), `yaw`, `completed`, `completedMissions` (`string[]`), `difficulty` (`'easy'|'normal'|'hard'`), `adsMode` (`'hold'|'toggle'`), `ownedWeapons` (`string[]`), `equippedWeapon`, `weaponAmmo` (`Record<id, { mag, reserve }>`), `ownedOutfits` (`string[]`), `playerOutfit`, `ownedVehicles` (`Record<id, { health, paintId, upgrades, stored, impounded }>`), `activeVehicleId`, `vehiclePlates` (`Record<id, string>`), `dynoRecords` (`Record<id, { bestQuarterMileSec, bestZeroSixtySec }>`), `radioStation`, `audioMix`, `cameraSensitivity`, `cameraAimSensitivity`, `cameraVehicleDistance`, `combatVisualIntensity`, `collectedVinyls` (`string[]`, stores all 12 contraband IDs), `vinylBonusAwarded` (`boolean`), `collectedPickups` (`string[]`), `discoveredLocations` (`string[]`), `activityRecords` (`Record<id, { completions, bestTime, bestRank, lastPlayedAt }>`), `empireState` (`{ daysElapsed, fronts: Record<id, { owned, tier, vaultCash, totalCollected, completedAssetMissions }> }`), `miniGameRecords` (`{ arcadeHighScore, rangeBestScore, rcBestTime, plays }`), `stuntJumps` (`string[]`), `retroFilter` (`'off'|'subtle'|'full'`), `onboardingSeen` (`boolean`), `bribeCooldownUntil` (`number`), `moneyLedger` (capped at 100 entries), `rewardOnceKeys` (`string[]`), `storyFlags` (`Record<string, boolean>`), `reputation` (`Record<factionId, number>`), `unlockedDistricts` (`string[]`), `missionRatings` (`Record<missionId, rank>`), `stats`, `keybindings`, `gamepadSettings`.
 2. **Settings Schema (`src/ui/settings/SettingsSystem.js`):**
    - Stored via `SaveManager` JSON prefs under `solara-bay-settings-v2` and `solara-bay-safe-mode-v1`.
    - Controls `qualityPreset`, `pixelRatio`, shadows/AA/AO/reflections/water/LOD/entity density/particles, `ssaoEnabled`, `ssrEnabled`, `bloomEnabled`, `neonIntensity`, `filmGrainEnabled`, `chromaticAberrationEnabled`, `motionBlurEnabled`, `dofEnabled`, `retroFilter`, `telemetryHud`, 8 audio volume buses + `muteVehicle`, subtitles, accessibility (`highContrast`, `reducedMotion`, `uiScale`, `touchControlsMode`), camera & `adsMode`, gamepad, `difficulty`, and `keybindings`.
@@ -349,7 +352,7 @@
 ### Storage, Event Contracts & Auth
 
 - **Backend / APIs:** None. Static client build only.
-- **Typed `EventBus` (`src/app/EventBus.js`):** 31 `EVENT_CONTRACTS`: `weather:changed`, `world:districtChanged`, `mission:started`, `mission:completed`, `mission:failed`, `activity:started`, `activity:completed`, `activity:failed`, `wanted:changed`, `combat:playerDamaged`, `combat:hitmarker`, `combat:parry`, `weapon:changed`, `combat:playerRespawned`, `combat:armorApplied`, `vehicle:collision`, `vehicle:entered`, `vehicle:exited`, `economy:transaction`, `pickup:collected`, `save:completed`, `game:paused`, `journal:discovered`, `map:fastTravel`, `tip:shown`, `empire:purchased`, `empire:upgraded`, `empire:incomeAccrued`, `empire:collected`, `minigame:started`, `minigame:completed`.
+- **Typed `EventBus` (`src/app/EventBus.js`):** 39 `EVENT_CONTRACTS`: `weather:changed`, `world:districtChanged`, `mission:started`, `mission:completed`, `mission:failed`, `activity:started`, `activity:completed`, `activity:failed`, `wanted:changed`, `combat:playerDamaged`, `combat:hitmarker`, `combat:parry`, `weapon:changed`, `combat:playerRespawned`, `combat:armorApplied`, `vehicle:collision`, `vehicle:entered`, `vehicle:exited`, `economy:transaction`, `pickup:collected`, `save:completed`, `game:paused`, `journal:discovered`, `map:fastTravel`, `tip:shown`, `empire:purchased`, `empire:upgraded`, `empire:incomeAccrued`, `empire:collected`, `minigame:started`, `minigame:completed`, `radio:changed`, `payphone:answered`, `bribe:applied`, `plate:customized`, `dyno:completed`, `pursuit:spotlightLock`, `radio:newsFlash`, `vehicle:styled`.
 - **Auth / Permissions:** None (single-player offline client; imported saves capped at `512 KB` and sanitized).
 
 ---
@@ -372,19 +375,26 @@ npm install
 npm run dev
 # Optional query params: ?autostart=1 (skip title screen), ?safeMode=1 (force Low preset)
 
-# 3. Syntax-check every JS module and test file
-for f in $(find src tests -name '*.js'); do node --check "$f" || exit 1; done
+# 3. Syntax-check every JS/MJS module, test, and tool script
+for f in $(find src tests tools -name '*.js' -o -name '*.mjs'); do node --check "$f" || exit 1; done
 
-# 4. Run full automated test suite (62 tests across core.test.js & palm-mirage.test.js)
+# 4. Run full automated test suite (82 tests across core.test.js & palm-mirage.test.js)
 npm test
 
-# 5. Validate public asset manifest SHA-256 hashes & SVG XML
+# 5. Run ESLint static checks (--max-warnings 0) and production dependency security audit
+npm run lint
+npm run audit
+
+# 6. Validate public asset manifest SHA-256 hashes & SVG XML
 python3 tools/validate_project_assets.py
 
-# 6. Build production bundle into dist/
+# 7. Build production bundle into dist/
 npm run build
 
-# 7. Preview production build locally on port 3000
+# 8. Optional headless Chromium smoke test (runs when playwright is installed)
+node tools/browser_smoke.mjs
+
+# 9. Preview production build locally on port 3000
 npm run preview
 ```
 
@@ -407,56 +417,44 @@ npm run preview
 
 ## 9. Known Issues, TODOs & Tech Debt
 
-- **TODO / FIXME / HACK Scan:** `0` `TODO`, `FIXME`, `HACK`, or `XXX` comments exist across `src/`, `tests/`, `index.html`, and `package.json`.
-- **Incomplete "Solara Bay" → "Palm Mirage" Rebrand Residue:** Multiple user-facing strings and internal keys still say Solara Bay:
-  - `package.json` `"name": "solara-bay-afterglow"`, `README.md` title/copy, `ASSET_LICENSES.md` title
-  - `index.html`: `#map-screen` subtitle (`SOLARA BAY · MARINA CRESCENT`), `#map-journal-banner` `alt="Solara Bay District"`, `#shop-banner` `alt="Solara Garage and Armory Showroom"`, `#select-music-track` option (`Solara Main Theme`)
-  - `src/data/economy/shop-catalog.js`: `Solara Fish Taco`, `Solara Clinic Checkup`
-  - `src/world/DistrictRegistry.js` / `InteriorManager.js` / `MapSystem.js`: `Marina Auto Works`, `Marina Loft`, `Club Afterglow`, `Solara Garage`, `Solara Tech Hub`, `Sunset Strip Club` (alongside `Palm Mall`, `Sal's Edge Bar`, `Ocean Mirage Strip`, `Club Mirage`)
-  - Storage/global identifiers (`solara-bay-db`, `solara-bay-settings-v2`, `window.__solara*`)—note changing IndexedDB names would break existing player saves unless migrated.
-- **Combat Input Bleeds Behind Newer Modals (`src/gameplay/combat/CombatSystem.js`):** `_isUiBlocking()` (lines 153–161) does not check `#phone-screen`, `#activities-screen`, `#mission-brief-screen`, or `this.app.miniGameSystem?.isActive()`. While `phoneScreen` sets `this.paused = true`, `missionBriefScreen` / `activitiesScreen` / `miniGameSystem` overlays could allow combat keybinds (`R`, `ControlLeft`, `G`) or clicks if `app.paused` is false.
-- **Unwired Criminal Empire Asset Missions (`src/gameplay/economy/EmpireSystem.js`):** `EMPIRE_FRONTS` defines `assetMissions` per front (`tier: 2` and `tier: 3`), and `upgradeFront(id, { freeFromMission: true })` exists, but `GameApp.js` only invokes cash upgrades from the Brick Phone UI without triggering playable asset-takeover missions.
+- **FIXME / TODO / HACK Scan:** `2` explicit `// FIXME(<tag>): see agent.md §9 — ...` markers exist in source (`0` `TODO`, `HACK`, or `XXX` markers):
+  - `src/persistence/SaveManager.js:6` — `FIXME(storage)`: Legacy `'solara-bay-*'` IndexedDB/localStorage keys (`solara-bay-db`, `solara-bay-save-v1`, `solara-bay-settings-v2`, `window.__solara*`) are retained intentionally for backward save compatibility.
+  - `src/audio/AudioManager.js:109` — `FIXME(audio-assets)`: Radio and music cues use procedural Web Audio synth stems rather than external licensed `.ogg`/`.mp3` station tracks.
+- **Documentation & Internal ID Legacy Names:** All user-facing gameplay copy in `src/` and `index.html` uses Palm Mirage 1985 branding (`src/data/brand.js`, `Sal's Auto Works`, `Ocean Mirage Loft`, `Mirage Medical Clinic`, `Mirage Fish Taco`, `MIRAGE MARINA` sign). Root documentation (`package.json` `"name": "solara-bay-afterglow"`, `README.md`, `ASSET_LICENSES.md`) and internal compatibility IDs (`interior.garage`, `safehouse.marina-loft`, `hospital.solara-clinic`, `music.solara-main`, `solara-bay-*` storage keys) remain intentionally unchanged so existing saves continue loading cleanly.
 - **Pending External Assets (`ASSET_LICENSES.md`):** Recorded studio voice-over stems (`voice/*.ogg`), live radio stems (`radio/*.ogg`), and external GLTF player rig (`public/assets/characters/player_rig.glb`) remain `PENDING`; procedural synthesis and procedural skeleton run instead.
-- **God-Object Concentration in `GameApp.js`:** `src/app/GameApp.js` has grown to `5,638` lines, coupling rendering orchestration, AI loops, interiors, shops, phone UI, mini-game bridges, and save/load serialization.
-- **Stunt Jump Ramp Identification Heuristic (`src/app/GameApp.js`):** Line 5190 assigns unique stunt completion to whichever ramp center is within `28 m` when `lastStuntReward` triggers, which could misattribute or miss long high-speed jumps.
-- **Save Coordinate Clamp (`src/app/GameApp.js` / `SaveManager.js`):** `loadGame()` clamps loaded `x` and `z` to `[-115, 115]` (line 3331), pulling players saved out on `Coral Cays` (`x: -245..-128`) back onto the mainland waterfront on reload.
-- **Hardware GPU & Post-Palm-Mirage Browser QA Pending:** `docs/performance-gate-report.md` was captured under SwiftShader software WebGL before the Palm Mirage expansion (62 tests now vs 51 then); 60 FPS hardware GPU timings and live Chromium verification of Palm Mall, Bayou, Brick Phone, CRT filter, and 3 mini-games remain pending.
-- **Physics Controller Overlap (`RaycastVehicleController.js` vs `CharacterController.js`):** `VehicleController` creates `RaycastVehicleController` while also running arcade driving math (`⚠️ UNCLEAR — verify` exact live physics split).
-- **No ESLint / Formatter Config:** `package.json` lacks a `"lint"` or `"format"` script.
+- **Remaining Orchestration Concentration in `GameApp.js`:** Phone, shop/dyno/plates, mission/payphone encounters, and traffic/pedestrian/Bayou loops were extracted into 4 domain controllers, reducing `GameApp.js` from `5,658` to `4,563` lines; `GameApp.js` still owns renderer/camera rig stepping, physics/vehicle mounting, combat integration, and save/load serialization.
+- **ESLint Cleanliness:** `npm run lint` (`eslint src tests --max-warnings 0`) passes with `0` errors and `0` warnings.
+- **Hardware GPU & Headless Browser Runtime Coverage:** `tools/browser_smoke.mjs` checks Brick Phone LCD, Map Layer Filters, and Pause Shortcuts in headless Chromium when `playwright` is installed (gracefully skips if absent), while hardware GPU `60 FPS` benchmarks (`docs/performance-gate-report.md`) and interactive full-playthrough QA remain pending.
 
 ---
 
 ## 10. Open Areas for Improvement
 
 ### 🚀 New Feature Ideas
-1. **Playable Empire Asset Missions (`EmpireSystem.js` → `GameApp.js`):** Hook the existing `assetMissions` (`tier: 2` and `tier: 3`) in `EMPIRE_FRONTS` so players can launch short takeover jobs from the Brick Phone (`EMPIRE` tab) or front doorstep to earn free tier upgrades + cash bonuses via `upgradeFront(id, { freeFromMission: true })`.
-2. **Payphone World Rings & Missions (`DistrictRegistry.js`, `ActivitySystem.js`):** Place glowing neon payphone booths at key intersections (`Havana Quarter`, `Ocean Mirage Strip`, `Breakwater Docks`) that ring audibly when nearby and trigger timed anonymous contracts.
-3. **Bribable Corrupt Contacts & Police Record Wipe (`Phone` / `Sal's Edge Bar`):** Add a Brick Phone `CONTACTS` / `Sal` favor option to spend cash to clear active wanted stars or retrieve impounded vehicles remotely.
+1. **5-Star Interceptor Helicopter & SWAT Van Units (`PoliceController.js`, `WantedSystem.js`):** Add an aerial spotlight patrol chopper at 4–5★ heat and heavy SWAT roadblock vans with smoke/spotlight sweeps.
+2. **Playable Casino / Backroom Cards Mini-Game at Club Afterglow (`MiniGameSystem.js`, `InteriorManager.js`):** Add a fourth 2D canvas mini-game (1985 Neon Blackjack / Video Poker) inside `Club Afterglow` tied to `miniGameRecords`.
+3. **Coral Cays Offshore Boat Dock & Island Safehouse (`DistrictRegistry.js`, `SafehouseSystem.js`):** Add a purchasable `Coral Keys Stilt Villa` safehouse on the outer islands with a dedicated boat slip and fast-travel pin.
 
 ### ✨ Existing-Feature Enhancements
-4. **Ambient Bayou & Estate Visual Life (`WorldBuilder.js`, `PedestrianAI.js`):** Add animated surface ripples/gators in `Gator Mist Bayou`, neon palm sway / boardwalk crowds along `Ocean Mirage Strip`, and armed mansion perimeter patrols around `MANSION_COMPOUND` even outside `mission.kingpin-mansion`.
-5. **Expand `SIDEWALK_GRAPH` to `Coral Cays` & `Gator Mist Bayou` (`RoadNetwork.js`, `PedestrianAI.js`):** Add boardwalk and island footpath nodes so pedestrians populate `Coral Cays` and `Bayou` shacks.
-6. **Live Map Pins for Empire Fronts, Stunt Ramps & Contraband Detector (`MapSystem.js`, `Minimap.js`):** Render unbought/owned Empire fronts and discovered/remaining stunt ramps on `#map-canvas` with toggleable legend filters.
+4. **Live Talk-Radio Call-Ins Reacting to Player Actions (`AudioManager.js`, `EventBus.js`):** Trigger dynamic FM DJ news flashes on `'wanted:changed'`, `'mission:completed'`, or `'dyno:completed'` events.
+5. **Weather Physics & Wet-Asphalt Traction (`WeatherSystem.js`, `CharacterController.js`):** Reduce rear tire lateral grip during rainstorms and add puddle splash particles when driving fast in `Gator Mist Bayou` or `Breakwater Works`.
+6. **1/4-Mile Dyno Ghost Car & District Leaderboard (`ShopController.js`, `EconomySystem.js`):** Spawn a translucent neon ghost mesh replaying the player's saved PB trajectory during subsequent `1/4-Mile Dyno` runs.
 
 ### 🎨 UI Polish Opportunities
-7. **Complete 1985 Palm Mirage Rebrand Across Copy & Assets (`index.html`, `shop-catalog.js`, `README.md`, `ASSET_LICENSES.md`):** Replace remaining `"Solara Bay"` / `"Solara"` copy (`#map-screen` subtitle, `Solara Fish Taco`, `Solara Clinic Checkup`, `Solara Tech Hub`, `Solara Main Theme`) with Palm Mirage 1985 equivalents.
-8. **1985 Brick Phone Visual Chrome & Signal/Battery Readouts (`src/style.css`, `index.html`):** Give `#phone-screen` a tactile Dynatel 8500X keypad bezel/LCD status bar (`SIGNAL`, `BATTERY`, current district tower, active Empire alert dot).
-9. **Radio Tuner Car-Dash HUD Pop-In (`HUD.js`, `AudioManager.js`):** Show a brief animated FM frequency/track/commercial banner when switching stations (`B`) or entering a vehicle, matching classic 1980s car stereo LEDs.
+7. **Interactive Minimap Legend & Zoom Scaling (`Minimap.js`, `HUD.js`):** Scale minimap zoom dynamically by vehicle speed and render subtle directional pips for nearby active payphones and Empire vaults.
+8. **Shop Vehicle Livery Decals & 80s Pin-Stripe Selector (`ShopController.js`, `CharacterModel.js`):** Pair custom paints and license plates with toggleable racing stripes and neon underglow kits in `Sal's Auto Works`.
 
 ### 🧭 UX Flow Improvements
-10. **Fix `CombatSystem._isUiBlocking()` & Mini-Game Pause Isolation (`CombatSystem.js`, `MiniGameSystem.js`):** Block combat inputs whenever `#phone-screen`, `#activities-screen`, `#mission-brief-screen`, or `miniGameSystem.isActive()` is open, and cleanly pause world simulation/audio during 2D mini-games.
-11. **Pause Menu Quick-Load / Restart & Brick Phone Shortcut (`index.html`, `GameApp.js`):** Add a Brick Phone button and quick-load latest slot button inside `#pause-screen` alongside Resume/Map/Settings.
-12. **Contextual New-Player 1985 Prompt Flow (`HUD.js`, `GameApp.js`):** Surface a gentle one-time hint on first game start guiding the player to Sal's Edge Bar, the nearest parked ride (`F`), and the Brick Phone (`N`).
+9. **Touch-Friendly Radial WeaponWheel Drag (`WeaponWheel.js`, `TouchControls.js`):** Let mobile touch players hold and drag a thumb directly onto a radial wedge instead of requiring keyboard/mouse hover.
+10. **First-Time Controller / Keybind Visual Card (`SettingsSystem.js`, `MenuFocusManager.js`):** Add a compact controller diagram modal inside Settings showing live remapped gamepad/keyboard bindings side-by-side.
 
-### 🐛 Likely Bug Fixes & Refactoring
-13. **Expand Save/Load Coordinate Clamp to Cover `Coral Cays` (`GameApp.js`, `SaveManager.js`):** Change `loadGame()` clamp (`-115..115`) and `SaveManager.js` bounds to `[-245..126]` on `x` and `[-126..126]` on `z` so players saving on Coral Cays islands don't teleport back to the mainland.
-14. **Fix Stunt Ramp Attribution Using Launch-Point Tracking (`CharacterController.js`, `GameApp.js`):** Record the ramp ID when launching off a ramp (`stuntRamps`) rather than proximity on landing (`28 m`), preventing missed or swapped unique jump credits on long jumps.
-15. **Extract Subsystems Out of `GameApp.js` (`5,638` lines):** Split `openPhone()`/`_renderPhone()`, shop/turntable UI, mission encounter spawning, and traffic/pedestrian loop orchestration into dedicated controllers under `src/app/`.
-16. **Audit `RaycastVehicleController.js` vs `VehicleController` (`CharacterController.js`):** Unify vehicle physics so Rapier suspension/wheel raycasts and arcade handling don't duplicate or fight each other.
+### 🐛 Refactoring & Technical Debt
+11. **Extract Save Serialization & Camera Rig Controllers (`GameApp.js`):** Split `buildSavePayload()`/`applySaveData()` and the third-person/turntable camera solver into `SaveStateMapper.js` and `CameraController.js` to bring `GameApp.js` below `3,000` lines.
+12. **Tighten Circular-Dependency Lint Rule (`eslint.config.js`):** Completed — `import/no-cycle` is now enforced as `'error'` with zero cycles detected.
 
-### ⚡ Performance & Code-Quality Wins
-17. **Add ESLint & Headless Playwright Smoke Check to `package.json`:** Add `"lint"` and automated browser smoke scripts (verifying 0 console errors across start, Brick Phone, mini-games, Palm Mall, Bayou, and CRT filter).
-18. **Hardware GPU Profiling & Shader Warmup Pass (`Renderer.js`, `PostProcessor.js`):** Benchmark all 5 quality presets on a hardware WebGL 2 GPU and precompile shaders to eliminate preset-switch `p95`/`p99` frame spikes.
+### ⚡ Performance & Quality Wins
+13. **Expand `tools/browser_smoke.mjs` with Playwright in CI (`tools/browser_smoke.mjs`):** Install Playwright in CI to assert 0 console/page errors across vehicle entry, `Palm Mall`, `Gator Mist Bayou`, `Coral Keys`, `miniGameSystem`, and `retroFilter` toggles.
+14. **Hardware GPU Profiling & Shader Warmup Pass (`Renderer.js`, `PostProcessor.js`):** Benchmark all 5 quality presets on a hardware WebGL 2 GPU and precompile shaders (`renderer.compile()`) to eliminate preset-switch `p95`/`p99` frame spikes.
 
 ---
 
@@ -465,31 +463,38 @@ npm run preview
 | If you want to change… | Look at… |
 | --- | --- |
 | App bootstrap, HTML markup & DOM IDs | `src/main.js`, `index.html` |
-| Main game loop, Brick Phone UI, stunt jump credit & mission/shop wiring | `src/app/GameApp.js` |
-| Typed `EventBus` contracts | `src/app/EventBus.js` |
+| Centralized 1985 Palm Mirage brand labels | `src/data/brand.js` |
+| World coordinate bounds & save clamp | `src/data/world-bounds.js`, `src/persistence/save-bounds.js` |
+| Main game loop, camera/physics integration & save/load wiring | `src/app/GameApp.js` |
+| Brick Phone UI, LCD header, Corrupt Bribe & Remote Impound Tow | `src/app/PhoneController.js` |
+| Shop/3D showcase, Upgrades, Custom Plates & 1/4-Mile Dyno Trial | `src/app/ShopController.js` |
+| Story/Empire contact prompts & Payphone Booth encounters | `src/app/MissionEncounterController.js` |
+| Traffic, Pedestrians, Bayou Gators & Mansion Guard loops | `src/app/WorldLoopController.js` |
+| Typed `EventBus` contracts (`39` events) | `src/app/EventBus.js` |
 | Keybindings (`phone: 'KeyN'`, etc.), semantic intents & camera tuning | `src/app/InputManager.js`, `src/app/CameraSettings.js` |
 | Colors, HUD layout, Trapper Keeper stripes, CRT/VHS filter & breakpoints | `src/style.css` |
 | Graphics presets, CRT filter selector, keybinds UI, save slots & diagnostics JSON | `src/ui/settings/SettingsSystem.js` |
 | WebGL2 renderer, CSM shadows, adaptive scale & context-loss recovery | `src/engine/Renderer.js`, `src/engine/PostProcessor.js`, `PerformanceTelemetry.js` |
 | Day/night atmosphere, Bayou fog & weather | `src/engine/DayNightSystem.js`, `src/engine/WeatherSystem.js` |
 | District bounds, Palm Mirage zone names, Bayou, Palm Mall, Mansion & doors | `src/world/DistrictRegistry.js` |
-| Roads, traffic lanes, signals & `SIDEWALK_GRAPH` | `src/world/RoadNetwork.js` |
+| Roads, traffic lanes & signals | `src/world/RoadNetwork.js` |
 | Procedural buildings, Palm Mall, Mansion, Bayou shacks, stunt ramps & chunk LOD | `src/world/WorldBuilder.js`, `src/world/WorldStreamer.js` |
-| 6 enterable interiors & Marina Loft terminal | `src/world/InteriorManager.js`, `src/world/InteriorSystem.js` |
-| On-foot movement, 4 outfits, 9 vehicle meshes, boats & aircraft | `src/data/movement-config.js`, `src/actors/CharacterModel.js`, `CharacterController.js`, `RaycastVehicleController.js`, `BoatController.js`, `AircraftController.js` |
-| Pedestrian, Traffic & Police AI | `src/actors/PedestrianAI.js`, `TrafficAISystem.js`, `PoliceController.js`, `AgentPerception.js` |
+| 6 enterable interiors & Ocean Mirage Loft terminal | `src/world/InteriorManager.js`, `src/world/InteriorSystem.js` |
+| On-foot movement, 4 outfits, 9 vehicle meshes, 3D custom plates, suspension/ramps, boats & aircraft | `src/data/movement-config.js`, `src/actors/CharacterModel.js`, `CharacterController.js`, `RaycastVehicleController.js`, `BoatController.js`, `AircraftController.js` |
+| Pedestrian (`SIDEWALK_GRAPH`), Traffic & Police AI | `src/actors/PedestrianAI.js`, `TrafficAISystem.js`, `PoliceController.js`, `AgentPerception.js` |
 | Wanted stars, hide spots, arrest/impound & traffic laws | `src/gameplay/WantedSystem.js`, `src/gameplay/TrafficLawSystem.js` |
-| 9 weapons (Shotgun, Carbine, RPG-85), consumables, melee/parry & pooled VFX | `src/data/combat/equipment-catalog.js`, `src/gameplay/combat/CombatSystem.js`, `MeleeComboSystem.js`, `CoverSystem.js`, `src/engine/BulletSystem.js`, `ParticleEffects.js` |
+| 9 weapons (Shotgun, Carbine, RPG-85), modal blocking, melee/parry & pooled VFX | `src/data/combat/equipment-catalog.js`, `src/gameplay/combat/CombatSystem.js`, `src/gameplay/combat/ui-blocking.js`, `MeleeComboSystem.js`, `CoverSystem.js`, `src/engine/BulletSystem.js`, `ParticleEffects.js` |
 | 12 story missions (5 Palm Mirage arc + 7 side jobs) & preconditions | `src/data/missions/index.js`, `src/data/missions/*.js`, `src/gameplay/MissionSystem.js` |
-| 10 side activities, 9 pickups & 12 contraband collectibles | `src/data/activities/activity-catalog.js`, `src/gameplay/ActivitySystem.js`, `PickupSystem.js`, `CollectiblesSystem.js` |
-| Criminal Empire (4 fronts), 3 canvas mini-games & shop/vehicle catalogs | `src/gameplay/economy/EmpireSystem.js`, `MiniGameSystem.js`, `EconomySystem.js`, `SafehouseSystem.js`, `src/data/economy/shop-catalog.js`, `src/data/vehicles/vehicle-catalog.js` |
-| 8-bus audio synth, 4 FM stations, DJ banter & 1985 commercials | `src/audio/AudioManager.js`, `AudioSystem.js`, `src/data/audio/audio-catalog.js`, `src/ui/SubtitleOverlay.js` |
-| HUD, `WeaponWheel`, minimap, GPS/Journal map & touch/gamepad focus | `src/ui/HUD.js`, `WeaponWheel.js`, `Minimap.js`, `src/ui/map/MapSystem.js`, `TouchControls.js`, `MenuFocusManager.js` |
-| IndexedDB Schema v3 saves, validation & content schemas | `src/persistence/SaveManager.js`, `src/persistence/ContentValidator.js` |
-| Automated unit, contract & Palm Mirage tests (62 tests) | `tests/core.test.js`, `tests/palm-mirage.test.js` |
+| 10 side activities, 3 Payphone booths, 9 pickups & 12 contraband collectibles | `src/data/activities/activity-catalog.js`, `src/gameplay/ActivitySystem.js`, `PickupSystem.js`, `CollectiblesSystem.js` |
+| Criminal Empire (4 fronts + takeover missions), 3 canvas mini-games & shop/vehicle catalogs | `src/gameplay/economy/EmpireSystem.js`, `MiniGameSystem.js`, `EconomySystem.js`, `SafehouseSystem.js`, `src/data/economy/shop-catalog.js`, `src/data/vehicles/vehicle-catalog.js` |
+| 8-bus audio synth, bus ducking, 4 FM stations, DJ banter & 1985 commercials | `src/audio/AudioManager.js`, `AudioSystem.js`, `src/data/audio/audio-catalog.js`, `src/ui/SubtitleOverlay.js` |
+| HUD, Stereo Banner, Dyno HUD, Onboarding Hint, `WeaponWheel`, minimap, GPS/Map filters & touch/gamepad focus | `src/ui/HUD.js`, `WeaponWheel.js`, `Minimap.js`, `src/ui/map/MapSystem.js`, `TouchControls.js`, `MenuFocusManager.js` |
+| IndexedDB Schema v3 saves, plate/pollution sanitization & content schemas | `src/persistence/SaveManager.js`, `src/persistence/ContentValidator.js` |
+| ESLint configuration, asset checks, smoke script & security audit report | `eslint.config.js`, `tools/validate_project_assets.py`, `tools/browser_smoke.mjs`, `docs/security-audit.md` |
+| Automated unit, contract, regression & Palm Mirage tests (82 tests) | `tests/core.test.js`, `tests/palm-mirage.test.js` |
 
 ---
 
 ## How to Use This Document
 
-Read sections 1–6 for context, then jump to section 10 to pick an improvement area. Use section 7 to run and verify changes locally (`node --check`, `npm test`, `npm run build`, and `python3 tools/validate_project_assets.py`), and use section 11 to locate the exact files for any subsystem.
+Read sections 1–6 for context, then jump to section 10 to pick an improvement area. Use section 7 to run and verify changes locally (`node --check`, `npm test`, `npm run lint`, `npm run audit`, `npm run build`, `node tools/browser_smoke.mjs`, and `python3 tools/validate_project_assets.py`), and use section 11 to locate the exact files for any subsystem.

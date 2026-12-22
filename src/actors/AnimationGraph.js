@@ -1,6 +1,3 @@
-const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-const lerp = (a, b, t) => a + (b - a) * t;
-
 const ANIM_IDLE = 'idle';
 const ANIM_WALK = 'walk';
 const ANIM_JOG = 'jog';

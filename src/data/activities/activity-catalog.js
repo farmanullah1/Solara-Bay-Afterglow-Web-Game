@@ -49,7 +49,7 @@ export const SIDE_ACTIVITIES = [
     title: 'Boardwalk Express Courier',
     type: 'courier',
     district: 'PALMETTO HEIGHTS',
-    description: 'Fast dispatch drops between Marina Auto Works and Palmetto.',
+    description: "Fast dispatch drops between Sal's Auto Works and Estate Heights.",
     briefing: 'Deliver 3 urgent parcels across town before the deadline closes.',
     startPos: [-34, 0, 18],
     triggerRadius: 6.5,
@@ -67,7 +67,7 @@ export const SIDE_ACTIVITIES = [
   },
   {
     id: 'activity.taxi',
-    title: 'Solara Cab Fare',
+    title: 'Palm Cab Fare',
     type: 'taxi',
     district: 'GLASSLINE',
     description: 'Pick up a late-shift passenger and drop them at Glassline Plaza.',
@@ -107,7 +107,7 @@ export const SIDE_ACTIVITIES = [
   },
   {
     id: 'activity.regatta',
-    title: 'Solara Bay Regatta',
+    title: 'Palm Mirage Regatta',
     type: 'regatta',
     district: 'CORAL KEYS',
     description: 'Watercraft buoy slalom aboard the Marina Speedboat.',
@@ -216,6 +216,40 @@ export const SIDE_ACTIVITIES = [
     modeHint: 'plane',
   },
 ];
+
+export const PAYPHONE_BOOTHS = Object.freeze([
+  {
+    id: 'payphone.havana-corner',
+    label: 'Havana Quarter Booth',
+    district: 'OLD LANTERN',
+    position: [-6, 0, -48],
+    ringRadius: 18,
+    interactRadius: 4.5,
+    contractIds: ['activity.assassination-havana', 'activity.courier'],
+  },
+  {
+    id: 'payphone.marina-strip',
+    label: 'Ocean Mirage Strip Booth',
+    district: 'MARINA CRESCENT',
+    position: [-106, 0, 22],
+    ringRadius: 18,
+    interactRadius: 4.5,
+    contractIds: ['activity.time-trial', 'activity.assassination-havana'],
+  },
+  {
+    id: 'payphone.breakwater-docks',
+    label: 'Breakwater Works Booth',
+    district: 'BREAKWATER WORKS',
+    position: [-78, 0, -94],
+    ringRadius: 18,
+    interactRadius: 4.5,
+    contractIds: ['activity.smuggling-bayou', 'activity.cargo'],
+  },
+]);
+
+export function getPayphoneBooths() {
+  return PAYPHONE_BOOTHS;
+}
 
 export function getSideActivities() {
   return SIDE_ACTIVITIES;

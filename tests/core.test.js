@@ -155,8 +155,8 @@ test('validateSaveData clamps untrusted input and rejects malformed saves', () =
   });
   assert.equal(clean.cash, 0);
   assert.equal(clean.health, 100);
-  assert.equal(clean.x, 120);
-  assert.equal(clean.z, -120);
+  assert.equal(clean.x, 130);
+  assert.equal(clean.z, -130);
   assert.deepEqual(clean.completedMissions, ['mission.marina-relay']);
   assert.deepEqual(clean.ownedWeapons, ['weapon.crowbar']);
 });
@@ -2555,7 +2555,7 @@ test('CombatSystem respawn selects safe clinic/safehouse clear of search zone an
 
   const combat = new CombatSystem(mockApp);
   const spot = combat.respawn();
-  assert.notEqual(spot.name, 'Solara Medical Clinic');
+  assert.notEqual(spot.name, 'Mirage Medical Clinic');
   assert.equal(failedReason, 'player-dead');
   assert.equal(activityFailed, 'player-dead');
   assert.equal(mockApp.playerState.health, 100);
@@ -3468,7 +3468,7 @@ test('Polish systems: SaveManager v3 fields, WeaponWheel armor plate & SVG silho
   assert.equal(newly[0].id, 'landmark.pelican-sandbar');
   const prog = map.getDistrictDiscoveryProgress();
   assert.equal(prog.byDistrict['CORAL KEYS'].found, 1);
-  assert.equal(prog.byDistrict['CORAL KEYS'].total, 1);
+  assert.equal(prog.byDistrict['CORAL KEYS'].total, 2);
   const savedMap = map.toSaveData();
   assert.ok(savedMap.discoveredLocations.includes('landmark.pelican-sandbar'));
   map.fromSaveData({ discoveredLocations: ['safehouse.marina-loft', 'landmark.tech-hub'] });
@@ -3478,7 +3478,7 @@ test('Polish systems: SaveManager v3 fields, WeaponWheel armor plate & SVG silho
   const offDisc = eventBus.on('journal:discovered', (p) => assert.equal(p.locationId, 'landmark.pelican-sandbar'));
   const offFt = eventBus.on('map:fastTravel', (p) => assert.equal(p.safehouseId, 'safehouse.marina-loft'));
   eventBus.emit('journal:discovered', { locationId: 'landmark.pelican-sandbar', name: 'Pelican Sandbar Beacon', district: 'CORAL KEYS', reward: 600, districtBonus: true });
-  eventBus.emit('map:fastTravel', { safehouseId: 'safehouse.marina-loft', name: 'Marina Loft' });
+  eventBus.emit('map:fastTravel', { safehouseId: 'safehouse.marina-loft', name: 'Ocean Mirage Loft' });
   offDisc();
   offFt();
 
@@ -3507,4 +3507,190 @@ test('Polish systems: SaveManager v3 fields, WeaponWheel armor plate & SVG silho
   pedAI.updateMovement(npc, 0.5, false);
   assert.ok(npc.position.x >= -140, 'Pedestrian movement must not step into deep water > 0.45m');
 });
+
+test('Regression 1.2: shouldBlockCombat and CombatSystem._isUiBlocking block all modal overlays', async () => {
+  const { shouldBlockCombat } = await import('../src/gameplay/combat/ui-blocking.js');
+  const { CombatSystem } = await import('../src/gameplay/combat/CombatSystem.js');
+
+  assert.equal(shouldBlockCombat({}), false);
+  assert.equal(shouldBlockCombat({ phoneOpen: true }), true);
+  assert.equal(shouldBlockCombat({ activitiesOpen: true }), true);
+  assert.equal(shouldBlockCombat({ missionBriefOpen: true }), true);
+  assert.equal(shouldBlockCombat({ miniGameActive: true }), true);
+
+  const makeEl = (hidden = true) => ({
+    classList: { contains: (cls) => (cls === 'hidden' ? hidden : false) },
+  });
+  const baseApp = {
+    renderer: { scene: new THREE.Scene() },
+    player: new THREE.Group(),
+    playerState: { health: 100, armor: 0, cash: 500, velocity: new THREE.Vector3() },
+    mapSystem: { isVisible: () => false },
+    settings: { isVisible: () => false },
+    dialogue: { isActive: () => false },
+    miniGameSystem: { isActive: () => false },
+    ui: {
+      complete: makeEl(true),
+      shopScreen: makeEl(true),
+      safehouseTerminalScreen: makeEl(true),
+      phoneScreen: makeEl(true),
+      activitiesScreen: makeEl(true),
+      missionBriefScreen: makeEl(true),
+    },
+  };
+  const combat = new CombatSystem(baseApp);
+  assert.equal(combat._isUiBlocking(), false);
+
+  baseApp.ui.phoneScreen = makeEl(false);
+  assert.equal(combat._isUiBlocking(), true, 'phoneScreen open must block combat');
+  baseApp.ui.phoneScreen = makeEl(true);
+
+  baseApp.ui.activitiesScreen = makeEl(false);
+  assert.equal(combat._isUiBlocking(), true, 'activitiesScreen open must block combat');
+  baseApp.ui.activitiesScreen = makeEl(true);
+
+  baseApp.ui.missionBriefScreen = makeEl(false);
+  assert.equal(combat._isUiBlocking(), true, 'missionBriefScreen open must block combat');
+  baseApp.ui.missionBriefScreen = makeEl(true);
+
+  baseApp.miniGameSystem = { isActive: () => true };
+  assert.equal(combat._isUiBlocking(), true, 'active MiniGameSystem must block combat');
+  combat.uninstall();
+});
+
+test('Regression 1.4: SaveManager.parseAndValidateImport strips __proto__/constructor pollution keys cleanly', async () => {
+  const { SaveManager } = await import('../src/persistence/SaveManager.js');
+  const sm = new SaveManager('test-proto-safety-v1', { useIndexedDB: false });
+  const malicious = '{"schemaVersion":3,"x":12,"z":24,"cash":900,"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted2":true}}}';
+  try {
+    const imported = sm.parseAndValidateImport(malicious);
+    assert.ok(imported, 'valid save fields alongside __proto__ should still produce clean object or fail safely');
+    assert.equal(({}).polluted, undefined);
+    assert.equal(({}).polluted2, undefined);
+    assert.equal(Object.hasOwn(imported, '__proto__'), false, '__proto__ own key must be stripped');
+    assert.equal(Object.hasOwn(imported, 'constructor'), false, 'constructor own key must be stripped');
+    assert.equal(Object.getPrototypeOf(imported), Object.prototype);
+  } finally {
+    delete Object.prototype.polluted;
+    delete Object.prototype.polluted2;
+  }
+});
+
+test('Regression 1.5: MiniGameSystem pauses world, ducks world audio buses, emits game:paused, and restores state on end()', async () => {
+  const { MiniGameSystem, shouldPauseForMiniGame } = await import('../src/gameplay/MiniGameSystem.js');
+  const { eventBus } = await import('../src/app/EventBus.js');
+
+  assert.equal(shouldPauseForMiniGame({ activeGame: 'arcade' }), true);
+  assert.equal(shouldPauseForMiniGame({ activeGame: null }), false);
+
+  const duckCalls = [];
+  const pauseEvents = [];
+  const off = eventBus.on('game:paused', (ev) => pauseEvents.push(ev));
+
+  const mockApp = {
+    paused: false,
+    audioManager: {
+      duck(busId, target, duration) {
+        duckCalls.push({ busId, target, duration });
+      },
+    },
+  };
+
+  try {
+    const mg = new MiniGameSystem(mockApp);
+    assert.equal(mg.start('arcade'), true);
+    assert.equal(mockApp.paused, true);
+    assert.ok(pauseEvents.some((e) => e.paused === true && e.reason === 'minigame'));
+    assert.ok(duckCalls.some((c) => (c.busId === 'worldSfx' || c.busId === 'sfx') && c.target > 0 && c.target <= 0.3));
+    assert.ok(duckCalls.some((c) => c.busId === 'vehicle' && c.target > 0 && c.target <= 0.3));
+    assert.ok(duckCalls.some((c) => c.busId === 'radio' && c.target > 0 && c.target <= 0.3));
+
+    assert.equal(typeof mg.end, 'function');
+    mg.end(false);
+    assert.equal(mockApp.paused, false);
+    assert.ok(pauseEvents.some((e) => e.paused === false && e.reason === 'minigame'));
+    assert.ok(duckCalls.some((c) => c.busId === 'vehicle' && c.target === 1));
+
+    // Also preserves pre-existing paused=true state
+    mockApp.paused = true;
+    assert.equal(mg.start('shooting-range'), true);
+    assert.equal(mockApp.paused, true);
+    mg.end(false);
+    assert.equal(mockApp.paused, true);
+  } finally {
+    off();
+  }
+});
+
+test('MapSystem layerFilters toggle, AudioManager radio metadata, and EventBus contracts validate new events', async () => {
+  const { MapSystem } = await import('../src/ui/map/MapSystem.js');
+  const { getRadioStationMeta } = await import('../src/audio/AudioManager.js');
+  const { eventBus, EVENT_CONTRACTS } = await import('../src/app/EventBus.js');
+
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    getElementById: () => null,
+    activeElement: null,
+  };
+  const noopCtx = {
+    clearRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, clip() {},
+    fillRect() {}, strokeRect() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {},
+    ellipse() {}, translate() {}, rotate() {}, setLineDash() {}, fillText() {}, closePath() {},
+    fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: '', font: '', textAlign: '', textBaseline: '',
+    shadowColor: '', shadowBlur: 0,
+  };
+  try {
+    const ms = new MapSystem({
+      width: 640,
+      height: 640,
+      getContext: () => noopCtx,
+      closest: () => null,
+      addEventListener() {},
+      removeEventListener() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 640 }),
+    }, {
+      worldBuilder: { getBuildingCollision: () => [] },
+      economy: { ownsSafehouse: () => false },
+      mission: { getContactPosition: () => null, isActive: () => false },
+      getFocusPosition: () => ({ x: 0, z: 0 }),
+      playerState: { inVehicle: false, yaw: 0 },
+      carState: { yaw: 0 },
+    });
+    assert.deepEqual(ms.layerFilters, {
+      safehouses: true,
+      empire: true,
+      ramps: true,
+      payphones: true,
+      contraband: true,
+    });
+    assert.equal(ms.toggleLayer('payphones'), false);
+    assert.equal(ms.layerFilters.payphones, false);
+    assert.equal(ms.setLayerVisible('ramps', false), false);
+    assert.equal(ms.layerFilters.ramps, false);
+    ms.uninstall();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+
+  const wave = getRadioStationMeta('radio.wave-85');
+  assert.equal(wave.stationId, 'radio.wave-85');
+  assert.equal(wave.frequency, '85.5 FM');
+  assert.ok(wave.label.includes('WAVE'));
+  assert.equal(getRadioStationMeta('none').frequency, 'OFF');
+
+  for (const name of ['radio:changed', 'payphone:answered', 'bribe:applied', 'plate:customized', 'dyno:completed']) {
+    assert.ok(EVENT_CONTRACTS[name], `missing EventBus contract ${name}`);
+  }
+  const received = [];
+  const off = eventBus.on('radio:changed', (ev) => received.push(ev));
+  try {
+    eventBus.emit('radio:changed', wave);
+    assert.equal(received.length, 1);
+    assert.equal(received[0].frequency, '85.5 FM');
+  } finally {
+    off();
+  }
+});
+
+
 

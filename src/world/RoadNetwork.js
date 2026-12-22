@@ -49,7 +49,7 @@ export function makeJunction(x, z, halfSize = 16) {
 }
 
 // Road network for the procedural city. Lanes are spaced by ROAD_GAP (30).
-export function buildRoadNetwork(worldSize = 252, roadGap = 30, roadHalfWidth = 6) {
+export function buildRoadNetwork(worldSize = 252, roadGap = 30, _roadHalfWidth = 6) {
   const lanes = [];
   for (let i = -3; i <= 3; i++) {
     const lane = i * roadGap;
@@ -141,7 +141,7 @@ export function stopLinePos(pos, junction, lane, dir, out = null) {
   }
 }
 
-export function lanePosition(lane, t) {
+export function lanePosition(lane, _t) {
   return { axis: lane.axis, lane: lane.lane, dir: lane.dir };
 }
 

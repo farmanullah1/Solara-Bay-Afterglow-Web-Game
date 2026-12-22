@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import { clamp } from '../engine/Time.js';
 
 // Heat level thresholds (0..1 continuous heat -> star level 0..5)
@@ -203,8 +202,10 @@ export class WantedSystem {
     }
     this.hasPoliceLOS = anyLOS;
     this.isHiding = Boolean(hideSpot && !anyLOS && this.level > 0);
+    this.spotlightLocked = Boolean(opts.spotlightLocked && this.level >= 5 && !this.isHiding);
+    const effectiveLOS = anyLOS || this.spotlightLocked;
 
-    if (anyLOS && playerPos && this.level > 0) {
+    if (effectiveLOS && playerPos && this.level > 0) {
       this.reportVisualContact(playerPos);
     } else if (this.level > 0) {
       const outOfRadius = Boolean(this.lastKnownPos && playerPos && playerPos.distanceTo(this.lastKnownPos) > (this.searchRadius || 40));
@@ -221,7 +222,7 @@ export class WantedSystem {
     }
 
     // 3. Search & heat decay lifecycle
-    if (this.level > 0 && !anyLOS) {
+    if (this.level > 0 && !effectiveLOS) {
       if (this.status === 'pursuit') {
         this.status = 'searching';
         if (policeController && typeof policeController.setSearch === 'function' && this.lastKnownPos) {
@@ -237,7 +238,7 @@ export class WantedSystem {
       }
     }
 
-    if (this.heat > 0 && !anyLOS) {
+    if (this.heat > 0 && !effectiveLOS) {
       const effectiveDecay = this.decayRate * safeDt;
       if (this.isHiding) {
         this.heat = Math.max(0, this.heat - effectiveDecay * 3.4);
@@ -354,6 +355,7 @@ export class WantedSystem {
     this.evasionTimer = 0;
     this.evidenceReports = [];
     this.hasPoliceLOS = false;
+    this.spotlightLocked = false;
     this.isHiding = false;
     this.vehicleChangedOutOfSight = false;
     if (this.level === 0) {
@@ -385,6 +387,9 @@ export class WantedSystem {
       return { active: false, alert: false, text: 'CLEAR' };
     }
     const reasonTag = this.lastHeatReason ? `${this.lastHeatReason} · ` : '';
+    if (this.spotlightLocked) {
+      return { active: true, alert: true, text: `${reasonTag}SPOTLIGHT LOCK · LOSE THE CHOPPER` };
+    }
     if (this.isHiding) {
       const spotName = this.activeHideSpot?.name ? this.activeHideSpot.name.toUpperCase() : 'COVER';
       return { active: true, alert: false, text: `${reasonTag}HIDING IN ${spotName} · HEAT DROPPING` };

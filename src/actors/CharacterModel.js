@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { disposeObject3DResources } from '../world/WorldStreamer.js';
+import { getWeaponSkinDef, sanitizeWeaponMod } from '../data/economy/customization-catalog.js';
 
 const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
@@ -14,7 +15,7 @@ export function createContactShadowDisc(radiusX = 0.52, radiusZ = radiusX) {
     _contactShadowGeo.rotateX(-Math.PI / 2);
   }
   if (!_contactShadowMat) {
-    const size = 32;
+    const size = 64;
     const data = new Uint8Array(size * size * 4);
     const half = (size - 1) * 0.5;
     for (let y = 0; y < size; y++) {
@@ -22,12 +23,13 @@ export function createContactShadowDisc(radiusX = 0.52, radiusZ = radiusX) {
         const dx = (x - half) / half;
         const dy = (y - half) / half;
         const r = Math.min(1, Math.hypot(dx, dy));
-        const alpha = Math.pow(Math.max(0, 1 - r), 1.8) * 0.46;
+        const soft = Math.max(0, 1 - r);
+        const alpha = (soft * soft * (0.48 + 0.14 * soft)) * 0.94;
         const idx = (y * size + x) * 4;
-        data[idx] = 4;
+        data[idx] = 5;
         data[idx + 1] = 8;
         data[idx + 2] = 16;
-        data[idx + 3] = Math.round(alpha * 255);
+        data[idx + 3] = Math.round(Math.min(1, alpha) * 255);
       }
     }
     const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
@@ -42,7 +44,7 @@ export function createContactShadowDisc(radiusX = 0.52, radiusZ = radiusX) {
   }
   const disc = new THREE.Mesh(_contactShadowGeo, _contactShadowMat);
   disc.name = 'contact_shadow';
-  disc.position.y = 0.015;
+  disc.position.y = 0.02;
   disc.scale.set(radiusX, 1, radiusZ);
   disc.renderOrder = 1;
   disc.userData.sharedResource = true;
@@ -400,6 +402,7 @@ export function buildWeaponMesh(weaponId) {
   const woodMat = mat(0x7c4f31, 0.56, 0.04, { name: 'mat_wood' });
   const accentTapeMat = mat(0xd84c4c, 0.86, 0.02, { name: 'mat_grip_tape' });
   const opticGlassMat = new THREE.MeshPhysicalMaterial({
+    name: 'mat_optic_glass',
     color: 0x35c9e0,
     roughness: 0.08,
     metalness: 0.25,
@@ -571,15 +574,130 @@ export function buildWeaponMesh(weaponId) {
   return group;
 }
 
+export function applyWeaponModsToMesh(weaponMesh, rawMod = null) {
+  if (!weaponMesh || !weaponMesh.userData) return false;
+  const mod = sanitizeWeaponMod(rawMod);
+  const skin = getWeaponSkinDef(mod.skinId);
+
+  // Cache original material properties once so switching back to Factory is lossless
+  weaponMesh.traverse((obj) => {
+    if (!obj.isMesh || !obj.material || obj.userData?.isModAttachment) return;
+    if (obj.material.name === 'mat_optic_glass') return;
+    if (!obj.userData.baseMatProps) {
+      obj.userData.baseMatProps = {
+        color: obj.material.color ? obj.material.color.getHex() : 0xffffff,
+        roughness: obj.material.roughness ?? 0.5,
+        metalness: obj.material.metalness ?? 0.5,
+        emissive: obj.material.emissive ? obj.material.emissive.getHex() : 0x000000,
+        emissiveIntensity: obj.material.emissiveIntensity ?? 0,
+      };
+    }
+    const base = obj.userData.baseMatProps;
+    if (!obj.userData.modClonedMat) {
+      obj.material = obj.material.clone();
+      obj.userData.modClonedMat = true;
+    }
+    if (skin.color !== null) {
+      obj.material.color.setHex(skin.color);
+      obj.material.roughness = skin.roughness;
+      obj.material.metalness = skin.metalness;
+      if (obj.material.emissive) {
+        obj.material.emissive.setHex(skin.emissive);
+        obj.material.emissiveIntensity = skin.emissiveIntensity;
+      }
+    } else {
+      obj.material.color.setHex(base.color);
+      obj.material.roughness = base.roughness;
+      obj.material.metalness = base.metalness;
+      if (obj.material.emissive) {
+        obj.material.emissive.setHex(base.emissive);
+        obj.material.emissiveIntensity = base.emissiveIntensity;
+      }
+    }
+  });
+
+  // Ensure procedural attachment group exists and reflects active flags
+  let attGroup = weaponMesh.userData.attachmentGroup;
+  if (!attGroup) {
+    attGroup = new THREE.Group();
+    attGroup.name = 'weapon_attachments';
+    weaponMesh.add(attGroup);
+    weaponMesh.userData.attachmentGroup = attGroup;
+  }
+  while (attGroup.children.length > 0) {
+    const child = attGroup.children.pop();
+    disposeObject3DResources(child);
+  }
+
+  const mz = weaponMesh.userData.muzzleLocal || new THREE.Vector3(0, 0.06, 0.36);
+  const wId = weaponMesh.userData.weaponId || '';
+  const isRanged = wId !== 'weapon.bare-hands' && wId !== 'weapon.crowbar' && wId !== 'weapon.baseball-bat';
+  if (isRanged) {
+    if (mod.attachments.suppressor) {
+      const can = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.019, 0.02, 0.16, 10),
+        mat(0x1b212a, 0.42, 0.78),
+      );
+      can.rotation.x = Math.PI / 2;
+      can.position.set(mz.x, mz.y, mz.z + 0.075);
+      can.userData.isModAttachment = true;
+      attGroup.add(can);
+    }
+    if (mod.attachments.extendedMag) {
+      const ext = new THREE.Mesh(
+        new THREE.BoxGeometry(0.036, 0.12, 0.056),
+        mat(skin.color ?? 0x202733, 0.4, 0.72),
+      );
+      ext.position.set(0, -0.095, Math.min(0.18, mz.z * 0.35));
+      ext.userData.isModAttachment = true;
+      attGroup.add(ext);
+    }
+    if (mod.attachments.recoilGrip) {
+      const grip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.028, 0.095, 0.034),
+        mat(0x161a20, 0.85, 0.12),
+      );
+      grip.position.set(0, -0.012, Math.max(0.16, mz.z * 0.48));
+      grip.rotation.x = -0.18;
+      grip.userData.isModAttachment = true;
+      attGroup.add(grip);
+    }
+    if (mod.attachments.laserSight) {
+      const laserBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.02, 0.02, 0.07),
+        mat(0x1c2430, 0.45, 0.65),
+      );
+      laserBody.position.set(0.024, mz.y - 0.02, mz.z - 0.06);
+      laserBody.userData.isModAttachment = true;
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0022, 0.0022, 4.2, 6),
+        new THREE.MeshBasicMaterial({
+          color: 0xff2f5f,
+          transparent: true,
+          opacity: 0.48,
+          depthWrite: false,
+        }),
+      );
+      beam.rotation.x = Math.PI / 2;
+      beam.position.set(0.024, mz.y - 0.02, mz.z + 2.1);
+      beam.userData.isModAttachment = true;
+      attGroup.add(laserBody, beam);
+    }
+  }
+  weaponMesh.userData.appliedWeaponMod = mod;
+  return true;
+}
+
 /**
  * Attaches or swaps a held 3D weapon mesh inside the humanoid's rightHandSocket
  * (and disposes the previous procedural weapon cleanly).
  */
-export function attachWeaponToHumanoid(group, weaponId) {
+export function attachWeaponToHumanoid(group, weaponId, weaponMod = null) {
   if (!group || !group.userData) return null;
   const socket = group.userData.rightHandSocket || group.userData.rig?.forearmR;
   if (!socket) return null;
   if (group.userData.equippedWeaponId === weaponId && group.userData.weaponMesh) {
+    if (weaponMod) applyWeaponModsToMesh(group.userData.weaponMesh, weaponMod);
     return group.userData.weaponMesh;
   }
   if (group.userData.weaponMesh) {
@@ -592,6 +710,7 @@ export function attachWeaponToHumanoid(group, weaponId) {
   if (weaponMesh) {
     // Orient weapon forward (+Z in hand local when forearm reaches forward)
     weaponMesh.rotation.set(Math.PI * 0.5, 0, 0);
+    if (weaponMod) applyWeaponModsToMesh(weaponMesh, weaponMod);
     socket.add(weaponMesh);
     group.userData.weaponMesh = weaponMesh;
   }
@@ -613,7 +732,7 @@ export function getWeaponMuzzleWorldPosition(group, targetVec = new THREE.Vector
 }
 
 /**
- * Builds Solara Bay's original articulated procedural rig standing cleanly at Y = 0
+ * Builds Palm Mirage's original articulated procedural rig standing cleanly at Y = 0
  * (~1.78m tall) with proper skeletal hierarchy, named PBR materials, and readable
  * third-person 1980s coastal silhouette variants.
  */

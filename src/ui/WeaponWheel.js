@@ -70,6 +70,9 @@ export class WeaponWheel {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onPointerMove = this._onPointerMove.bind(this);
+    this._onTouchMove = this._onTouchMove.bind(this);
+    this._onTouchEnd = this._onTouchEnd.bind(this);
+    this._touchDragging = false;
   }
 
   isOpen() {
@@ -326,20 +329,50 @@ export class WeaponWheel {
     }
   }
 
+  _onTouchMove(e) {
+    if (!this._open || typeof window === 'undefined') return;
+    const touch = e.touches?.[0];
+    if (!touch) return;
+    const cx = window.innerWidth * 0.5;
+    const cy = window.innerHeight * 0.5;
+    const dx = touch.clientX - cx;
+    const dy = touch.clientY - cy;
+    if (Math.hypot(dx, dy) > 18) {
+      this._touchDragging = true;
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      this.highlightByVector(dx, dy);
+    }
+  }
+
+  _onTouchEnd() {
+    if (!this._open || !this._touchDragging) return;
+    this._touchDragging = false;
+    this.close(true);
+  }
+
   install() {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('keydown', this._onKeyDown);
       window.addEventListener('keyup', this._onKeyUp);
       window.addEventListener('mousemove', this._onPointerMove);
+      window.addEventListener('touchstart', this._onTouchMove, { passive: true });
+      window.addEventListener('touchmove', this._onTouchMove, { passive: false });
+      window.addEventListener('touchend', this._onTouchEnd);
+      window.addEventListener('touchcancel', this._onTouchEnd);
     }
   }
 
   uninstall() {
     this.close(false);
+    this._touchDragging = false;
     if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
       window.removeEventListener('keydown', this._onKeyDown);
       window.removeEventListener('keyup', this._onKeyUp);
       window.removeEventListener('mousemove', this._onPointerMove);
+      window.removeEventListener('touchstart', this._onTouchMove);
+      window.removeEventListener('touchmove', this._onTouchMove);
+      window.removeEventListener('touchend', this._onTouchEnd);
+      window.removeEventListener('touchcancel', this._onTouchEnd);
     }
   }
 }

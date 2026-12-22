@@ -21,8 +21,41 @@ const _rayOrigin = new THREE.Vector3();
 const _rayDir = { x: 0, y: -1, z: 0 };
 
 /**
- * 4-wheel raycast suspension, steering, drift grip, and anti-roll bar solver.
- * Tuned per vehicle class and strictly frame-rate independent (clamped dt).
+ * Resolve which stunt ramp a landing corresponds to, preferring the ramp
+ * recorded at launch over a landing proximity heuristic.
+ */
+export function resolveStuntLandingRamp(ramps, state, landingPos, fallbackMaxDist = 28) {
+  if (!Array.isArray(ramps) || ramps.length === 0) return null;
+  if (state?.lastLaunchRampId) {
+    const launched = ramps.find((r) => r.id === state.lastLaunchRampId);
+    if (launched) return launched;
+  }
+  if (!landingPos) return null;
+  if (typeof import.meta !== 'undefined' && import.meta.env?.DEV) {
+    console.warn('Stunt ramp resolution fell back to landing proximity heuristic (lastLaunchRampId missing)');
+  }
+  let best = null;
+  let bestDist = fallbackMaxDist;
+  for (let i = 0; i < ramps.length; i++) {
+    const r = ramps[i];
+    const d = Math.hypot(landingPos.x - r.x, landingPos.z - r.z);
+    if (d < bestDist) {
+      bestDist = d;
+      best = r;
+    }
+  }
+  return best;
+}
+
+/**
+ * Authoritative Vertical & Suspension Physics Solver (complementary to VehicleController).
+ *
+ * Physics Division of Responsibilities:
+ * - VehicleController (src/actors/CharacterController.js) owns horizontal planar kinematics:
+ *   throttle, multi-gear torque, braking, handbrake drift slip, yaw steering, and wall/prop impacts.
+ * - RaycastVehicleController (this module) owns 4-wheel ground sampling (Rapier rays + analytic
+ *   groundHeightAt + stunt ramps), spring-damper compression, anti-roll bars, stunt ramp lip launch
+ *   attribution, chassis Y integration, and pitch/roll targets (gated by VehicleController.flags.useRaycastVehicle).
  */
 export class RaycastVehicleController {
   constructor(vehicleDef, worldBuilder, physics = null) {
@@ -163,6 +196,8 @@ export class RaycastVehicleController {
             state.verticalVel = Math.min(13, Math.abs(state.velocity) * 0.42);
             state.airborne = true;
             state.airTime = 0;
+            state.lastLaunchRampId = r.id || null;
+            break;
           }
         }
       }
@@ -178,6 +213,8 @@ export class RaycastVehicleController {
         chassisPos.y = meanGroundY;
         if (state.airTime > 0.55) {
           state.lastStuntReward = Math.min(450, Math.round(state.airTime * 180));
+        } else {
+          state.lastLaunchRampId = null;
         }
         state.verticalVel = 0;
         state.airborne = false;

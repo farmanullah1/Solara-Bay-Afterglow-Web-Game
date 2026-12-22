@@ -237,6 +237,22 @@ export class ParticleEffects {
     );
   }
 
+  emitWheelSpray(pos, yaw, wetness = 0.8) {
+    const side = Math.random() < 0.5 ? -0.76 : 0.76;
+    const bx = pos.x - Math.sin(yaw) * 1.56 + Math.cos(yaw) * side;
+    const bz = pos.z - Math.cos(yaw) * 1.56 - Math.sin(yaw) * side;
+    const intensity = Math.max(0.35, Math.min(1.0, Number(wetness) || 0.8));
+    this.emit(
+      bx + (Math.random() - 0.5) * 0.24,
+      0.14,
+      bz + (Math.random() - 0.5) * 0.24,
+      -Math.sin(yaw) * (1.2 + intensity) + (Math.random() - 0.5) * 0.65,
+      0.55 + Math.random() * 0.45 * intensity,
+      -Math.cos(yaw) * (1.2 + intensity) + (Math.random() - 0.5) * 0.65,
+      { color: 0xd7f0ff, scale: 0.36 + intensity * 0.16, grow: 1.65, life: 0.34 },
+    );
+  }
+
   emitWaterWake(pos, yaw) {
     const bx = pos.x - Math.sin(yaw) * 2.8;
     const bz = pos.z - Math.cos(yaw) * 2.8;

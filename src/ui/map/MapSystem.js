@@ -1,4 +1,7 @@
 import { CITY_LAYOUT } from '../../world/RoadNetwork.js';
+import { EMPIRE_FRONTS } from '../../gameplay/economy/EmpireSystem.js';
+import { getPayphoneBooths } from '../../data/activities/activity-catalog.js';
+import { CONTRABAND_LOCATIONS } from '../../gameplay/CollectiblesSystem.js';
 
 const MAP_WORLD_SIZE = 320;
 const MAP_HALF = CITY_LAYOUT.halfSize;
@@ -10,14 +13,15 @@ export const DISTRICT_ART_CARDS = [
 ];
 
 export const DISCOVERABLE_LOCATIONS = [
-  { id: 'safehouse.marina-loft', name: 'Marina Loft', kind: 'safehouse', district: 'MARINA CRESCENT', reward: 0, x: -110, z: 30 },
+  { id: 'safehouse.marina-loft', name: 'Ocean Mirage Loft', kind: 'safehouse', district: 'MARINA CRESCENT', reward: 0, x: -110, z: 30 },
   { id: 'safehouse.town-apartment', name: 'Town Apartment', kind: 'safehouse', district: 'GLASSLINE', reward: 150, x: 60, z: -80 },
   { id: 'safehouse.heights-penthouse', name: 'Heights Penthouse', kind: 'safehouse', district: 'PALMETTO HEIGHTS', reward: 150, x: 110, z: 60 },
-  { id: 'garage.main', name: 'Solara Garage', kind: 'garage', district: 'MARINA CRESCENT', reward: 0, x: -45, z: 2 },
+  { id: 'safehouse.coral-villa', name: 'Coral Keys Stilt Villa', kind: 'safehouse', district: 'CORAL KEYS', reward: 200, x: -174, z: 36 },
+  { id: 'garage.main', name: "Sal's Auto Works", kind: 'garage', district: 'MARINA CRESCENT', reward: 0, x: -45, z: 2 },
   { id: 'airstrip.sunfield', name: 'Sunfield Airstrip', kind: 'airstrip', district: 'SUNFIELD', reward: 150, x: 90, z: 94 },
   { id: 'landmark.marina-pier', name: 'Marina Pier', kind: 'landmark', district: 'MARINA CRESCENT', reward: 150, x: -128, z: -20 },
   { id: 'landmark.sunset-club', name: 'Sunset Strip Club', kind: 'landmark', district: 'OLD LANTERN', reward: 150, x: -30, z: -60 },
-  { id: 'landmark.tech-hub', name: 'Solara Tech Hub', kind: 'landmark', district: 'GLASSLINE', reward: 150, x: 92, z: -76 },
+  { id: 'landmark.tech-hub', name: 'Mirage Tech Hub', kind: 'landmark', district: 'GLASSLINE', reward: 150, x: 92, z: -76 },
   { id: 'landmark.pelican-sandbar', name: 'Pelican Sandbar Beacon', kind: 'landmark', district: 'CORAL KEYS', reward: 200, x: -196, z: 36 },
 ];
 
@@ -42,6 +46,13 @@ export class MapSystem {
     ]);
     this.gpsRoute = null; // { x, z, label }
     this.cursor = { x: 0, z: 0 };
+    this.layerFilters = {
+      safehouses: true,
+      empire: true,
+      ramps: true,
+      payphones: true,
+      contraband: true,
+    };
 
     this._boundWheel = this._onWheel.bind(this);
     this._boundMouseDown = this._onMouseDown.bind(this);
@@ -49,6 +60,36 @@ export class MapSystem {
     this._boundMouseUp = this._onMouseUp.bind(this);
     this._boundKeyDown = this._onKeyDown.bind(this);
     this._install();
+  }
+
+  getLayerFilters() {
+    return { ...this.layerFilters };
+  }
+
+  setLayerVisible(layer, visible) {
+    if (!Object.prototype.hasOwnProperty.call(this.layerFilters, layer)) return false;
+    this.layerFilters[layer] = Boolean(visible);
+    this.syncFilterButtons();
+    if (this.isVisible()) this.draw();
+    return this.layerFilters[layer];
+  }
+
+  toggleLayer(layer) {
+    if (!Object.prototype.hasOwnProperty.call(this.layerFilters, layer)) return false;
+    return this.setLayerVisible(layer, !this.layerFilters[layer]);
+  }
+
+  syncFilterButtons() {
+    if (typeof document === 'undefined') return;
+    const container = this.app?.ui?.mapFilters || document.getElementById('map-filters');
+    if (!container || typeof container.querySelectorAll !== 'function') return;
+    for (const btn of container.querySelectorAll('[data-map-layer]')) {
+      const layer = btn.dataset?.mapLayer;
+      if (!layer || !Object.prototype.hasOwnProperty.call(this.layerFilters, layer)) continue;
+      const active = Boolean(this.layerFilters[layer]);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
   }
 
   _install() {
@@ -353,6 +394,7 @@ export class MapSystem {
       this.cursor.z = p.z;
     }
     this._fitToBounds();
+    this.syncFilterButtons();
     this.draw();
     this.renderJournalPanel();
     if (this.app && this.app.focusManager && this.screen) {
@@ -436,16 +478,20 @@ export class MapSystem {
       ctx.beginPath(); ctx.moveTo(toScreenX(x1), toScreenY(z1)); ctx.lineTo(toScreenX(x2), toScreenY(z2)); ctx.stroke();
     }
 
+    const setDash = (arr) => {
+      if (typeof ctx.setLineDash === 'function') ctx.setLineDash(arr);
+    };
+
     // Lane dashes
     ctx.strokeStyle = 'rgba(245,211,166,.35)';
     ctx.lineWidth = 2.5 * scale;
-    ctx.setLineDash([12 * scale, 10 * scale]);
+    setDash([12 * scale, 10 * scale]);
     for (let i = -3; i <= 3; i++) {
       const r = i * CITY_LAYOUT.roadGap;
       ctx.beginPath(); ctx.moveTo(toScreenX(-MAP_HALF), toScreenY(r)); ctx.lineTo(toScreenX(MAP_HALF), toScreenY(r)); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(toScreenX(r), toScreenY(-MAP_HALF)); ctx.lineTo(toScreenX(r), toScreenY(MAP_HALF)); ctx.stroke();
     }
-    ctx.setLineDash([]);
+    setDash([]);
 
     // Building collision footprints
     const collisions = this.app && this.app.worldBuilder ? this.app.worldBuilder.getBuildingCollision() : [];
@@ -473,9 +519,9 @@ export class MapSystem {
       const y2 = toScreenY(d.bounds.maxZ);
       ctx.strokeStyle = 'rgba(255,205,158,.18)';
       ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
+      setDash([4, 4]);
       ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-      ctx.setLineDash([]);
+      setDash([]);
 
       ctx.fillStyle = 'rgba(255,224,198,.58)';
       ctx.font = `700 ${Math.max(8, Math.round(9 * scale))}px 'DM Mono',monospace`;
@@ -485,6 +531,7 @@ export class MapSystem {
 
     // Discoverable locations, safehouses, garage & airstrip
     for (const loc of DISCOVERABLE_LOCATIONS) {
+      if (loc.kind === 'safehouse' && !this.layerFilters.safehouses) continue;
       const discovered = this.discoveredLocations.has(loc.id)
         || (loc.kind === 'safehouse' && this.app.economy && this.app.economy.ownsSafehouse(loc.id));
       const sx = toScreenX(loc.x);
@@ -508,6 +555,86 @@ export class MapSystem {
       ctx.fillText(discovered ? loc.name : 'Undiscovered', sx, sy - 10 * scale);
     }
 
+    // Empire Fronts (Square pins)
+    if (this.layerFilters.empire) {
+      for (const front of Object.values(EMPIRE_FRONTS)) {
+        if (!Array.isArray(front.position)) continue;
+        const owned = Boolean(this.app?.empireSystem?.ownsFront?.(front.id));
+        const sx = toScreenX(front.position[0]);
+        const sy = toScreenY(front.position[2]);
+        const half = 4.8 * scale;
+        ctx.fillStyle = owned ? '#ffb347' : 'rgba(255,179,71,0.45)';
+        ctx.fillRect(sx - half, sy - half, half * 2, half * 2);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1 * scale;
+        ctx.strokeRect(sx - half, sy - half, half * 2, half * 2);
+        ctx.fillStyle = owned ? '#ffd9a0' : 'rgba(255,217,160,0.7)';
+        ctx.font = `9px 'DM Mono',monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText(front.name.split(' ').slice(0, 2).join(' '), sx, sy - 9 * scale);
+      }
+    }
+
+    // Stunt Ramps (Triangle pins)
+    if (this.layerFilters.ramps) {
+      const ramps = this.app?.worldBuilder?.getStuntRamps?.() || [];
+      const doneSet = this.app?.completedStuntJumps;
+      for (const r of ramps) {
+        const cleared = Boolean(doneSet && typeof doneSet.has === 'function' && doneSet.has(r.id));
+        const sx = toScreenX(r.x);
+        const sy = toScreenY(r.z);
+        const rad = 5 * scale;
+        ctx.fillStyle = cleared ? '#00f0ff' : 'rgba(0,240,255,0.52)';
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - rad);
+        ctx.lineTo(sx + rad, sy + rad * 0.85);
+        ctx.lineTo(sx - rad, sy + rad * 0.85);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1 * scale;
+        ctx.stroke();
+      }
+    }
+
+    // Street Payphones (Diamond pins)
+    if (this.layerFilters.payphones) {
+      for (const booth of getPayphoneBooths()) {
+        if (!Array.isArray(booth.position)) continue;
+        const sx = toScreenX(booth.position[0]);
+        const sy = toScreenY(booth.position[2]);
+        const rad = 5 * scale;
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - rad);
+        ctx.lineTo(sx + rad, sy);
+        ctx.lineTo(sx, sy + rad);
+        ctx.lineTo(sx - rad, sy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1 * scale;
+        ctx.stroke();
+      }
+    }
+
+    // Uncollected Contraband Stashes (4-point star/cross pins)
+    if (this.layerFilters.contraband) {
+      const collected = this.app?.collectibles?.collected;
+      for (const item of CONTRABAND_LOCATIONS) {
+        if (collected && typeof collected.has === 'function' && collected.has(item.id)) continue;
+        const sx = toScreenX(item.x);
+        const sy = toScreenY(item.z);
+        const arm = 4.5 * scale;
+        ctx.strokeStyle = '#ff3fa4';
+        ctx.lineWidth = 2 * scale;
+        ctx.beginPath();
+        ctx.moveTo(sx - arm, sy); ctx.lineTo(sx + arm, sy);
+        ctx.moveTo(sx, sy - arm); ctx.lineTo(sx, sy + arm);
+        ctx.stroke();
+      }
+    }
+
     // Mission contact
     const contact = this.app.mission.getContactPosition();
     if (contact && !this.app.mission.isActive()) {
@@ -529,13 +656,13 @@ export class MapSystem {
       const [gx, gy] = [toScreenX(this.gpsRoute.x), toScreenY(this.gpsRoute.z)];
       ctx.strokeStyle = 'rgba(94,234,212,.85)';
       ctx.lineWidth = 2.5 * scale;
-      ctx.setLineDash([7 * scale, 5 * scale]);
+      setDash([7 * scale, 5 * scale]);
       ctx.beginPath();
       ctx.moveTo(fx, fy);
       ctx.lineTo(gx, fy);
       ctx.lineTo(gx, gy);
       ctx.stroke();
-      ctx.setLineDash([]);
+      setDash([]);
       ctx.fillStyle = '#5eead4';
       ctx.beginPath();
       ctx.arc(gx, gy, 6 * scale, 0, Math.PI * 2);
@@ -554,9 +681,9 @@ export class MapSystem {
         const [ox2, oy2] = [toScreenX(obj.position.x), toScreenY(obj.position.z)];
         ctx.strokeStyle = 'rgba(183,160,255,.55)';
         ctx.lineWidth = 2 * scale;
-        ctx.setLineDash([10 * scale, 8 * scale]);
+        setDash([10 * scale, 8 * scale]);
         ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(ox2, oy2); ctx.stroke();
-        ctx.setLineDash([]);
+        setDash([]);
         ctx.fillStyle = '#b7a0ff';
         ctx.beginPath(); ctx.arc(ox2, oy2, 7 * scale, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * scale; ctx.stroke();

@@ -24,7 +24,6 @@ export function interactionGroups(membershipMask, filterMask) {
 }
 
 const MAX_LINEAR_SPEED = 68;
-const MAX_ANGULAR_SPEED = 24;
 
 let cachedRapier = null;
 

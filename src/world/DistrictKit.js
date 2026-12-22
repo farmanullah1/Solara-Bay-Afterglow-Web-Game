@@ -347,6 +347,7 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
   // 1. Coral Keys Islands offshore (playable sandy keys reachable by swim or boat)
   const sandMat = matFn(0xdcc3a1, 0.92, 0.02);
   const rockMat = matFn(0x5b5d66, 0.88, 0.05);
+  const harborBeacons = worldGroup.userData.harborBeacons || (worldGroup.userData.harborBeacons = []);
   for (const isl of CORAL_KEY_ISLANDS) {
     const mound = new THREE.Mesh(new THREE.CylinderGeometry(isl.rx * 0.72, isl.rx, isl.height + 0.5, 14), sandMat);
     mound.position.set(isl.x, (isl.height - 0.5) * 0.5, isl.z);
@@ -366,11 +367,118 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
       tower.position.set(isl.x, 6.5, isl.z);
       const lamp = new THREE.Mesh(
         new THREE.SphereGeometry(0.7, 10, 8),
-        new THREE.MeshStandardMaterial({ color: 0xffd185, emissive: 0xff9f59, emissiveIntensity: 2.2 })
+        new THREE.MeshStandardMaterial({ color: 0xffd185, emissive: 0xff9f59, emissiveIntensity: 2.2, roughness: 0.2 })
       );
       lamp.position.set(isl.x, 13.0, isl.z);
+      harborBeacons.push({ mesh: lamp, baseY: 13.0, speed: 2.2, phase: 0, baseIntensity: 2.2, ampIntensity: 1.0, bobAmp: 0 });
       worldGroup.add(tower, lamp);
       collisionList.push({ x: isl.x, z: isl.z, hx: 1.9, hz: 1.9, h: 12 });
+    }
+
+    if (isl.id === 'key.mid') {
+      // Composite Coral Keys Stilt Villa & eastern timber boat dock
+      const villaGroup = new THREE.Group();
+      const vx = isl.x - 8;
+      const vz = isl.z - 5;
+      const groundY = isl.height - 0.32;
+      const stiltMat = matFn(0x6e513b, 0.92, 0.02);
+      const deckMat = matFn(0x9c6e4b, 0.86, 0.03);
+      const trimMat = matFn(0xf4efe6, 0.62, 0.05);
+      const wallMat = matFn(0xf7ece0, 0.84, 0.02);
+      const roofMat = matFn(0xd96b52, 0.74, 0.04);
+      const shutterMat = matFn(0x2a9d8f, 0.52, 0.08);
+      const metalMat = matFn(0xb8c4cc, 0.28, 0.86);
+      const winMat = new THREE.MeshStandardMaterial({ color: 0xffdfa8, emissive: 0xffa857, emissiveIntensity: 1.4, roughness: 0.18 });
+      neonCollector.push(winMat);
+
+      // Stilts
+      const stiltGeo = new THREE.CylinderGeometry(0.18, 0.22, 2.2, 8);
+      for (const sx of [-2.8, 2.8]) {
+        for (const sz of [-2.1, 2.1]) {
+          const stilt = new THREE.Mesh(stiltGeo, stiltMat);
+          stilt.position.set(sx, 0.85, sz);
+          villaGroup.add(stilt);
+        }
+      }
+      // Elevated coastal deck + perimeter rails
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.28, 5.8), deckMat);
+      deck.position.set(0, 1.9, 0);
+      deck.receiveShadow = true;
+      villaGroup.add(deck);
+      const frontRail = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.12, 0.12), trimMat);
+      frontRail.position.set(0, 2.65, 2.8);
+      const backRail = frontRail.clone();
+      backRail.position.z = -2.8;
+      villaGroup.add(frontRail, backRail);
+      // Villa body, roof, finial, shutters & warm window
+      const body = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.5, 4.0), wallMat);
+      body.position.set(0, 3.25, -0.2);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(4.65, 2.15, 4), roofMat);
+      roof.position.set(0, 5.55, -0.2);
+      roof.rotation.y = Math.PI / 4;
+      const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 0.45, 8), metalMat);
+      finial.position.set(0, 6.72, -0.2);
+      const shutterL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.1, 1.05), shutterMat);
+      shutterL.position.set(-1.35, 3.35, 1.84);
+      const shutterR = shutterL.clone();
+      shutterR.position.x = 1.35;
+      const winFront = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.05, 0.12), winMat);
+      winFront.position.set(0, 3.35, 1.82);
+      const winEast = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.05, 1.5), winMat);
+      winEast.position.set(2.62, 3.35, -0.2);
+      villaGroup.add(body, roof, finial, shutterL, shutterR, winFront, winEast);
+      villaGroup.position.set(vx, groundY, vz);
+      worldGroup.add(villaGroup);
+      collisionList.push({ x: vx, z: vz, hx: 3.8, hz: 3.1, h: 6.2 });
+
+      // Eastern timber boat dock & slip pilings
+      const dockGroup = new THREE.Group();
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(15.5, 0.24, 3.2), deckMat);
+      pier.position.set(-175.5, 0.36, isl.z);
+      pier.receiveShadow = true;
+      dockGroup.add(pier);
+
+      const pilingGeo = new THREE.CylinderGeometry(0.22, 0.26, 2.5, 8);
+      const cleatGeo = new THREE.BoxGeometry(0.45, 0.16, 0.18);
+      for (const px of [-181.5, -175.5, -169.5]) {
+        for (const pz of [isl.z - 1.45, isl.z + 1.45]) {
+          const piling = new THREE.Mesh(pilingGeo, stiltMat);
+          piling.position.set(px, 0.15, pz);
+          dockGroup.add(piling);
+        }
+        if (px !== -181.5) {
+          const cleat = new THREE.Mesh(cleatGeo, metalMat);
+          cleat.position.set(px, 0.56, isl.z + 1.3);
+          dockGroup.add(cleat);
+        }
+      }
+      // Dock lantern posts
+      const postGeo = new THREE.CylinderGeometry(0.06, 0.08, 1.45, 6);
+      const globeGeo = new THREE.SphereGeometry(0.18, 8, 6);
+      [-175.5, -169.5].forEach((lx, li) => {
+        const post = new THREE.Mesh(postGeo, metalMat);
+        post.position.set(lx, 1.15, isl.z - 1.45);
+        const lanternMat = new THREE.MeshStandardMaterial({ color: 0xffe4b5, emissive: 0xffa652, emissiveIntensity: 1.7, roughness: 0.22 });
+        const globe = new THREE.Mesh(globeGeo, lanternMat);
+        globe.position.set(lx, 1.92, isl.z - 1.45);
+        harborBeacons.push({ mesh: globe, baseY: 1.92, speed: 1.8, phase: li * 1.4, baseIntensity: 1.7, ampIntensity: 0.45, bobAmp: 0 });
+        dockGroup.add(post, globe);
+      });
+      // Floating harbor channel buoy east of slip
+      const buoyGroup = new THREE.Group();
+      const buoyBase = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, 0.9, 10), matFn(0xd64545, 0.48, 0.25));
+      const buoyMast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 1.35, 8), metalMat);
+      buoyMast.position.y = 1.05;
+      const buoyLamp = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 8, 6),
+        new THREE.MeshStandardMaterial({ color: 0xff8a7a, emissive: 0xff4b3a, emissiveIntensity: 2.0, roughness: 0.2 })
+      );
+      buoyLamp.position.y = 1.8;
+      buoyGroup.add(buoyBase, buoyMast, buoyLamp);
+      buoyGroup.position.set(-164, 0.22, isl.z);
+      harborBeacons.push({ mesh: buoyGroup, lightMesh: buoyLamp, baseY: 0.22, speed: 2.1, phase: 0.7, baseIntensity: 1.6, ampIntensity: 1.4, bobAmp: 0.12 });
+      dockGroup.add(buoyGroup);
+      worldGroup.add(dockGroup);
     }
   }
 

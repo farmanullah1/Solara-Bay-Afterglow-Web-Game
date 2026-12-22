@@ -1,5 +1,5 @@
 /**
- * Data-driven movement and locomotion configuration for Solara Bay.
+ * Data-driven movement and locomotion configuration for Palm Mirage.
  * Level designers and gameplay systems can tune speeds, curves, stamina,
  * posture camera heights, slope thresholds, step/climb heights, and recovery rules here.
  */

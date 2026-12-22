@@ -4,7 +4,7 @@ import { disposeObject3DResources } from './WorldStreamer.js';
 
 const ROOM_CONFIGS = {
   'interior.garage': {
-    title: 'Marina Auto Works',
+    title: "Sal's Auto Works",
     width: 18,
     depth: 16,
     height: 5.5,
@@ -20,7 +20,7 @@ const ROOM_CONFIGS = {
     ],
   },
   'interior.safehouse': {
-    title: 'Marina Loft',
+    title: 'Ocean Mirage Loft',
     width: 14,
     depth: 14,
     height: 4.6,
@@ -67,6 +67,7 @@ const ROOM_CONFIGS = {
     exitSpot: [0, 0, 8.0],
     station: { x: 0, z: -5.2, action: 'mission', label: 'SPEAK WITH CONTACT' },
     extraStation: { x: 6.2, z: 1.8, action: 'arcade', label: 'PLAY 1985 ARCADE CABINET' },
+    terminalStation: { x: -5.4, z: 4.0, action: 'blackjack', label: 'PLAY NEON BLACKJACK' },
     props: [
       { kind: 'stage', x: 0, z: -6.4, hx: 5.5, hz: 1.6, color: 0xa88bc9 },
       { kind: 'counter', x: -6.8, z: 0.5, hx: 1.0, hz: 3.5, color: 0xff7fa8 },
@@ -126,6 +127,9 @@ export class InteriorManager {
     this._savedFog = null;
     this.playerRef = null;
     this.cameraRef = null;
+    this._elapsed = 0;
+    this._keyLight = null;
+    this._stationRings = [];
   }
 
   setPlayerReference(player, camera) {
@@ -133,8 +137,23 @@ export class InteriorManager {
     this.cameraRef = camera;
   }
 
-  update() {
-    // Reserved for interior ambient animations; zero per-frame allocations
+  update(dt = 0.016) {
+    if (!this.activeId || !this.interiorGroup) return;
+    this._elapsed += Math.max(0, Math.min(0.1, Number(dt) || 0));
+    const t = this._elapsed;
+    const isClub = this.activeId === 'interior.club-afterglow';
+    const beat = isClub ? Math.sin(t * 7.8) * 0.5 + 0.5 : Math.sin(t * 1.9) * 0.5 + 0.5;
+    if (this._keyLight) {
+      this._keyLight.intensity = isClub ? 2.4 + beat * 1.35 : 2.6 + beat * 0.38;
+    }
+    for (let i = 0; i < this._stationRings.length; i++) {
+      const ring = this._stationRings[i];
+      const pulse = 1 + Math.sin(t * 2.4 + i * 1.3) * 0.05;
+      ring.scale.set(pulse, pulse, 1);
+      if (ring.material && Number.isFinite(ring.material.emissiveIntensity)) {
+        ring.material.emissiveIntensity = 1.1 + 0.5 * (0.5 + 0.5 * Math.sin(t * 2.4 + i * 1.3));
+      }
+    }
   }
 
   isInside() {
@@ -220,6 +239,9 @@ export class InteriorManager {
     const hemi = new THREE.HemisphereLight(0xffe8d6, 0x1a2234, 1.35);
     const key = new THREE.PointLight(cfg.accentColor, 2.8, 28, 1.6);
     key.position.set(0, cfg.height - 0.8, 0);
+    this._keyLight = key;
+    this._stationRings = [];
+    this._elapsed = 0;
     const fill = new THREE.PointLight(0xfff1dc, 1.4, 24, 1.8);
     fill.position.set(0, cfg.height - 1.1, hd * 0.45);
     group.add(hemi, key, fill);
@@ -274,12 +296,14 @@ export class InteriorManager {
     const stationRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.15, 24), trimMat);
     stationRing.rotation.x = -Math.PI / 2;
     stationRing.position.set(cfg.station.x, 0.03, cfg.station.z);
+    this._stationRings.push(stationRing);
     group.add(stationRing);
 
     if (cfg.extraStation) {
       const extraRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.15, 24), trimMat);
       extraRing.rotation.x = -Math.PI / 2;
       extraRing.position.set(cfg.extraStation.x, 0.03, cfg.extraStation.z);
+      this._stationRings.push(extraRing);
       group.add(extraRing);
     }
 
@@ -293,6 +317,7 @@ export class InteriorManager {
       const termRing = new THREE.Mesh(new THREE.RingGeometry(0.78, 1.05, 24), termMat);
       termRing.rotation.x = -Math.PI / 2;
       termRing.position.set(cfg.terminalStation.x, 0.03, cfg.terminalStation.z);
+      this._stationRings.push(termRing);
       group.add(termRing);
     }
 
@@ -305,6 +330,7 @@ export class InteriorManager {
     const exitRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.25, 24), exitMat);
     exitRing.rotation.x = -Math.PI / 2;
     exitRing.position.set(cfg.exitSpot[0], 0.03, cfg.exitSpot[2]);
+    this._stationRings.push(exitRing);
     group.add(exitRing);
 
     this.interiorGroup = group;
@@ -339,6 +365,9 @@ export class InteriorManager {
     this.extraStation = null;
     this.terminalStation = null;
     this.exitSpot = null;
+    this._keyLight = null;
+    this._stationRings = [];
+    this._elapsed = 0;
 
     return prevEntrance
       ? { exitPos: [...prevEntrance.exitPos], exitYaw: prevEntrance.exitYaw }

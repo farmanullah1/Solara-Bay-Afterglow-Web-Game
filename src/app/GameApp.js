@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FixedTimer, clamp, lerp } from '../engine/Time.js';
+import { FixedTimer, clamp } from '../engine/Time.js';
 import { Renderer } from '../engine/Renderer.js';
 import { CameraController } from '../engine/CameraController.js';
 import { WeatherSystem } from '../engine/WeatherSystem.js';
@@ -7,16 +7,16 @@ import { ParticleEffects } from '../engine/ParticleEffects.js';
 import { PhysicsWorld } from '../engine/PhysicsWorld.js';
 import { RagdollPool } from '../engine/RagdollPool.js';
 import { SpatialGrid2D } from '../engine/SpatialGrid.js';
-import { SeededRandom, SIM_SEEDS } from '../engine/SeededRandom.js';
+import { SIM_SEEDS } from '../engine/SeededRandom.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, makeVehicleMesh, makeVehicleLOD, CharacterController, VehicleController, resolveVehicleExitPosition } from '../actors/CharacterController.js';
 import { MOVEMENT_CONFIG } from '../data/movement-config.js';
-import { applyOutfitToHumanoid, characterOutfitCatalog, attachWeaponToHumanoid } from '../actors/CharacterModel.js';
+import { applyOutfitToHumanoid } from '../actors/CharacterModel.js';
 import { disposeObject3DResources } from '../world/WorldStreamer.js';
 import { CharacterAnimator } from '../actors/CharacterAnimator.js';
-import { makeBoat, BoatController } from '../actors/BoatController.js';
+import { makeBoat, BoatController, resolveBoatExitPosition } from '../actors/BoatController.js';
 import { makePlane, AircraftController } from '../actors/AircraftController.js';
-import { PoliceController } from '../actors/PoliceController.js';
+import { PoliceController, makeSwatVanMesh, makePoliceChopperMesh } from '../actors/PoliceController.js';
 import { PedestrianAI } from '../actors/PedestrianAI.js';
 import { TrafficAISystem } from '../actors/TrafficAISystem.js';
 import { MissionSystem, markerAnimate } from '../gameplay/MissionSystem.js';
@@ -26,27 +26,37 @@ import { SaveManager, readClientPref, writeClientPref } from '../persistence/Sav
 import { InputManager } from './InputManager.js';
 import { CameraSettings } from './CameraSettings.js';
 import { eventBus } from './EventBus.js';
+import { PhoneController } from './PhoneController.js';
+import { ShopController } from './ShopController.js';
+import { MissionEncounterController } from './MissionEncounterController.js';
+import { WorldLoopController } from './WorldLoopController.js';
+import { buildSavePayloadFromApp, applySaveDataToApp } from './SaveStateMapper.js';
+import { CameraRigController } from './CameraRigController.js';
+import { PursuitLoopController } from './PursuitLoopController.js';
+import { StuntLoopController } from './StuntLoopController.js';
+import { TurfWarController } from './TurfWarController.js';
+import { PhotoModeController } from './PhotoModeController.js';
 import { HUD } from '../ui/HUD.js';
 import { Minimap } from '../ui/Minimap.js';
 import { DialogueSystem } from '../ui/Dialogue.js';
 import { WeaponWheel } from '../ui/WeaponWheel.js';
 import { getMission, getMissionIds, isMissionUnlocked } from '../data/missions/index.js';
 import { getVehicleDef, vehicleCatalog } from '../data/vehicles/vehicle-catalog.js';
-import { getVehiclePrice, getPaintColor, getVehicleUpgrade, getSafehouse, getSafehouses, getFoodItems, shopCatalog } from '../data/economy/shop-catalog.js';
-import { getWeapon, getTargetHealth, equipmentCatalog } from '../data/combat/equipment-catalog.js';
+import { getVehiclePrice, getPaintColor, getSafehouse, getSafehouses } from '../data/economy/shop-catalog.js';
+import { getTargetHealth } from '../data/combat/equipment-catalog.js';
 import { EconomySystem, IMPOUND_RELEASE_FEE } from '../gameplay/economy/EconomySystem.js';
 import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
 import { CollectiblesSystem } from '../gameplay/CollectiblesSystem.js';
 import { PickupSystem } from '../gameplay/PickupSystem.js';
 import { ActivitySystem } from '../gameplay/ActivitySystem.js';
-import { DISTRICTS, getDistrictForPos, buildJunctions, updateJunctionLights } from '../world/RoadNetwork.js';
-import { getZoneDisplayName, isInGatorMistBayou } from '../world/DistrictRegistry.js';
+import { buildJunctions, updateJunctionLights } from '../world/RoadNetwork.js';
+import { getZoneDisplayName } from '../world/DistrictRegistry.js';
 import { RADIO_STATION_LIST, RADIO_STATION_LABELS } from '../data/audio/audio-catalog.js';
-import { EmpireSystem } from '../gameplay/economy/EmpireSystem.js';
-import { MiniGameSystem, MINIGAME_DEFS } from '../gameplay/MiniGameSystem.js';
+import { EmpireSystem, EMPIRE_FRONTS, resolveEmpireMissionById } from '../gameplay/economy/EmpireSystem.js';
+import { MiniGameSystem } from '../gameplay/MiniGameSystem.js';
 import { audio } from '../audio/AudioSystem.js';
-import { AudioManager } from '../audio/AudioManager.js';
+import { AudioManager, getRadioStationMeta } from '../audio/AudioManager.js';
 import { TouchControls } from '../ui/TouchControls.js';
 import { WorldStreamer } from '../world/WorldStreamer.js';
 import { createInteriorManager } from '../world/InteriorSystem.js';
@@ -54,12 +64,7 @@ import { DayNightSystem } from '../engine/DayNightSystem.js';
 import { BUILD_HASH } from '../engine/PerformanceTelemetry.js';
 
 let app = null;
-const ZERO_MAT4 = new THREE.Matrix4().makeScale(0, 0, 0);
 const VIRTUAL_KEY_LIST = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft', 'Space'];
-const PRECINCT_SPAWNS = [
-  { id: 'precinct.marina', name: 'Marina Precinct', position: [-68, 0, -14] },
-  { id: 'precinct.downtown', name: 'Downtown Precinct', position: [42, 0, -32] },
-];
 
 /**
  * Main game application class. Manages the game lifecycle, entity systems,
@@ -113,6 +118,8 @@ export class GameApp {
     this.input.cameraSettings = this.cameraSettings;
     /** @type {CameraController} Camera controller */
     this.cameraController = new CameraController(this.renderer.camera, this.input, this.worldBuilder, this.cameraSettings);
+    /** @type {CameraRigController} High-level follow & shop showcase camera rig */
+    this.cameraRigController = new CameraRigController(this);
     /** @type {SaveManager} Save/load manager */
     this.saveManager = new SaveManager();
     /** @type {number} Last frame timestamp */
@@ -310,8 +317,23 @@ export class GameApp {
     this.missionHostileNPCs = [];
     this._missionSetupObjKey = null;
     this._phoneTab = 'contacts';
+    this.bribeCooldownUntil = 0;
+    this.onboardingSeen = false;
+    this._onboardingTimer = 0;
+    this._onboardingStage = 0;
+    this._offRadioBanner = null;
+    this.phoneController = new PhoneController(this);
+    this.shopController = new ShopController(this);
+    this.encounterController = new MissionEncounterController(this);
+    this.worldLoopController = new WorldLoopController(this);
+    this.pursuitLoopController = new PursuitLoopController(this);
+    this.stuntLoopController = new StuntLoopController(this);
+    this.turfWarController = new TurfWarController(this);
+    this.photoModeController = new PhotoModeController(this);
+    this.photoModeController.bindUI();
+    this.economy.setShopDiscountResolver(() => this.turfWarController.getBestShopDiscountPct());
+    this.empireSystem.setVaultMultiplierResolver((frontId) => this.turfWarController.getVaultMultiplier(frontId));
     this._lastClockHours = 19;
-    this._stuntSlowMoTimer = 0;
     this._lastMissionId = null;
 
     // Combat system (melee, damage, health, equipment)
@@ -333,15 +355,19 @@ export class GameApp {
       { defId: 'vehicle.coupe', color: 0x263c60 },
       { defId: 'vehicle.sport', color: 0x1d3458 },
       { defId: 'vehicle.sport', color: 0x1d3458 },
-      { defId: 'vehicle.van', color: 0x19283f },
+      { swat: true },
+      { swat: true },
     ];
     for (let i = 0; i < policeVariants.length; i++) {
       const v = policeVariants[i];
-      const extraUnit = makeCar(v.color, true, v.defId);
+      const extraUnit = v.swat ? makeSwatVanMesh() : makeCar(v.color, true, v.defId);
       extraUnit.visible = false;
       this.renderer.scene.add(extraUnit);
       this.police.addUnit(extraUnit);
     }
+    this.policeChopper = makePoliceChopperMesh();
+    this.renderer.scene.add(this.policeChopper);
+    this.police.attachChopper(this.policeChopper, this.renderer.scene);
 
     // Traffic & pedestrians
     /** @type {Array} Traffic vehicles */
@@ -473,17 +499,17 @@ export class GameApp {
       policeUnits: this._minimapPolice,
       discoverables: [],
       gpsTarget: null,
+      payphonePositions: [],
+      vaultPositions: [],
     };
+    this._minimapPayphones = [];
+    this._minimapVaults = [];
     this._nearestLights = new Array(6).fill(null);
     this._nearestLightD2 = new Float64Array(6);
     this._ownedSafehousesCache = [];
     this._ownedSafehouseKey = '';
-    this._perfContext = { qualityPreset: 'auto', avgFps: 60, p95Ms: 16, isSoftwareGl: false };
-    this._wantedUpdateOpts = { ownedSafehouses: this._ownedSafehousesCache, hasPoliceLOS: false };
     this._nextVirtual = { KeyW: false, KeyS: false, KeyA: false, KeyD: false, ShiftLeft: false, Space: false };
     this._animOpts = { cameraHeight: 1.6, velocityYaw: 0, slipAngleDeg: 0 };
-    this._showcaseCamPos = new THREE.Vector3();
-    this._showcaseLookAt = new THREE.Vector3();
     this._projVec = new THREE.Vector3();
     this._moveAxesScratch = { forward: 0, right: 0 };
     this._charAnimOpts = {
@@ -659,6 +685,8 @@ export class GameApp {
       this.pickupSystem = new PickupSystem(this.renderer.scene);
       this.pickupSystem.init();
       this.activitySystem = new ActivitySystem(this.renderer.scene);
+      this.encounterController.initPayphones(this.renderer.scene);
+      this.worldLoopController.initAmbientLife(this.renderer.scene);
       this.combat = new CombatSystem(this);
       this.character.setCoverSystem(this.combat.coverSystem);
       this.combat.install();
@@ -683,6 +711,12 @@ export class GameApp {
       this.audioManager.setSubtitleListener((cue) => {
         if (this.subtitleOverlay) this.subtitleOverlay.pushCue(cue);
       });
+      this.audioManager.attachReactiveNewsListeners(eventBus, (flash) => {
+        if (this.hud?.showStereoBanner && this.radioStation && this.radioStation !== 'none') {
+          const meta = getRadioStationMeta(this.radioStation);
+          this.hud.showStereoBanner({ ...meta, segmentTitle: flash.headline });
+        }
+      });
       this._strideTimer = 0;
       this._pendingMissionOffer = null;
       this._virtualKeys = Object.create(null);
@@ -704,6 +738,9 @@ export class GameApp {
       }
       await this.saveManager.init();
       this.loadGame();
+      const initialCarDefId = this.playerCar?.userData?.defId || 'vehicle.coupe';
+      this.shopController?.applyPlateVisual?.(initialCarDefId, this.economy.getVehiclePlate(initialCarDefId));
+      this.shopController?.applyStyleVisual?.(initialCarDefId, this.economy.getVehicleStyle?.(initialCarDefId));
       this.hud.syncKeybindingHints(this.input);
       this.renderer.cameraYaw = this.playerState.yaw;
 
@@ -772,7 +809,7 @@ export class GameApp {
 
       this.renderer.setAnimationLoop(this._boundAnimate);
     } catch (err) {
-      console.error('Solara Bay failed to initialize:', err);
+      console.error('Palm Mirage failed to initialize:', err);
       const loading = document.getElementById('loading-screen');
       if (loading) {
         loading.innerHTML = '<div class="loading-emblem">!</div><span>GAME INITIALIZATION FAILED</span><small style="letter-spacing:0;color:#b9c2cf">See browser console for details.</small>';
@@ -1046,8 +1083,8 @@ export class GameApp {
       const startBuoy = this.regatta.buoys[0];
       if (startBuoy && Math.hypot(this.boatMesh.position.x - startBuoy.position.x, this.boatMesh.position.z - startBuoy.position.z) < 7.5) {
         if (this.activitySystem.start('activity.regatta')) {
-          eventBus.emit('activity:started', { activityId: 'activity.regatta', title: 'Solara Bay Regatta' });
-          this.hud.toast('SOLARA BAY REGATTA · HIT ALL 5 BUOYS IN 45S');
+          eventBus.emit('activity:started', { activityId: 'activity.regatta', title: 'Palm Mirage Regatta' });
+          this.hud.toast('PALM MIRAGE REGATTA · HIT ALL 5 BUOYS IN 45S');
           this.hud.updateMission(this.mission, this.activitySystem.getHudState());
         }
       }
@@ -1161,7 +1198,11 @@ export class GameApp {
       }
     }
 
-    if (owned) this.economy.setActiveVehicle(defId);
+    if (owned) {
+      this.economy.setActiveVehicle(defId);
+    }
+    this.shopController?.applyPlateVisual?.(defId, this.economy.getVehiclePlate(defId));
+    this.shopController?.applyStyleVisual?.(defId, this.economy.getVehicleStyle?.(defId));
 
     this.playerState.inVehicle = true;
     if (this.combat) {
@@ -1185,6 +1226,9 @@ export class GameApp {
       this.hud.toast('VEHICLE SWAPPED OUT OF SIGHT · HEAT REDUCED');
     }
     this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
+    if (this.radioStation && this.radioStation !== 'none' && this.hud?.showStereoBanner) {
+      this.hud.showStereoBanner(getRadioStationMeta(this.radioStation));
+    }
     eventBus.emit('vehicle:entered', { vehicleId: defId, mode: 'car' });
   }
 
@@ -1217,11 +1261,10 @@ export class GameApp {
     if (this.playerState.inBoat) {
       this.playerState.inBoat = false;
       this.boat.state.active = false;
-      // Disembark onto promenade if close, otherwise nearest shoreline point
-      const safeX = clamp(this.boatMesh.position.x + 12, -118, -104);
-      const safeZ = clamp(this.boatMesh.position.z, -110, 110);
-      this.player.position.set(safeX, 0, safeZ);
-      this.playerState.yaw = this.boat.state.yaw;
+      // Disembark onto Coral Villa dock, nearest Coral Key shoreline, or mainland promenade
+      const exitPos = resolveBoatExitPosition(this.boatMesh.position, this.worldBuilder);
+      this.player.position.set(exitPos.x, exitPos.y, exitPos.z);
+      this.playerState.yaw = exitPos.zone === 'coral-villa-dock' ? -Math.PI / 2 : this.boat.state.yaw;
       this.player.visible = true;
       this.cameraController.setAiming(false);
       this.cameraController.setInVehicle(false);
@@ -1284,6 +1327,11 @@ export class GameApp {
       this.cameraController.setInVehicle(true);
       if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
       this.vehicle.setEngine(true);
+      this.shopController?.applyPlateVisual?.(defId, this.economy.getVehiclePlate(defId));
+      this.shopController?.applyStyleVisual?.(defId, this.economy.getVehicleStyle?.(defId));
+      if (this.radioStation && this.radioStation !== 'none' && this.hud?.showStereoBanner) {
+        this.hud.showStereoBanner(getRadioStationMeta(this.radioStation));
+      }
       if (wantedSystem.notifyVehicleChanged(defId, !wantedSystem.hasPoliceLOS)) {
         this.playerState.wanted = wantedSystem.getLevel();
         this.hud.setWanted(this.playerState.wanted);
@@ -1414,607 +1462,44 @@ export class GameApp {
     this.cameraController.setVehicleColliders(list);
   }
 
-  /**
-   * Open the vehicle shop screen.
-   */
   openVehicleShop() {
-    if (!this.ui.shopScreen || !this.ui.shopItems) return;
-    if (document.pointerLockElement) document.exitPointerLock();
-    if (this.weaponWheel) this.weaponWheel.close(false);
-    this.paused = true;
-    this._clearHeldInputs();
-    this.hud.hidePrompt();
-    this._shopMode = 'shop';
-    this._shopPreviewMode = 'shop';
-    this._shopOrbitDrag = false;
-    this._shopOrbitGraceTimer = 0;
-    this._shopOrbitAngle = (this.carState?.yaw || 0) + 0.72;
-    this.ui.shopScreen.classList.add('shop-showcase-mode');
-    this.ui.shopScreen.classList.remove('hidden');
-    if (this.ui.shopDyno) this.ui.shopDyno.classList.remove('hidden');
-    this._renderShop('shop');
-    if (this.focusManager) this.focusManager.activate(this.ui.shopScreen);
+    return this.shopController.openVehicleShop();
   }
 
-  /**
-   * Open the property wardrobe screen for outfit selection & purchases.
-   */
   openWardrobe() {
-    if (!this.ui.shopScreen || !this.ui.shopItems) return;
-    if (document.pointerLockElement) document.exitPointerLock();
-    if (this.weaponWheel) this.weaponWheel.close(false);
-    this.paused = true;
-    this._clearHeldInputs();
-    this.hud.hidePrompt();
-    this._shopMode = 'wardrobe';
-    this._shopPreviewMode = 'wardrobe';
-    this._shopOrbitDrag = false;
-    this._shopOrbitGraceTimer = 0;
-    this._shopOrbitAngle = (this.playerState?.yaw || 0) + 0.35;
-    this.ui.shopScreen.classList.add('shop-showcase-mode');
-    this.ui.shopScreen.classList.remove('hidden');
-    if (this.ui.shopDyno) this.ui.shopDyno.classList.add('hidden');
-    this._renderShop('wardrobe');
-    if (this.focusManager) this.focusManager.activate(this.ui.shopScreen);
+    return this.shopController.openWardrobe();
   }
 
-  /**
-   * Close the vehicle shop screen.
-   */
   closeShop() {
-    this._shopPreviewMode = null;
-    this._shopOrbitDrag = false;
-    this._shopOrbitGraceTimer = 0;
-    if (this.ui.shopScreen) {
-      this.ui.shopScreen.classList.remove('shop-showcase-mode');
-      this.ui.shopScreen.classList.add('hidden');
-    }
-    // Restore equipped outfit, weapon, and saved vehicle paint after any hover preview
-    if (this.player && this.player.userData?.rig) {
-      applyOutfitToHumanoid(this.player, this.playerOutfit || 'outfit.default');
-    }
-    if (this.combat?.syncHeldWeapon) this.combat.syncHeldWeapon();
-    if (this.playerCar?.userData?.defId) {
-      const defId = this.playerCar.userData.defId;
-      const paintId = this.economy?.getVehiclePaint?.(defId);
-      const paintDef = paintId ? getPaintColor(defId, paintId) : null;
-      const baseDef = getVehicleDef(defId);
-      this._applyVehiclePaint(defId, paintDef ? paintDef.color : baseDef.color);
-    }
-    if (this.focusManager && this.ui.shopScreen) this.focusManager.deactivate(this.ui.shopScreen);
-    this.paused = false;
+    return this.shopController.closeShop();
   }
 
   _computeVehicleDynoStats(defId, bonusesOverride = null) {
-    const def = getVehicleDef(defId);
-    const b = bonusesOverride || this.economy?.getUpgradeBonuses?.(defId) || {};
-    const rawSpeed = (def.maxSpeed || 35) + (b.maxSpeedBonus || 0);
-    const rawAccel = (def.acceleration || 20) + (b.accelerationBonus || 0);
-    const rawHandling = ((def.steerRate || 4) * ((def.steerMult || 1) + (b.steerMultBonus || 0)))
-      + ((def.brakeForce || 4) + (b.brakeForceBonus || 0)) * 0.6;
-    const rawArmor = def.health || 100;
-    return {
-      def,
-      kmh: Math.round(rawSpeed * 3.6),
-      speed: clamp((rawSpeed / 62) * 100, 12, 100),
-      accel: clamp((rawAccel / 42) * 100, 12, 100),
-      handling: clamp((rawHandling / 18) * 100, 12, 100),
-      armor: clamp((rawArmor / 160) * 100, 12, 100),
-    };
+    return this.shopController.computeVehicleDynoStats(defId, bonusesOverride);
   }
 
   _renderShopDyno(defId, previewBonuses = null) {
-    const el = this.ui?.shopDyno;
-    if (!el) return;
-    if (this._shopMode === 'wardrobe') {
-      el.classList.add('hidden');
-      return;
-    }
-    el.classList.remove('hidden');
-    const base = this._computeVehicleDynoStats(defId);
-    const proj = previewBonuses ? this._computeVehicleDynoStats(defId, previewBonuses) : base;
-    const rows = [
-      ['SPEED', base.speed, proj.speed],
-      ['ACCEL', base.accel, proj.accel],
-      ['HANDLING', base.handling, proj.handling],
-      ['ARMOR', base.armor, proj.armor],
-    ];
-    el.innerHTML = `<div class="dyno-head"><span>DYNO · ${base.def.name.toUpperCase()}</span><span class="tabular-nums">${proj.kmh} KM/H</span></div>`
-      + rows.map(([label, bVal, pVal]) => {
-        const bPct = clamp(bVal, 0, 100).toFixed(1);
-        const pPct = clamp(pVal, 0, 100).toFixed(1);
-        const deltaPct = Math.max(0, pVal - bVal).toFixed(1);
-        const gained = pVal > bVal + 0.2;
-        return `<div class="dyno-row"><span>${label}</span><div class="dyno-track"><span class="dyno-base" style="width:${bPct}%"></span><span class="dyno-delta" style="left:${bPct}%;width:${deltaPct}%"></span></div><span class="tabular-nums">${Math.round(pVal)}${gained ? ' ▲' : ''}</span></div>`;
-      }).join('');
+    return this.shopController.renderShopDyno(defId, previewBonuses);
   }
 
-  /**
-   * Render the vehicle shop & wardrobe UI.
-   * @private
-   */
   _renderShop(mode = this._shopMode || 'shop') {
-    const { ui } = this;
-    if (!ui.shopItems) return;
-    const cash = this.economy.getCash();
-    if (ui.shopCash) ui.shopCash.textContent = `$${Math.round(cash).toLocaleString('en-US')}`;
-    if (mode !== 'wardrobe') {
-      const curDefId = this.playerCar?.userData?.defId || this.economy?.getActiveVehicleId?.() || 'vehicle.coupe';
-      this._renderShopDyno(curDefId);
-    } else if (ui.shopDyno) {
-      ui.shopDyno.classList.add('hidden');
-    }
-    ui.shopItems.innerHTML = '';
-
-    const addSection = (title) => {
-      const h = document.createElement('div');
-      h.className = 'group-title';
-      h.textContent = title;
-      ui.shopItems.appendChild(h);
-    };
-
-    const renderWardrobeSection = () => {
-      addSection('Safehouse Wardrobe & Outfits');
-      for (const outfit of characterOutfitCatalog) {
-        const owned = this.economy.ownsOutfit(outfit.id);
-        const equipped = this.playerOutfit === outfit.id;
-        const row = document.createElement('div');
-        row.className = 'shop-item';
-        row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${outfit.name}</span><span class="shop-item-desc">${outfit.description}</span></div>`;
-        row.addEventListener('mouseenter', () => {
-          this._shopPreviewMode = 'wardrobe';
-          if (this.player?.userData?.rig) applyOutfitToHumanoid(this.player, outfit.id);
-        });
-        row.addEventListener('mouseleave', () => {
-          if (this.player?.userData?.rig) applyOutfitToHumanoid(this.player, this.playerOutfit || 'outfit.default');
-          if (this.combat?.syncHeldWeapon) this.combat.syncHeldWeapon();
-        });
-        const btn = document.createElement('button');
-        btn.className = 'shop-btn';
-        if (owned) {
-          btn.textContent = equipped ? 'EQUIPPED' : 'EQUIP';
-          btn.disabled = equipped;
-          btn.addEventListener('click', () => {
-            this._applyOutfit(outfit.id);
-            this.hud.toast(`OUTFIT · ${outfit.name.toUpperCase()}`);
-            this.saveGame();
-            this._renderShop(mode);
-          });
-        } else {
-          btn.textContent = `BUY $${outfit.cost}`;
-          btn.disabled = cash < outfit.cost;
-          btn.addEventListener('click', () => {
-            const res = this.economy.buyOutfit(outfit.id);
-            if (res.success) {
-              this._applyOutfit(outfit.id);
-              this.hud.toast(`OUTFIT UNLOCKED · ${outfit.name.toUpperCase()}`);
-              this.updateHUD();
-              this.saveGame();
-              this._renderShop(mode);
-            }
-          });
-        }
-        row.appendChild(btn);
-        ui.shopItems.appendChild(row);
-      }
-    };
-
-    if (mode === 'wardrobe') {
-      renderWardrobeSection();
-      return;
-    }
-
-    renderWardrobeSection();
-
-    addSection('Food, Café & Clinic');
-    for (const food of getFoodItems()) {
-      const row = document.createElement('div');
-      row.className = 'shop-item';
-      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${food.name}</span><span class="shop-item-desc">${food.description}</span></div>`;
-      const btn = document.createElement('button');
-      btn.className = 'shop-btn';
-      const needsHeal = (this.playerState.health < 100 && food.heal > 0)
-        || ((this.playerState.stamina ?? 100) < 100 && (food.stamina || 0) > 0);
-      btn.textContent = needsHeal ? `BUY $${food.cost}` : 'VITALS FULL';
-      btn.disabled = !needsHeal || cash < food.cost;
-      btn.addEventListener('click', () => {
-        const res = this.economy.buyFoodItem(food.id, this.playerState.health, this.playerState.stamina ?? 100);
-        if (res.success) {
-          this.playerState.health = res.newHealth;
-          this.playerState.stamina = res.newStamina;
-          this.playerState.cash = this.economy.getCash();
-          audio.playBeep(700, 'triangle', 0.1);
-          this.hud.toast(`${food.name.toUpperCase()} · +${Math.round(res.healed)} HP`);
-          this.updateHUD();
-          this.saveGame();
-          this._renderShop(mode);
-        }
-      });
-      row.appendChild(btn);
-      ui.shopItems.appendChild(row);
-    }
-
-    addSection('Vehicles');
-    const activeVehIdForDyno = this.playerCar?.userData?.defId || this.economy?.getActiveVehicleId?.() || 'vehicle.coupe';
-    for (const [defId, def] of Object.entries(this.getAllVehicleDefs())) {
-      const owned = this.economy.ownsVehicle(defId);
-      const price = this.getVehicleShopPrice(defId);
-      const row = document.createElement('div');
-      row.className = 'shop-item';
-      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${def.name}</span><span class="shop-item-desc">Top Speed ${Math.round(def.maxSpeed * 3.6)} km/h</span></div>`;
-      row.addEventListener('mouseenter', () => {
-        this._shopPreviewMode = 'shop';
-        this._renderShopDyno(defId);
-      });
-      row.addEventListener('mouseleave', () => {
-        this._renderShopDyno(activeVehIdForDyno);
-      });
-      const btn = document.createElement('button');
-      btn.className = 'shop-btn';
-      btn.textContent = owned ? 'OWNED' : `BUY $${price}`;
-      btn.disabled = owned || cash < price;
-      btn.addEventListener('click', () => {
-        const res = this.buyVehicle(defId);
-        if (res.success) {
-          audio.playBeep(760, 'triangle', 0.1);
-          this.saveGame();
-          this._renderShop();
-        }
-      });
-      row.appendChild(btn);
-      ui.shopItems.appendChild(row);
-    }
-
-    addSection('Weapons & Gear');
-    for (const w of Object.values(equipmentCatalog.weapons)) {
-      const equipped = this.combat && this.combat.getWeaponId() === w.id;
-      const row = document.createElement('div');
-      row.className = 'shop-item';
-      const ammoRec = (w.type === 'ranged' && this.combat) ? this.combat.getAmmoRecord(w.id) : null;
-      const ammoDesc = ammoRec ? ` · Ammo ${ammoRec.mag}/${ammoRec.reserve}` : '';
-      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${w.name}</span><span class="shop-item-desc">${w.description}${ammoDesc}</span></div>`;
-      row.addEventListener('mouseenter', () => {
-        this._shopPreviewMode = 'wardrobe';
-        if (this.player) attachWeaponToHumanoid(this.player, w.id);
-      });
-      row.addEventListener('mouseleave', () => {
-        if (this.combat?.syncHeldWeapon) this.combat.syncHeldWeapon();
-      });
-      const actions = document.createElement('div');
-      actions.className = 'shop-actions-col';
-      const btn = document.createElement('button');
-      btn.className = 'shop-btn';
-      if (w.owned) {
-        btn.textContent = equipped ? 'EQUIPPED' : 'EQUIP';
-        btn.disabled = equipped;
-        btn.addEventListener('click', () => {
-          if (this.combat) this.combat.setWeapon(w.id);
-          this.updateHUD();
-          this.saveGame();
-          this._renderShop();
-        });
-        actions.appendChild(btn);
-
-        if (w.type === 'ranged' && this.combat) {
-          const maxRes = w.maxReserveAmmo || 96;
-          const packCost = w.ammoPackCost || 90;
-          const packAmt = w.ammoPackAmount || 24;
-          const ammoBtn = document.createElement('button');
-          ammoBtn.className = 'shop-btn';
-          ammoBtn.textContent = ammoRec.reserve >= maxRes ? 'AMMO FULL' : `+${packAmt} AMMO $${packCost}`;
-          ammoBtn.disabled = ammoRec.reserve >= maxRes || cash < packCost;
-          ammoBtn.addEventListener('click', () => {
-            const res = this.combat.buyAmmo(w.id);
-            if (res.success) {
-              this.hud.toast(`RESUPPLIED · +${res.added} ROUNDS`);
-              this.updateHUD();
-              this.saveGame();
-              this._renderShop();
-            }
-          });
-          actions.appendChild(ammoBtn);
-        }
-      } else {
-        btn.textContent = `BUY $${w.cost}`;
-        btn.disabled = cash < w.cost;
-          btn.addEventListener('click', () => {
-            if (!this.combat) return;
-            const res = this.combat.buyWeapon(w.id);
-            if (res.success) {
-              this.combat.setWeapon(w.id);
-              audio.playBeep(760, 'triangle', 0.1);
-              this.hud.toast(`BOUGHT · ${w.name.toUpperCase()}`);
-              this.updateHUD();
-              this.saveGame();
-              this._renderShop();
-            }
-          });
-        actions.appendChild(btn);
-      }
-      row.appendChild(actions);
-      ui.shopItems.appendChild(row);
-    }
-
-    const armorRow = document.createElement('div');
-    armorRow.className = 'shop-item';
-    const curArmor = Math.round(this.playerState.armor || 0);
-    armorRow.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">Kevlar Vest</span><span class="shop-item-desc">Absorbs 75% of incoming combat damage · Current ${curArmor}%</span></div>`;
-    const armorBtn = document.createElement('button');
-    armorBtn.className = 'shop-btn';
-    armorBtn.textContent = curArmor >= 100 ? 'ARMOR FULL' : 'BUY ARMOR $350';
-    armorBtn.disabled = curArmor >= 100 || cash < 350;
-    armorBtn.addEventListener('click', () => {
-      if (!this.economy.spendCash(350)) return;
-      this.playerState.cash = this.economy.getCash();
-      this.playerState.armor = 100;
-      this.hud.toast('ARMOR EQUIPPED · 100%');
-      this.updateHUD();
-      this.saveGame();
-      this._renderShop(mode);
-    });
-    armorRow.appendChild(armorBtn);
-    ui.shopItems.appendChild(armorRow);
-
-    addSection('Garage & Impound');
-    for (const [defId, def] of Object.entries(this.getAllVehicleDefs())) {
-      if (!this.economy.ownsVehicle(defId)) continue;
-      const isCurrent = this.playerCar && this.playerCar.userData.defId === defId;
-      const curHealth = isCurrent ? this.carState.health : this.economy.getVehicleHealth(defId);
-      const maxHealth = def.health || 100;
-      const stored = this.economy.isVehicleStored(defId);
-      const impounded = this.economy.isVehicleImpounded(defId);
-      const statusText = impounded ? 'IMPOUNDED' : (stored ? 'STORED IN GARAGE' : (isCurrent ? 'ACTIVE' : 'PARKED NEARBY'));
-      const row = document.createElement('div');
-      row.className = 'shop-item';
-      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${def.name}</span><span class="shop-item-desc">${statusText} · Integrity ${Math.round(curHealth)}/${maxHealth}</span></div>`;
-      const actions = document.createElement('div');
-      actions.className = 'customization-sub';
-
-      if (impounded) {
-        const relBtn = document.createElement('button');
-        relBtn.className = 'shop-btn';
-        relBtn.textContent = `RELEASE $${IMPOUND_RELEASE_FEE}`;
-        relBtn.disabled = cash < IMPOUND_RELEASE_FEE;
-        relBtn.addEventListener('click', () => {
-          const res = this.economy.releaseImpound(defId);
-          if (res.success) {
-            this._spawnOrRetrieveOwnedVehicle(defId);
-            this.hud.toast(`IMPOUND RELEASED · ${def.name}`);
-            this.updateHUD();
-            this.saveGame();
-            this._renderShop(mode);
-          }
-        });
-        actions.appendChild(relBtn);
-      } else {
-        if (curHealth < maxHealth) {
-          const repairCost = this.economy.getRepairCost(defId, curHealth);
-          const repBtn = document.createElement('button');
-          repBtn.className = 'shop-btn';
-          repBtn.textContent = `REPAIR $${repairCost}`;
-          repBtn.disabled = cash < repairCost;
-          repBtn.addEventListener('click', () => {
-            const res = this.economy.repairVehicle(defId, curHealth);
-            if (res.success) {
-              if (isCurrent && this.vehicle) {
-                const paintId = this.economy.getVehiclePaint(defId);
-                const paintDef = paintId ? getPaintColor(defId, paintId) : null;
-                this.vehicle.repair(paintDef ? paintDef.color : def.color);
-              }
-              this.hud.toast(`REPAIRED ${def.name} · $${res.cost}`);
-              this.updateHUD();
-              this.saveGame();
-              this._renderShop(mode);
-            }
-          });
-          actions.appendChild(repBtn);
-        }
-
-        const stBtn = document.createElement('button');
-        stBtn.className = 'shop-btn';
-        stBtn.textContent = stored ? 'RETRIEVE' : 'STORE';
-        stBtn.addEventListener('click', () => {
-          if (stored) {
-            const res = this.economy.retrieveVehicle(defId);
-            if (res.success) {
-              this._spawnOrRetrieveOwnedVehicle(defId);
-              this.hud.toast(`RETRIEVED · ${def.name}`);
-              this.saveGame();
-              this._renderShop(mode);
-            }
-          } else {
-            this.economy.storeVehicle(defId, curHealth);
-            if (isCurrent) {
-              this.playerState.inVehicle = false;
-              this.player.visible = true;
-              this.playerCar.visible = false;
-              this.cameraController.setInVehicle(false);
-            } else {
-              const p = this.parkedVehicles.find((v) => v.defId === defId);
-              if (p && p.mesh) p.mesh.visible = false;
-            }
-            this.hud.toast(`STORED · ${def.name}`);
-            this.saveGame();
-            this._renderShop(mode);
-          }
-        });
-        actions.appendChild(stBtn);
-      }
-
-      row.appendChild(actions);
-      ui.shopItems.appendChild(row);
-    }
-
-    addSection('Vehicle Customization');
-    for (const [defId, def] of Object.entries(this.getAllVehicleDefs())) {
-      if (!this.economy.ownsVehicle(defId)) continue;
-      const row = document.createElement('div');
-      row.className = 'shop-item';
-      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${def.name}</span><span class="shop-item-desc">Current Paint · ${this.economy.getVehiclePaint(defId) || 'Default'}</span></div>`;
-      row.appendChild(this._makePaintSwatches(defId, cash));
-      row.appendChild(this._makeUpgradeTiers(defId, cash));
-      ui.shopItems.appendChild(row);
-    }
+    return this.shopController.renderShop(mode);
   }
 
   _spawnOrRetrieveOwnedVehicle(defId) {
-    const def = getVehicleDef(defId);
-    const spawnPos = this.garagePos ? new THREE.Vector3(this.garagePos.x + 6, 0, this.garagePos.z + 6) : new THREE.Vector3(-39, 0, 8);
-    if (this.playerCar && this.playerCar.userData.defId === defId) {
-      this.playerCar.position.copy(spawnPos);
-      this.playerCar.rotation.set(0, 0, 0);
-      this.playerCar.visible = true;
-      if (this.vehicle) {
-        this.vehicle.applyUpgrades(this.economy.getUpgradeBonuses(defId));
-        this.vehicle.repair(def.color);
-      }
-      return;
-    }
-    const existing = this.parkedVehicles.find((p) => p.defId === defId);
-    if (existing) {
-      existing.position.copy(spawnPos);
-      existing.mesh.position.copy(spawnPos);
-      existing.mesh.visible = true;
-      return;
-    }
-    const mesh = makeVehicleMesh(defId, def.color, false);
-    mesh.position.copy(spawnPos);
-    mesh.userData.defId = defId;
-    this.renderer.scene.add(mesh);
-    this.parkedVehicles.push({ mesh, defId, position: spawnPos.clone(), yaw: 0 });
-    this._syncCameraVehicleColliders();
+    return this.shopController.spawnOrRetrieveOwnedVehicle(defId);
   }
 
-  /**
-   * Build paint color swatches for a vehicle.
-   * @private
-   */
   _makePaintSwatches(vehicleId, cash) {
-    const colors = shopCatalog.paintColors[vehicleId];
-    if (!colors) return document.createDocumentFragment();
-    const wrap = document.createElement('div');
-    wrap.className = 'customization-sub';
-    const label = document.createElement('div');
-    label.className = 'shop-item-desc';
-    label.textContent = 'PAINT';
-    wrap.appendChild(label);
-    for (const c of colors) {
-      const owned = this.economy.ownsPaint(vehicleId, c.id);
-      const btn = document.createElement('button');
-      btn.className = 'shop-btn';
-      btn.textContent = owned ? c.name : `BUY $${c.cost}`;
-      btn.disabled = owned || cash < c.cost;
-      if (!owned && c.cost === 0) btn.disabled = false;
-      btn.addEventListener('mouseenter', () => {
-        this._shopPreviewMode = 'shop';
-        this._applyVehiclePaint(vehicleId, c.color);
-      });
-      btn.addEventListener('mouseleave', () => {
-        const curId = this.economy?.getVehiclePaint?.(vehicleId);
-        const curDef = curId ? getPaintColor(vehicleId, curId) : null;
-        const baseDef = getVehicleDef(vehicleId);
-        this._applyVehiclePaint(vehicleId, curDef ? curDef.color : baseDef.color);
-      });
-      btn.addEventListener('click', () => {
-        const res = this.economy.buyPaint(vehicleId, c.id);
-        if (res.success) {
-          this._applyVehiclePaint(vehicleId, c.color);
-          audio.playBeep(740, 'triangle', 0.1);
-          this.hud.toast(`PAINT · ${c.name.toUpperCase()}`);
-          this.saveGame();
-          this._renderShop();
-        } else {
-          const reasons = { insufficient_funds: 'NOT ENOUGH CASH', already_owned: 'ALREADY OWNED' };
-          this.hud.toast(reasons[res.reason] || 'PURCHASE FAILED');
-        }
-      });
-      wrap.appendChild(btn);
-    }
-    return wrap;
+    return this.shopController.makePaintSwatches(vehicleId, cash);
   }
 
-  /**
-   * Build upgrade tier buttons for a vehicle.
-   * @private
-   */
   _makeUpgradeTiers(vehicleId, cash) {
-    const upgrades = shopCatalog.vehicleUpgrades[vehicleId];
-    if (!upgrades) return document.createDocumentFragment();
-    const wrap = document.createElement('div');
-    wrap.className = 'customization-sub';
-    const label = document.createElement('div');
-    label.className = 'shop-item-desc';
-    label.textContent = 'UPGRADES';
-    wrap.appendChild(label);
-    const activeVehId = this.playerCar?.userData?.defId || this.economy?.getActiveVehicleId?.() || 'vehicle.coupe';
-    for (const [type, tiers] of Object.entries(upgrades)) {
-      const current = this.economy.getUpgradeLevel(vehicleId, type);
-      for (const tier of tiers) {
-        const owned = current >= tier.level;
-        const btn = document.createElement('button');
-        btn.className = 'shop-btn';
-        btn.textContent = owned ? `${type.toUpperCase()} L${tier.level} · OWNED` : `BUY ${type.toUpperCase()} L${tier.level} · $${tier.cost}`;
-        btn.disabled = owned || cash < tier.cost;
-        if (!owned) {
-          btn.addEventListener('mouseenter', () => {
-            this._shopPreviewMode = 'shop';
-            const baseBonuses = this.economy.getUpgradeBonuses(vehicleId);
-            const curTier = current > 0 ? getVehicleUpgrade(vehicleId, type, current) : null;
-            const previewBonuses = {
-              maxSpeedBonus: baseBonuses.maxSpeedBonus - (curTier?.maxSpeedBonus || 0) + (tier.maxSpeedBonus || 0),
-              accelerationBonus: baseBonuses.accelerationBonus - (curTier?.accelerationBonus || 0) + (tier.accelerationBonus || 0),
-              brakeForceBonus: baseBonuses.brakeForceBonus - (curTier?.brakeForceBonus || 0) + (tier.brakeForceBonus || 0),
-              steerMultBonus: baseBonuses.steerMultBonus - (curTier?.steerMultBonus || 0) + (tier.steerMultBonus || 0),
-            };
-            this._renderShopDyno(vehicleId, previewBonuses);
-          });
-          btn.addEventListener('mouseleave', () => {
-            this._renderShopDyno(activeVehId);
-          });
-        }
-        btn.addEventListener('click', () => {
-          const res = this.economy.buyUpgrade(vehicleId, type, tier.level);
-          if (res.success) {
-            if (this.vehicle && this.playerCar?.userData?.defId === vehicleId) {
-              this.vehicle.applyUpgrades(this.economy.getUpgradeBonuses(vehicleId));
-            }
-            audio.playBeep(760, 'triangle', 0.1);
-            this.hud.toast(`UPGRADE · ${type.toUpperCase()} LEVEL ${tier.level}`);
-            this.saveGame();
-            this._renderShop();
-          } else {
-            const reasons = { insufficient_funds: 'NOT ENOUGH CASH', already_owned: 'ALREADY OWNED', missing_prerequisite: 'MISSING PREREQUISITE' };
-            this.hud.toast(reasons[res.reason] || 'PURCHASE FAILED');
-          }
-        });
-        wrap.appendChild(btn);
-      }
-    }
-    return wrap;
+    return this.shopController.makeUpgradeTiers(vehicleId, cash);
   }
 
-  /**
-   * Apply a paint color to the current vehicle if it matches the given vehicle ID.
-   * @private
-   */
   _applyVehiclePaint(vehicleId, color) {
-    const applyTo = (mesh) => {
-      if (!mesh || !mesh.userData) return;
-      mesh.userData.baseColor = color;
-      if (Array.isArray(mesh.userData.paintMeshes)) {
-        for (const pm of mesh.userData.paintMeshes) {
-          if (pm && pm.material) pm.material.color.setHex(color);
-        }
-      }
-    };
-    if (this.playerCar && this.playerCar.userData.defId === vehicleId) {
-      applyTo(this.playerCar);
-    }
-    if (Array.isArray(this.parkedVehicles)) {
-      for (const pv of this.parkedVehicles) {
-        if (pv && pv.defId === vehicleId) applyTo(pv.mesh);
-      }
-    }
+    return this.shopController.applyVehiclePaint(vehicleId, color);
   }
 
   /**
@@ -2034,46 +1519,12 @@ export class GameApp {
     return getVehiclePrice(vehicleId);
   }
 
-  /**
-   * Buy a vehicle from the shop.
-   * @param {string} vehicleId - Vehicle definition ID to buy
-   * @returns {Object} Purchase result {success, reason}
-   */
   buyVehicle(vehicleId) {
-    const result = this.economy.buyVehicle(vehicleId);
-    if (result.success) {
-      this.hud.toast(`VEHICLE PURCHASED · ${getVehicleDef(vehicleId).name}`);
-      this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
-    } else {
-      const reasons = { insufficient_funds: 'NOT ENOUGH CASH', already_owned: 'ALREADY OWNED' };
-      this.hud.toast(reasons[result.reason] || 'PURCHASE FAILED');
-    }
-    return result;
+    return this.shopController.buyVehicle(vehicleId);
   }
 
-  /**
-   * Repair the player's current vehicle.
-   */
   repairVehicle() {
-    if (!this.playerState.inVehicle) { this.hud.toast('GET IN A VEHICLE FIRST'); return; }
-    const defId = this.playerCar.userData.defId || 'vehicle.coupe';
-    const def = getVehicleDef(defId);
-    const maxHealth = def.health || 100;
-    if (this.carState.health >= maxHealth) { this.hud.toast('VEHICLE ALREADY IN GOOD ORDER'); return; }
-    const cost = this.economy.ownsVehicle(defId)
-      ? this.economy.getRepairCost(defId, this.carState.health)
-      : Math.max(20, Math.ceil((maxHealth - this.carState.health) * 2));
-    if (!this.economy.spendCash(cost)) { this.hud.toast(`NOT ENOUGH CASH · REPAIR COSTS $${cost}`); return; }
-    if (this.economy.ownsVehicle(defId)) {
-      this.economy.setVehicleHealth(defId, maxHealth);
-    }
-    const paintId = this.economy.ownsVehicle(defId) ? this.economy.getVehiclePaint(defId) : null;
-    const paintDef = paintId ? getPaintColor(defId, paintId) : null;
-    this.vehicle.repair(paintDef ? paintDef.color : def.color);
-    this.playerState.cash = this.economy.getCash();
-    this.hud.toast(`VEHICLE REPAIRED · $${cost}`);
-    this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
-    this.saveGame();
+    return this.shopController.repairVehicle();
   }
 
   _flashInteriorFade() {
@@ -2103,8 +1554,8 @@ export class GameApp {
       if (this.mission.getContact()) this.mission.getContact().visible = visible;
       if (this.mission.getCheckpointMarker()) this.mission.getCheckpointMarker().visible = visible && this.mission.isActive();
     }
-    if (this.safehouseSystem && Array.isArray(this.safehouseSystem.markers)) {
-      for (const m of this.safehouseSystem.markers) m.visible = visible;
+    if (this.safehouseSystem && Array.isArray(this.safehouseSystem.markerMeshes)) {
+      for (const m of this.safehouseSystem.markerMeshes) m.visible = visible;
     }
   }
 
@@ -2202,7 +1653,7 @@ export class GameApp {
         }
         return;
       }
-      if (act.action === 'arcade' || act.action === 'shooting-range' || act.action === 'rc-course') {
+      if (act.action === 'arcade' || act.action === 'shooting-range' || act.action === 'rc-course' || act.action === 'blackjack') {
         if (this.miniGameSystem) {
           this.miniGameSystem.start(act.action);
         }
@@ -2230,15 +1681,20 @@ export class GameApp {
         return;
       } else {
         const def = nearestSafe.def;
-        this.hud.toast(`SAFEHOUSE · $${def.cost} TO PURCHASE`);
         if (this.economy.getCash() >= def.cost) {
           const result = this.economy.buySafehouse(def.id);
           if (result.success) {
-            this.hud.toast(`SAFEHOUSE PURCHASED · ${def.name}`);
+            this.playerState.cash = this.economy.getCash();
             this.safehouseSystem.updateMarkers();
+            audio.playBeep(760, 'triangle', 0.14);
+            this.hud.toast(`SAFEHOUSE PURCHASED · ${def.name.toUpperCase()}`);
+            this.updateHUD();
+            this.saveGame();
           } else {
             this.hud.toast(`PURCHASE FAILED · ${result.reason}`);
           }
+        } else {
+          this.hud.toast(`SAFEHOUSE · $${def.cost.toLocaleString('en-US')} TO PURCHASE`);
         }
         return;
       }
@@ -2282,6 +1738,13 @@ export class GameApp {
       this.hud.toast(`${actTrigger.title.toUpperCase()} · $${actTrigger.rewardCash} PRIZE`);
       this.hud.updateMission(this.mission, this.activitySystem.getHudState());
       this.updatePrompt();
+      return;
+    }
+
+    const payphone = !this.mission.isActive()
+      ? this.encounterController?.findNearbyPayphone?.(pos)
+      : null;
+    if (payphone && this.encounterController.answerPayphone(payphone)) {
       return;
     }
 
@@ -2454,8 +1917,19 @@ export class GameApp {
           break;
         }
       }
-      this.player.position.set(tx, 0, tz);
+      const targetY = typeof this.worldBuilder?.groundHeightAt === 'function'
+        ? Math.max(0, this.worldBuilder.groundHeightAt(tx, tz))
+        : (Number(sh.position[1]) || 0);
+      this.player.position.set(tx, targetY, tz);
       this.playerState.velocity.set(0, 0, 0);
+      if (sh.unlocks?.includes('boat.slip') && this.boatMesh && this.boat?.state && !this.playerState.inBoat) {
+        this.boat.state.x = -168.5;
+        this.boat.state.z = 36;
+        this.boat.state.yaw = Math.PI / 2;
+        this.boat.state.velocity = 0;
+        this.boatMesh.position.set(-168.5, -0.2, 36);
+        this.boatMesh.rotation.set(0, Math.PI / 2, 0);
+      }
       this.mapSystem?.hide?.();
       this._flashInteriorFade();
       audio.playBeep(640, 'sine', 0.14);
@@ -2519,446 +1993,35 @@ export class GameApp {
   }
 
   openPhone(tab = null) {
-    const { ui } = this;
-    if (!ui.phoneScreen) return;
-    if (document.pointerLockElement) document.exitPointerLock();
-    if (this.weaponWheel) this.weaponWheel.close(false);
-    this.paused = true;
-    this._clearHeldInputs();
-    this.hud.hidePrompt();
-    if (tab && ['contacts', 'empire', 'activities', 'stats'].includes(tab)) {
-      this._phoneTab = tab;
-    }
-    ui.phoneScreen.classList.remove('hidden');
-    this._renderPhone();
-    if (this.focusManager) this.focusManager.activate(ui.phoneScreen);
+    return this.phoneController.open(tab);
   }
 
   closePhone() {
-    const { ui } = this;
-    if (ui.phoneScreen) ui.phoneScreen.classList.add('hidden');
-    if (this.focusManager && ui.phoneScreen) this.focusManager.deactivate(ui.phoneScreen);
-    this.paused = false;
+    return this.phoneController.close();
   }
 
-  async _renderPhone() {
-    const { ui } = this;
-    const container = ui.phoneContent;
-    if (!container) return;
-    const tab = ['contacts', 'empire', 'activities', 'stats'].includes(this._phoneTab) ? this._phoneTab : 'contacts';
-    this._phoneTab = tab;
-    if (ui.phoneTabContacts) ui.phoneTabContacts.classList.toggle('active', tab === 'contacts');
-    if (ui.phoneTabEmpire) ui.phoneTabEmpire.classList.toggle('active', tab === 'empire');
-    if (ui.phoneTabActivities) ui.phoneTabActivities.classList.toggle('active', tab === 'activities');
-    if (ui.phoneTabStats) ui.phoneTabStats.classList.toggle('active', tab === 'stats');
-    const cash = this.economy.getCash();
-    if (ui.phoneCash) ui.phoneCash.textContent = `$${Math.round(cash).toLocaleString('en-US')}`;
-
-    if (tab === 'contacts') {
-      container.innerHTML = '<div class="shop-item-desc">DIALING PALM MIRAGE NETWORK...</div>';
-      const ids = getMissionIds();
-      const context = {
-        storyFlags: this.economy.storyFlags,
-        reputation: this.economy.reputation,
-        unlockedDistricts: Array.from(this.economy.unlockedDistricts),
-        ownedVehicles: this.economy.ownedVehicles,
-        gameSeconds: this.gameSeconds,
-      };
-      const entries = await Promise.all(ids.map(async (id) => ({
-        id,
-        def: await getMission(id),
-        unlocked: await isMissionUnlocked(id, this._completedMissions, context),
-      })));
-      if (this._phoneTab !== 'contacts') return;
-      container.innerHTML = '';
-      for (const { id, def, unlocked } of entries) {
-        if (!def) continue;
-        const completed = this._completedMissions.includes(id);
-        const speaker = this._resolveMissionSpeaker(def);
-        const payout = Math.round((def.rewards?.cash ?? def.reward ?? 1000) * this.difficulty.rewardMultiplier);
-        const row = document.createElement('div');
-        row.className = 'shop-item';
-        const info = document.createElement('div');
-        info.className = 'shop-item-info';
-        info.innerHTML = `<span class="shop-item-name">${speaker} · ${def.title}</span><span class="shop-item-desc">${completed ? 'Cleared' : (unlocked ? 'Contract open' : 'Locked by story')} · $${payout.toLocaleString('en-US')}</span>`;
-        row.appendChild(info);
-
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'shop-btn';
-        btn.textContent = completed ? 'REPLAY' : (unlocked ? 'ACCEPT' : 'LOCKED');
-        btn.disabled = !unlocked || this.mission.isActive();
-        btn.addEventListener('click', async () => {
-          this.closePhone();
-          await this.openMissionBrief(id, { exitInteriorOnAccept: Boolean(this.interiorManager?.isInside?.()) });
-        });
-        row.appendChild(btn);
-        container.appendChild(row);
-      }
-      return;
-    }
-
-    if (tab === 'empire') {
-      container.innerHTML = '';
-      const totalDaily = this.empireSystem.getTotalDailyIncome();
-      const totalVault = this.empireSystem.getTotalVaultCash();
-      const summary = document.createElement('div');
-      summary.className = 'phone-summary-bar';
-      summary.innerHTML = `
-        <div class="phone-stat-cell"><span>FRONTS OWNED</span><strong>${this.empireSystem.getOwnedCount()}/4</strong></div>
-        <div class="phone-stat-cell"><span>DAILY INCOME</span><strong>$${totalDaily.toLocaleString('en-US')}/DAY</strong></div>
-        <div class="phone-stat-cell"><span>SAFE VAULTS</span><strong>$${totalVault.toLocaleString('en-US')}</strong></div>
-      `;
-      container.appendChild(summary);
-
-      if (totalVault > 0) {
-        const colBtn = document.createElement('button');
-        colBtn.type = 'button';
-        colBtn.className = 'secondary-button';
-        colBtn.style.marginBottom = '10px';
-        colBtn.textContent = `COLLECT ALL VAULTS (+$${totalVault.toLocaleString('en-US')})`;
-        colBtn.addEventListener('click', () => {
-          const res = this.empireSystem.collectAllVaults();
-          if (res.success) {
-            this.playerState.cash = this.economy.getCash();
-            this.hud.toast(`EMPIRE PROFITS COLLECTED · +$${res.amount.toLocaleString('en-US')}`);
-            this.updateHUD();
-            this.saveGame();
-            this._renderPhone();
-          }
-        });
-        container.appendChild(colBtn);
-      }
-
-      for (const front of this.empireSystem.getSummary()) {
-        const row = document.createElement('div');
-        row.className = 'shop-item';
-        const info = document.createElement('div');
-        info.className = 'shop-item-info';
-        const statusDesc = front.owned
-          ? `Tier ${front.tier}/${front.maxTier} · $${front.dailyIncome}/day · Vault $${front.vaultCash}/${front.vaultCap}`
-          : `${front.district} · $${front.baseIncome}/day base`;
-        info.innerHTML = `<span class="shop-item-name">${front.name}</span><span class="shop-item-desc">${statusDesc}</span>`;
-        row.appendChild(info);
-
-        const actions = document.createElement('div');
-        actions.className = 'shop-actions-col';
-        if (!front.owned) {
-          const buyBtn = document.createElement('button');
-          buyBtn.type = 'button';
-          buyBtn.className = 'shop-btn';
-          buyBtn.textContent = `BUY $${front.cost.toLocaleString('en-US')}`;
-          buyBtn.disabled = cash < front.cost;
-          buyBtn.addEventListener('click', () => {
-            const res = this.empireSystem.buyFront(front.id);
-            if (res.success) {
-              this.playerState.cash = this.economy.getCash();
-              this.hud.toast(`EMPIRE ACQUIRED · ${front.name.toUpperCase()}`);
-              this.updateHUD();
-              this.saveGame();
-              this._renderPhone();
-            }
-          });
-          actions.appendChild(buyBtn);
-        } else {
-          if (front.vaultCash > 0) {
-            const vBtn = document.createElement('button');
-            vBtn.type = 'button';
-            vBtn.className = 'shop-btn';
-            vBtn.textContent = `COLLECT $${front.vaultCash}`;
-            vBtn.addEventListener('click', () => {
-              const res = this.empireSystem.collectVault(front.id);
-              if (res.success) {
-                this.playerState.cash = this.economy.getCash();
-                this.hud.toast(`COLLECTED $${res.amount} · ${front.name.toUpperCase()}`);
-                this.updateHUD();
-                this.saveGame();
-                this._renderPhone();
-              }
-            });
-            actions.appendChild(vBtn);
-          }
-          if (front.nextUpgradeCost) {
-            const upBtn = document.createElement('button');
-            upBtn.type = 'button';
-            upBtn.className = 'shop-btn';
-            upBtn.textContent = `UPGRADE T${front.tier + 1} · $${front.nextUpgradeCost}`;
-            upBtn.disabled = cash < front.nextUpgradeCost;
-            upBtn.addEventListener('click', () => {
-              const res = this.empireSystem.upgradeFront(front.id);
-              if (res.success) {
-                this.playerState.cash = this.economy.getCash();
-                this.hud.toast(`${front.name.toUpperCase()} TIER ${res.tier} · $${res.dailyIncome}/DAY`);
-                this.updateHUD();
-                this.saveGame();
-                this._renderPhone();
-              }
-            });
-            actions.appendChild(upBtn);
-          }
-        }
-        const gpsBtn = document.createElement('button');
-        gpsBtn.type = 'button';
-        gpsBtn.className = 'shop-btn';
-        gpsBtn.textContent = 'SET GPS';
-        gpsBtn.addEventListener('click', () => {
-          this.mapSystem?.setGpsDestination?.(front.position[0], front.position[2], front.name);
-          this.hud.toast(`GPS ROUTE · ${front.name.toUpperCase()}`);
-          this.closePhone();
-        });
-        actions.appendChild(gpsBtn);
-        row.appendChild(actions);
-        container.appendChild(row);
-      }
-      return;
-    }
-
-    if (tab === 'activities') {
-      container.innerHTML = '';
-      const mgTitle = document.createElement('div');
-      mgTitle.className = 'group-title';
-      mgTitle.textContent = '1985 Arcade & Range Challenges';
-      container.appendChild(mgTitle);
-
-      const recs = this.miniGameSystem?.getRecords?.() || {};
-      for (const mg of Object.values(MINIGAME_DEFS)) {
-        const row = document.createElement('div');
-        row.className = 'shop-item';
-        const bestStr = mg.id === 'arcade'
-          ? `Best ${recs.arcadeHighScore || 0} pts`
-          : (mg.id === 'shooting-range'
-            ? `Best ${recs.rangeBestScore || 0} pts`
-            : (recs.rcBestTime ? `Best ${recs.rcBestTime}s` : 'No record'));
-        row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${mg.title}</span><span class="shop-item-desc">Entry $${mg.cost} · Prize ~$${mg.baseReward} · ${bestStr}</span></div>`;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'shop-btn';
-        btn.textContent = `PLAY $${mg.cost}`;
-        btn.disabled = cash < mg.cost;
-        btn.addEventListener('click', () => {
-          this.closePhone();
-          this.miniGameSystem?.start?.(mg.id);
-        });
-        row.appendChild(btn);
-        container.appendChild(row);
-      }
-
-      if (this.activitySystem) {
-        const actTitle = document.createElement('div');
-        actTitle.className = 'group-title';
-        actTitle.style.marginTop = '12px';
-        actTitle.textContent = 'Street Races, Contracts & Smuggling';
-        container.appendChild(actTitle);
-        for (const act of this.activitySystem.getCatalog()) {
-          const rec = this.activitySystem.getRecord(act.id);
-          const bestText = rec.bestTime !== null ? `Best ${rec.bestTime}s (${rec.bestRank})` : 'No record';
-          const row = document.createElement('div');
-          row.className = 'shop-item';
-          row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${act.title}</span><span class="shop-item-desc">${act.district} · $${act.rewardCash} · ${bestText}</span></div>`;
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'shop-btn';
-          btn.textContent = 'START';
-          btn.disabled = this.mission.isActive() || this.activitySystem.isActive();
-          btn.addEventListener('click', () => {
-            this.closePhone();
-            if (this.activitySystem.start(act.id)) {
-              this.hud.toast(`${act.title.toUpperCase()} · FOLLOW TEAL CHECKPOINTS`);
-              this.hud.updateMission(this.mission, this.activitySystem.getHudState());
-            }
-          });
-          row.appendChild(btn);
-          container.appendChild(row);
-        }
-      }
-      return;
-    }
-
-    // stats dossier tab
-    container.innerHTML = '';
-    const mgRecs = this.miniGameSystem?.getRecords?.() || {};
-    const statsGrid = document.createElement('div');
-    statsGrid.className = 'phone-summary-bar';
-    statsGrid.innerHTML = `
-      <div class="phone-stat-cell"><span>STORY MISSIONS</span><strong>${this._completedMissions.length}/5</strong></div>
-      <div class="phone-stat-cell"><span>CONTRABAND</span><strong>${this.collectibles.getCount()}/${this.collectibles.getTotal()}</strong></div>
-      <div class="phone-stat-cell"><span>STUNT JUMPS</span><strong>${this.completedStuntJumps.size}/${this.worldBuilder?.getStuntRamps?.().length || 7}</strong></div>
-      <div class="phone-stat-cell"><span>EMPIRE FRONTS</span><strong>${this.empireSystem.getOwnedCount()}/4</strong></div>
-      <div class="phone-stat-cell"><span>VIPER HIGH SCORE</span><strong>${mgRecs.arcadeHighScore || 0}</strong></div>
-      <div class="phone-stat-cell"><span>RADIO DIAL</span><strong>${RADIO_STATION_LABELS[this.radioStation] || 'OFF'}</strong></div>
-    `;
-    container.appendChild(statsGrid);
-
-    const radioTitle = document.createElement('div');
-    radioTitle.className = 'group-title';
-    radioTitle.style.marginTop = '12px';
-    radioTitle.textContent = '1985 FM Radio Tuner';
-    container.appendChild(radioTitle);
-    for (const stId of RADIO_STATION_LIST) {
-      const row = document.createElement('div');
-      row.className = 'shop-item';
-      const label = RADIO_STATION_LABELS[stId] || stId;
-      row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${label}</span><span class="shop-item-desc">${stId === 'none' ? 'Silence car & street radio' : '1985 synth, DJs & satirical commercials'}</span></div>`;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'shop-btn';
-      btn.textContent = this.radioStation === stId ? 'TUNED' : 'TUNE';
-      btn.disabled = this.radioStation === stId;
-      btn.addEventListener('click', () => {
-        this.radioStation = stId;
-        if (stId === 'none') this.audioManager?.stopRadio?.();
-        else this.audioManager?.setRadioStation?.(stId);
-        if (ui.selectRadioStation) ui.selectRadioStation.value = stId;
-        this.hud.setRadioStation(label, stId !== 'none');
-        this._renderPhone();
-      });
-      row.appendChild(btn);
-      container.appendChild(row);
-    }
+  _renderPhone() {
+    return this.phoneController.render();
   }
 
   _resolveMissionSpeaker(def) {
-    if (def?.contactName) return def.contactName;
-    if (def?.contactId === 'character.sal-bellini') return 'Sal Bellini';
-    if (def?.contactId === 'character.camila-reyes') return 'Camila Reyes';
-    if (def?.contactId === 'character.rico-vega') return 'Payphone Dispatch';
-    if (def?.contactId === 'character.tessa-ward') return 'Tessa Ward';
-    return 'Rhea Solis';
+    return this.encounterController.resolveMissionSpeaker(def);
   }
 
   _cleanupMissionEncounter() {
-    if (this.missionTargetVehicle) {
-      this.renderer?.scene?.remove?.(this.missionTargetVehicle);
-      disposeObject3DResources(this.missionTargetVehicle);
-      this.missionTargetVehicle = null;
-    }
-    this.missionTargetVehicleMeta = null;
-    this._missionSetupObjKey = null;
-    if (Array.isArray(this.missionHostileNPCs)) {
-      for (const h of this.missionHostileNPCs) {
-        if (h?.ring && this.renderer?.scene) {
-          this.renderer.scene.remove(h.ring);
-        }
-        if (h?.npc) {
-          h.npc.missionCritical = false;
-          h.npc.missionHostile = false;
-        }
-      }
-      this.missionHostileNPCs = [];
-    }
-    this.hud?.updateMissionTarget?.('', 0, 0, false);
+    return this.encounterController.cleanupMissionEncounter();
   }
 
   _setupMissionEncounterForObjective() {
-    if (!this.mission?.isActive?.()) return;
-    const obj = this.mission.getCurrentObjective();
-    if (!obj) return;
-    const objKey = `${this.mission.getDefinition()?.id || ''}:${obj.id}`;
-    if (this._missionSetupObjKey === objKey) return;
-    this._cleanupMissionEncounter();
-    this._missionSetupObjKey = objKey;
-
-    if (obj.type === 'use-vehicle' && obj.requiredVehicleId) {
-      const hasParked = Array.isArray(this.parkedVehicles) && this.parkedVehicles.some(
-        (p) => p?.defId === obj.requiredVehicleId && p.position.distanceTo(obj.position) < 18,
-      );
-      if (!hasParked && this.renderer?.scene) {
-        const def = getVehicleDef(obj.requiredVehicleId);
-        const mesh = makeVehicleMesh(obj.requiredVehicleId, def.color || 0xff3fa4, false);
-        mesh.position.set(obj.position.x, 0, obj.position.z);
-        mesh.userData.defId = obj.requiredVehicleId;
-        this.renderer.scene.add(mesh);
-        this.parkedVehicles.push({ mesh, defId: obj.requiredVehicleId, position: mesh.position.clone(), yaw: 0 });
-        this._syncCameraVehicleColliders();
-      }
-    }
-
-    if (obj.type === 'destroy-target') {
-      const vehId = obj.targetVehicleId || 'vehicle.flatbed';
-      const color = vehId === 'vehicle.muscle' ? 0xb8329e : 0x263145;
-      const mesh = makeVehicleMesh(vehId, color, false);
-      mesh.position.set(obj.position.x, 0, obj.position.z);
-      mesh.userData.defId = vehId;
-      mesh.userData.isMissionTarget = true;
-      this.renderer?.scene?.add?.(mesh);
-      this.missionTargetVehicle = mesh;
-      const maxHp = Number.isFinite(obj.targetHp) ? obj.targetHp : 220;
-      obj.maxTargetHp = maxHp;
-      obj.targetHp = maxHp;
-      this.missionTargetVehicleMeta = {
-        objId: obj.id,
-        label: obj.label || 'TARGET VEHICLE',
-        anchorX: obj.position.x,
-        anchorZ: obj.position.z,
-        angle: 0,
-        hp: maxHp,
-        maxHp,
-      };
-      this.hud?.updateMissionTarget?.(this.missionTargetVehicleMeta.label, maxHp, maxHp, true);
-    }
-
-    const hostileCount = obj.type === 'assassinate'
-      ? Math.max(1, obj.enemyCount || 3)
-      : Math.max(0, obj.enemyCount || 0);
-    if (hostileCount > 0 && this.pedestrianAI) {
-      const pool = this.pedestrianAI.getNPCs().filter((n) => !n.dead && !n.missionCritical);
-      const count = Math.min(hostileCount, pool.length);
-      const totalHp = Number.isFinite(obj.targetHp) ? obj.targetHp : count * 60;
-      const hpEach = Math.max(40, Math.round(totalHp / Math.max(1, count)));
-      if (obj.type === 'assassinate') {
-        obj.maxTargetHp = hpEach * count;
-        obj.targetHp = hpEach * count;
-        this.hud?.updateMissionTarget?.(obj.label || 'ELIMINATE TARGETS', obj.targetHp, obj.maxTargetHp, true);
-      }
-      for (let i = 0; i < count; i++) {
-        const npc = pool[i];
-        const a = (i / Math.max(1, count)) * Math.PI * 2;
-        const r = 3.2 + (i % 2) * 2.2;
-        npc.position.set(obj.position.x + Math.cos(a) * r, 0, obj.position.z + Math.sin(a) * r);
-        npc.health = hpEach;
-        npc.maxHealth = hpEach;
-        npc.dead = false;
-        npc.missionHostile = true;
-        this.pedestrianAI.markMissionCritical(npc, true);
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.6, 0.9, 20),
-          new THREE.MeshBasicMaterial({ color: 0xff3fa4, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.set(npc.position.x, 0.14, npc.position.z);
-        this.renderer?.scene?.add?.(ring);
-        this.missionHostileNPCs.push({ npc, lastHp: hpEach, ring });
-      }
-    }
+    return this.encounterController.setupMissionEncounterForObjective();
   }
 
   onMissionTargetHit(target, dmg = 20) {
-    if (!this.mission?.isActive?.() || !target) return false;
-    const obj = this.mission.getCurrentObjective();
-    if (!obj) return false;
-    if (this.missionTargetVehicle && target === this.missionTargetVehicle && this.missionTargetVehicleMeta) {
-      const dealt = Math.max(5, Number(dmg) || 20);
-      this.missionTargetVehicleMeta.hp = Math.max(0, this.missionTargetVehicleMeta.hp - dealt);
-      this.particles?.emitSparks?.(this.missionTargetVehicle.position);
-      const res = this.mission.reportTargetDamage(dealt);
-      this.hud?.updateMissionTarget?.(
-        this.missionTargetVehicleMeta.label,
-        this.missionTargetVehicleMeta.hp,
-        this.missionTargetVehicleMeta.maxHp,
-        this.missionTargetVehicleMeta.hp > 0,
-      );
-      if (res?.status === 'completed') {
-        this.finishMission();
-      } else if (this.missionTargetVehicleMeta.hp <= 0) {
-        this.particles?.emitVehicleFire?.(this.missionTargetVehicle.position, 0);
-        this.cameraController?.addShake?.(0.45, 0.3);
-        audio.playImpact();
-        this.hud?.toast('TARGET VEHICLE WRECKED');
-        this._setupMissionEncounterForObjective();
-      }
-      return true;
-    }
-    return false;
+    return this.encounterController.onMissionTargetHit(target, dmg);
+  }
+
+  async _resolveMissionDefById(missionId) {
+    return resolveEmpireMissionById(missionId) || await getMission(missionId);
   }
 
   /**
@@ -2966,7 +2029,7 @@ export class GameApp {
    */
   async openMissionBrief(missionId = 'mission.stolen-sunset', { exitInteriorOnAccept = false } = {}) {
     if (this.mission.isActive()) return;
-    const def = await getMission(missionId);
+    const def = await this._resolveMissionDefById(missionId);
     if (!def) {
       this.hud.toast('MISSION DATA UNAVAILABLE');
       return;
@@ -3037,12 +2100,13 @@ export class GameApp {
    */
   async startMission(missionId = 'mission.stolen-sunset') {
     if (this.mission.isActive()) return;
+    this.shopController?.abortQuarterMileTrial?.();
     if (this.activitySystem?.isActive?.()) {
       this.activitySystem.abort();
     }
     this.saveManager?.beginFragileTransition?.('mission-start');
     try {
-      const def = await getMission(missionId);
+      const def = await this._resolveMissionDefById(missionId);
       if (!def) { this.hud.toast('MISSION DATA UNAVAILABLE'); return; }
       this._lastMissionId = missionId;
       this.mission.loadDefinition(def);
@@ -3127,6 +2191,12 @@ export class GameApp {
         this.economy.addCash(awarded, `mission-replay:${def?.id || 'unknown'}`);
       }
       this.playerState.cash = this.economy.getCash();
+      if (def?.empireFrontId && this.empireSystem) {
+        const upRes = this.empireSystem.upgradeFront(def.empireFrontId, { freeFromMission: true, grantRewardCash: false });
+        if (upRes.success) {
+          this.hud?.toast?.(`FRONT UPGRADED · TIER ${upRes.tier} ($${upRes.dailyIncome}/DAY)`);
+        }
+      }
       if (def?.id) {
         this.economy.recordMissionRating(def.id, result.rank);
       }
@@ -3283,37 +2353,7 @@ export class GameApp {
   }
 
   buildSavePayload() {
-    const p = this.getFocusPosition();
-    return {
-      cash: this.economy.getCash(),
-      health: this.playerState.health,
-      armor: this.playerState.armor || 0,
-      x: p.x,
-      z: p.z,
-      yaw: this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw,
-      completed: this.mission.state.completed,
-      completedMissions: this._completedMissions,
-      difficulty: this.settings?.settings?.difficulty || this.difficulty?.name || 'normal',
-      adsMode: this.adsMode || 'hold',
-      ...(this.combat ? this.combat.toSaveData() : { ownedWeapons: ['weapon.bare-hands'], equippedWeapon: 'weapon.bare-hands' }),
-      playerOutfit: this.playerOutfit || 'outfit.default',
-      radioStation: this.radioStation || 'none',
-      audioMix: this.audioManager ? this.audioManager.exportMixState() : null,
-      ...this.cameraSettings.toSaveData(),
-      ...this.collectibles.toSaveData(),
-      ...(this.mapSystem?.toSaveData ? this.mapSystem.toSaveData() : {}),
-      ...(this.pickupSystem ? this.pickupSystem.toSaveData() : {}),
-      ...(this.activitySystem ? this.activitySystem.toSaveData() : {}),
-      ...(this.input ? this.input.toSaveData() : {}),
-      empireState: this.empireSystem ? this.empireSystem.toSaveData() : null,
-      ...(this.miniGameSystem ? this.miniGameSystem.toSaveData() : {}),
-      stuntJumps: Array.from(this.completedStuntJumps || []),
-      gamepadSettings: {
-        deadzone: this.focusManager?.gamepadDeadzone ?? 0.16,
-        sensitivity: this.focusManager?.gamepadSensitivity ?? 1.0,
-      },
-      ...this.economy.toSaveData(),
-    };
+    return buildSavePayloadFromApp(this);
   }
 
   /**
@@ -3322,109 +2362,7 @@ export class GameApp {
   loadGame(slotId = null) {
     const data = slotId ? this.saveManager.load(slotId) : this.saveManager.load();
     if (!data) return;
-    if (Number.isFinite(data.cash)) this.playerState.cash = clamp(data.cash, 0, 999999999);
-    this.economy.fromSaveData(data);
-    this.playerState.cash = this.economy.getCash();
-    if (Number.isFinite(data.health)) this.playerState.health = clamp(data.health, 1, 100);
-    if (Number.isFinite(data.armor)) this.playerState.armor = clamp(data.armor, 0, 100);
-    if (Number.isFinite(data.x) && Number.isFinite(data.z)) {
-      const pos = new THREE.Vector3(clamp(data.x, -115, 115), 0, clamp(data.z, -115, 115));
-      if (!this.worldBuilder.collidesWithBuildings(pos, .8)) this.player.position.copy(pos);
-    }
-    if (Number.isFinite(data.yaw)) this.playerState.yaw = data.yaw;
-    if (Number.isFinite(data.completed)) this.mission.state.completed = clamp(data.completed, 0, 999);
-    if (Array.isArray(data.completedMissions)) {
-      this._completedMissions = data.completedMissions;
-    } else {
-      this._completedMissions = [];
-    }
-    if (this.combat) {
-      this.combat.fromSaveData(data);
-    }
-    if (this.collectibles) {
-      this.collectibles.fromSaveData(data);
-    }
-    if (this.pickupSystem) {
-      this.pickupSystem.fromSaveData(data);
-    }
-    if (this.activitySystem) {
-      this.activitySystem.fromSaveData(data);
-    }
-    if (this.empireSystem && data.empireState) {
-      this.empireSystem.fromSaveData(data.empireState);
-    }
-    if (this.miniGameSystem) {
-      this.miniGameSystem.fromSaveData(data);
-    }
-    this.completedStuntJumps = new Set(Array.isArray(data.stuntJumps) ? data.stuntJumps : []);
-    if (this.mapSystem?.fromSaveData) {
-      this.mapSystem.fromSaveData(data);
-    }
-    if (this.input && data.keybindings) {
-      this.input.fromSaveData(data);
-    }
-    if (typeof data.adsMode === 'string') {
-      this.setAdsMode(data.adsMode);
-      if (this.settings?.settings) {
-        this.settings.settings.adsMode = this.adsMode;
-      }
-    }
-    if (typeof data.difficulty === 'string') {
-      this.applyDifficulty(data.difficulty);
-      if (this.settings && this.settings.settings) {
-        this.settings.settings.difficulty = data.difficulty;
-        if (this.settings.ui?.selectDifficulty) this.settings.ui.selectDifficulty.value = data.difficulty;
-      }
-    }
-    if (data.gamepadSettings && this.focusManager) {
-      this.focusManager.setGamepadConfig(data.gamepadSettings);
-    }
-    if (this.cameraSettings && data.cameraSensitivity !== undefined) {
-      this.cameraSettings.fromSaveData(data);
-    }
-    const savedOutfit = typeof data.playerOutfit === 'string'
-      ? data.playerOutfit
-      : (typeof data.outfitId === 'string' ? data.outfitId : this.economy.getActiveOutfit());
-    this.playerOutfit = savedOutfit || 'outfit.default';
-    this._applyOutfit(this.playerOutfit);
-    const activeVehId = this.economy.getActiveVehicleId();
-    if (activeVehId && this.playerCar && this.playerCar.userData.defId !== activeVehId) {
-      const spot = this.parkedVehicles.find((p) => p.defId === activeVehId);
-      if (spot && !this.economy.isVehicleStored(activeVehId)) {
-        spot.mesh.visible = false;
-      }
-    }
-    const carDefId = this.playerCar?.userData?.defId || 'vehicle.coupe';
-    if (this.vehicle && this.economy.ownsVehicle(carDefId)) {
-      this.vehicle.applyUpgrades(this.economy.getUpgradeBonuses(carDefId));
-      const savedHealth = this.economy.getVehicleHealth(carDefId);
-      const maxH = this.vehicle.def.health || 100;
-      this.carState.health = savedHealth;
-      this.vehicle.takeDamage(0);
-      if (savedHealth < maxH) {
-        this.vehicle.takeDamage(0);
-      }
-      const savedPaintId = this.economy.getVehiclePaint(carDefId);
-      const paintDef = savedPaintId ? getPaintColor(carDefId, savedPaintId) : null;
-      if (paintDef) this._applyVehiclePaint(carDefId, paintDef.color);
-    }
-    if (typeof data.radioStation === 'string') {
-      const legacyMap = {
-        'radio.solara-fm': 'radio.wave-85',
-        'radio.marina-waves': 'radio.mirage-beat',
-        'radio.coastal-rock': 'radio.sunset-shred',
-      };
-      this.radioStation = legacyMap[data.radioStation] || data.radioStation;
-      if (!RADIO_STATION_LIST.includes(this.radioStation)) this.radioStation = 'none';
-      if (this.ui.selectRadioStation) this.ui.selectRadioStation.value = this.radioStation;
-      this.hud.setRadioStation(RADIO_STATION_LABELS[this.radioStation] || 'OFF', this.radioStation !== 'none');
-    }
-    if (data.audioMix && this.audioManager) {
-      this.audioManager.applySavedMixState(data.audioMix);
-    }
-    if (this.safehouseSystem) this.safehouseSystem.updateMarkers();
-    if (this.settings) this.settings._syncUI?.();
-    this.updateHUD();
+    applySaveDataToApp(this, data);
   }
 
   /**
@@ -3558,6 +2496,12 @@ export class GameApp {
         if (this.mapSystem) this.mapSystem.show();
       });
     }
+    if (ui.pausePhoneButton) {
+      ui.pausePhoneButton.addEventListener('click', () => {
+        this.resumeGame();
+        this.openPhone();
+      });
+    }
     if (ui.pauseActivitiesButton) {
       ui.pauseActivitiesButton.addEventListener('click', () => {
         this.resumeGame();
@@ -3571,6 +2515,27 @@ export class GameApp {
       ui.pauseSettingsButton.addEventListener('click', () => {
         this.resumeGame();
         if (this.settings) this.settings.show();
+      });
+    }
+    if (ui.pauseQuickloadButton) {
+      ui.pauseQuickloadButton.addEventListener('click', async () => {
+        if (!this.saveManager) return;
+        const slots = await this.saveManager.listSlotsAsync();
+        const nonEmpty = slots.filter((s) => !s.empty);
+        if (nonEmpty.length === 0) {
+          this.hud.toast('NO SAVED SLOTS FOUND');
+          return;
+        }
+        nonEmpty.sort((a, b) => new Date(b.savedAt || 0).getTime() - new Date(a.savedAt || 0).getTime());
+        const latest = nonEmpty[0];
+        const loaded = await this.saveManager.loadSlotAsync(latest.slotId);
+        if (!loaded) {
+          this.hud.toast('FAILED TO LOAD LATEST SAVE');
+          return;
+        }
+        this.loadGame(latest.slotId);
+        this.resumeGame();
+        this.hud.toast(`QUICK-LOADED · ${latest.label}`);
       });
     }
     if (ui.pauseDiagButton) {
@@ -3602,11 +2567,18 @@ export class GameApp {
       });
     }
     if (ui.minimapFrame) {
-      ui.minimapFrame.addEventListener('click', (e) => {
-        e.stopPropagation();
+      const cycleMinimapZoom = (e) => {
+        if (e) e.stopPropagation();
         if (this.minimap && typeof this.minimap.cycleZoom === 'function') {
           const z = this.minimap.cycleZoom();
           this.hud.toast(`MINIMAP ZOOM · ${z.toFixed(1)}×`);
+        }
+      };
+      ui.minimapFrame.addEventListener('click', cycleMinimapZoom);
+      ui.minimapFrame.addEventListener('keydown', (e) => {
+        if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          cycleMinimapZoom(e);
         }
       });
     }
@@ -3624,6 +2596,14 @@ export class GameApp {
     if (ui.mapJournalToggle) {
       ui.mapJournalToggle.addEventListener('click', () => {
         this.mapSystem?.toggleJournalPanel?.();
+      });
+    }
+    if (ui.mapFilters && this.mapSystem) {
+      ui.mapFilters.addEventListener('click', (e) => {
+        const chip = e.target?.closest?.('[data-map-layer]');
+        if (!chip) return;
+        const layer = chip.getAttribute('data-map-layer');
+        if (layer) this.mapSystem.toggleLayer(layer);
       });
     }
     if (ui.mapCloseButton) {
@@ -3695,12 +2675,20 @@ export class GameApp {
         else this.audioManager.playMusic(val);
       });
     }
+    if (this._offRadioBanner) this._offRadioBanner();
+    this._offRadioBanner = eventBus.on('radio:changed', (meta) => {
+      if (this.hud?.showStereoBanner) this.hud.showStereoBanner(meta);
+    });
     if (ui.selectRadioStation) {
       ui.selectRadioStation.addEventListener('change', (e) => {
         const val = e.target.value;
         this.radioStation = val;
-        if (val === 'none') this.audioManager.stopRadio();
-        else this.audioManager.setRadioStation(val);
+        if (val === 'none') {
+          this.audioManager.stopRadio();
+          eventBus.emit('radio:changed', getRadioStationMeta('none'));
+        } else {
+          this.audioManager.setRadioStation(val);
+        }
         this.hud.setRadioStation(RADIO_STATION_LABELS[val] || 'OFF', val !== 'none');
       });
     }
@@ -3717,6 +2705,8 @@ export class GameApp {
             if (this.focusManager) this.focusManager.deactivate(ui.complete);
             return;
           }
+          if (this.photoModeController?.galleryOpen) { this.photoModeController.closeGallery(); return; }
+          if (this.photoModeController?.active) { this.photoModeController.exit(); return; }
           if (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden')) { this.closePhone(); return; }
           if (ui.missionBriefScreen && !ui.missionBriefScreen.classList.contains('hidden')) { this.closeMissionBrief(); return; }
           if (ui.safehouseTerminalScreen && !ui.safehouseTerminalScreen.classList.contains('hidden')) { this.closeSafehouseTerminal(); return; }
@@ -3733,6 +2723,10 @@ export class GameApp {
         if (this.input.matchesAction('map', e.code)) {
           if (this.paused) this.resumeGame();
           this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show();
+        }
+        if (e.code === 'KeyP' && this.running && !this.miniGameSystem?.isActive?.() && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+          this.photoModeController?.toggle?.();
+          return;
         }
         if (e.code === 'NumpadAdd' && !this.mapSystem?.isVisible?.() && this.minimap?.cycleZoom) {
           const z = this.minimap.cycleZoom();
@@ -3761,7 +2755,9 @@ export class GameApp {
           this.hud.toast(`HEADLIGHTS · ${this.headlightsManual ? 'ON' : 'OFF'}`);
         }
         if (this.input.matchesAction('horn', e.code) && this.running && this.playerState.inVehicle) {
-          audio.playHorn();
+          const activeCarId = this.playerCar?.userData?.defId || this.economy?.getActiveVehicleId?.() || 'vehicle.coupe';
+          const hornTone = this.economy?.getVehicleStyle?.(activeCarId)?.hornTone || 'stock';
+          audio.playHorn(hornTone);
           if (this.pedestrianAI && typeof this.pedestrianAI.triggerPanic === 'function') {
             this.pedestrianAI.triggerPanic(this.playerCar.position, { radius: 11, duration: 2.5, cause: 'horn' });
           }
@@ -3772,8 +2768,12 @@ export class GameApp {
           const next = RADIO_STATION_LIST[((idx >= 0 ? idx : 0) + 1) % RADIO_STATION_LIST.length];
           const label = RADIO_STATION_LABELS[next] || 'OFF';
           this.radioStation = next;
-          if (next === 'none') this.audioManager.stopRadio();
-          else this.audioManager.setRadioStation(next);
+          if (next === 'none') {
+            this.audioManager.stopRadio();
+            eventBus.emit('radio:changed', getRadioStationMeta('none'));
+          } else {
+            this.audioManager.setRadioStation(next);
+          }
           if (ui.selectRadioStation) ui.selectRadioStation.value = next;
           this.hud.setRadioStation(label, next !== 'none');
           this.hud.toast(`RADIO · ${label}`);
@@ -4027,8 +3027,12 @@ export class GameApp {
       key = aff.type === 'door' ? 'E' : 'SPACE / E';
     } else if (!label && !this.mission.isActive() && !this.activitySystem?.isActive?.()) {
       const actTrigger = this.activitySystem?.getNearbyTrigger(pos, { inBoat: this.playerState.inBoat, inPlane: this.playerState.inPlane });
+      const payphone = this.encounterController?.findNearbyPayphone?.(pos);
       if (actTrigger) {
         label = `START ${actTrigger.title.toUpperCase()} ($${actTrigger.rewardCash})`;
+        key = 'E';
+      } else if (payphone) {
+        label = `ANSWER PAYPHONE · ${payphone.district.toUpperCase()}`;
         key = 'E';
       } else if (pos.distanceTo(this.mission.getContact().position) < 7.5) {
         label = 'TALK TO CONTACT · START JOB';
@@ -4067,23 +3071,7 @@ export class GameApp {
   }
 
   updateCamera(dt) {
-    const target = this._camTarget.copy(this.getFocusPosition());
-    const yaw = this.playerState.inPlane
-      ? this.aircraft.state.yaw
-      : (this.playerState.inBoat ? this.boat.state.yaw : (this.playerState.inVehicle ? this.carState.yaw : this.playerState.yaw));
-    const speed = this.playerState.inPlane
-      ? Math.abs(this.aircraft.state.velocity)
-      : (this.playerState.inBoat
-          ? Math.abs(this.boat.state.velocity)
-          : (this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z)));
-    this._animOpts.cameraHeight = this.playerState.inPlane ? 1.6 : this.playerState.cameraHeight;
-    this._animOpts.velocityYaw = this.playerState.inVehicle ? this.carState.velocityYaw : yaw;
-    this._animOpts.slipAngleDeg = this.playerState.inVehicle ? (this.carState.slipAngleDeg || 0) : 0;
-    this.cameraController.update(dt, target, yaw, speed, this._animOpts);
-    if (!this.input.pointerLocked) {
-      this.input.cameraYaw = this.cameraController.yaw;
-    }
-    this.input.cameraPitch = this.cameraController.pitch;
+    this.cameraRigController.updateFollowCamera(dt);
   }
 
   updateWorldLighting(dt) {
@@ -4123,219 +3111,12 @@ export class GameApp {
     this.ui.clock.textContent = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
   }
 
-  _syncFrustumFromCamera() {
-    const cam = this.renderer && this.renderer.camera;
-    if (!cam) return false;
-    cam.updateMatrixWorld();
-    this._projScreenMatrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
-    return true;
-  }
-
-  /**
-   * Update traffic vehicles and their AI behavior.
-   * @param {number} dt - Delta time in seconds
-   */
   updateTraffic(dt) {
-    if (!this.trafficAI) return;
-    const tempObject = this._tempObj;
-    const focus = this.getFocusPosition();
-    const inVehicle = this.playerState.inVehicle;
-
-    const opts = this._trafficUpdateOpts;
-    opts.focusPos = focus;
-    opts.inVehicle = inVehicle;
-    opts.playerCar = this.playerCar;
-    opts.playerVelVec = this.vehicle ? this.vehicle.velVec : null;
-    opts.playerMass = this.vehicle?.def?.mass || 1.2;
-    opts.physics = this.physics;
-    opts.pedestrians = this.pedestrianAI;
-    opts.densityScale = this.trafficDensity;
-    opts.activeCount = this.trafficBodyMesh ? this.trafficBodyMesh.count : this.traffic.length;
-    this.trafficAI.update(dt, opts);
-
-    this.trafficAI.syncProtectedVehiclesToStore(
-      this.streamer?.offChunkStore,
-      this._isAiActiveFn,
-    );
-
-    const hasFrustum = this._syncFrustumFromCamera();
-    const renderDist = (this.streamer ? this.streamer.renderDistance : 135) + 12;
-    const renderDistSq = renderDist * renderDist;
-    const detailDistSq = 72 * 72;
-    const activeCount = this.trafficBodyMesh ? this.trafficBodyMesh.count : this.traffic.length;
-    for (let i = 0; i < this.traffic.length; i++) {
-      const t = this.traffic[i];
-      if (t.hijacked || (!t.missionCritical && i >= activeCount)) {
-        this.trafficBodyMesh.setMatrixAt(i, ZERO_MAT4);
-        this.trafficCabinMesh.setMatrixAt(i, ZERO_MAT4);
-        this.trafficHeadlightMesh.setMatrixAt(i, ZERO_MAT4);
-        this.trafficTaillightMesh.setMatrixAt(i, ZERO_MAT4);
-        continue;
-      }
-
-      const dx = t.position.x - focus.x;
-      const dz = t.position.z - focus.z;
-      const d2 = dx * dx + dz * dz;
-      let visible = d2 <= renderDistSq;
-      if (visible && hasFrustum) {
-        this._cullSphere.center.set(t.position.x, 0.75, t.position.z);
-        this._cullSphere.radius = 2.6;
-        visible = this._frustum.intersectsSphere(this._cullSphere);
-      }
-
-      if (!visible) {
-        this.trafficBodyMesh.setMatrixAt(i, ZERO_MAT4);
-        this.trafficCabinMesh.setMatrixAt(i, ZERO_MAT4);
-        this.trafficHeadlightMesh.setMatrixAt(i, ZERO_MAT4);
-        this.trafficTaillightMesh.setMatrixAt(i, ZERO_MAT4);
-        continue;
-      }
-
-      tempObject.position.set(t.position.x, .36, t.position.z);
-      tempObject.rotation.set(0, t.yaw, 0);
-      tempObject.scale.set(1, 1, 1);
-      tempObject.updateMatrix();
-      this.trafficBodyMesh.setMatrixAt(i, tempObject.matrix);
-
-      if (d2 > detailDistSq) {
-        this.trafficCabinMesh.setMatrixAt(i, ZERO_MAT4);
-        this.trafficHeadlightMesh.setMatrixAt(i, ZERO_MAT4);
-        this.trafficTaillightMesh.setMatrixAt(i, ZERO_MAT4);
-        continue;
-      }
-
-      tempObject.position.set(t.position.x, .91, t.position.z - .12);
-      tempObject.updateMatrix();
-      this.trafficCabinMesh.setMatrixAt(i, tempObject.matrix);
-
-      const fx = Math.sin(t.yaw) * 1.92;
-      const fz = Math.cos(t.yaw) * 1.92;
-      tempObject.position.set(t.position.x + fx, .44, t.position.z + fz);
-      tempObject.updateMatrix();
-      this.trafficHeadlightMesh.setMatrixAt(i, tempObject.matrix);
-      tempObject.position.set(t.position.x - fx, .44, t.position.z - fz);
-      tempObject.updateMatrix();
-      this.trafficTaillightMesh.setMatrixAt(i, tempObject.matrix);
-    }
-    this.trafficBodyMesh.instanceMatrix.needsUpdate = true;
-    this.trafficCabinMesh.instanceMatrix.needsUpdate = true;
-    this.trafficHeadlightMesh.instanceMatrix.needsUpdate = true;
-    this.trafficTaillightMesh.instanceMatrix.needsUpdate = true;
+    return this.worldLoopController.updateTraffic(dt);
   }
 
-  /**
-   * Update pedestrian AI and positions.
-   * @param {number} dt - Delta time in seconds
-   */
   updatePedestrians(dt) {
-    const focus = this.getFocusPosition();
-    const playerSpeed = this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
-    const focusVel = this.playerState.inVehicle && this.vehicle ? this.vehicle.velVec : this.playerState.velocity;
-    this.pedestrianAI.update(dt, this.gameSeconds, focus, playerSpeed, focusVel);
-    this.pedestrianAI.syncProtectedEntitiesToStore(
-      this.streamer?.offChunkStore,
-      this._isAiActiveFn,
-    );
-    const npcs = this.pedestrianAI.getNPCs();
-
-    // Spatial-grid query for vehicle-pedestrian collisions (no N-body loop)
-    if (this.playerState.inVehicle && this.physics) {
-      const speed = Math.hypot(this.vehicle.velVec.x, this.vehicle.velVec.z);
-      if (speed > 2.5) {
-        const hitCandidates = this.pedestrianAI.queryNearby(this.playerCar.position.x, this.playerCar.position.z, 2.2, this._npcQueryOut);
-        for (let k = 0; k < hitCandidates.length; k++) {
-          const npc = hitCandidates[k];
-          if (npc.dead || npc.missionCritical) continue;
-          const dx = npc.position.x - this.playerCar.position.x;
-          const dz = npc.position.z - this.playerCar.position.z;
-          if (dx * dx + dz * dz < 2.9) {
-            const d = Math.max(0.1, Math.hypot(dx, dz));
-            const awayX = dx / d;
-            const awayZ = dz / d;
-            if (speed > 7.5 && this.ragdollPool) {
-              npc.dead = true;
-              const imp = this._ragdollImp.set(this.vehicle.velVec.x * 0.8 + awayX * 5, 3.8, this.vehicle.velVec.z * 0.8 + awayZ * 5);
-              this.ragdollPool.spawn(npc.position, imp, 0x476b8b, npc.direction || 0);
-              const hitWitnesses = this._collectLawWitnesses(npc.position, 28);
-              let witnessed = false;
-              for (let w = 0; w < hitWitnesses.length; w++) {
-                if (hitWitnesses[w] !== npc) { witnessed = true; break; }
-              }
-              if (witnessed) {
-                wantedSystem.reportEvent('pedestrian_hit', npc.position, 0.55, 2.5);
-              }
-            } else {
-              npc.position.x += awayX * 1.4;
-              npc.position.z += awayZ * 1.4;
-              npc.state = 'flee';
-              npc.aiState = 'flee';
-              npc.stateTimer = 6.0;
-              if (npc._fleeFromVec) {
-                npc._fleeFromVec.copy(this.playerCar.position);
-                npc.fleeFrom = npc._fleeFromVec;
-              } else {
-                npc.fleeFrom = this.playerCar.position.clone();
-              }
-              const hitWitnesses = this._collectLawWitnesses(npc.position, 28);
-              let witnessed = false;
-              for (let w = 0; w < hitWitnesses.length; w++) {
-                if (hitWitnesses[w] !== npc) { witnessed = true; break; }
-              }
-              if (witnessed) {
-                wantedSystem.reportEvent('pedestrian_hit', npc.position, 0.35, 1.5);
-              }
-            }
-            audio.playImpact();
-            this._lastCollisionImpact = Math.max(this._lastCollisionImpact || 0, speed);
-          }
-        }
-      }
-    }
-
-    const tempObject = this._tempObj;
-    const hasFrustum = this._syncFrustumFromCamera();
-    const renderDist = (this.streamer ? this.streamer.renderDistance : 120) + 8;
-    const renderDistSq = renderDist * renderDist;
-    const headDetailSq = 55 * 55;
-    const pedCount = this.pedestrianBodyMesh ? this.pedestrianBodyMesh.count : npcs.length;
-    for (let i = 0; i < npcs.length; i++) {
-      const npc = npcs[i];
-      if (npc.dead || (!npc.missionCritical && i >= pedCount)) {
-        this.pedestrianBodyMesh.setMatrixAt(i, ZERO_MAT4);
-        this.pedestrianHeadMesh.setMatrixAt(i, ZERO_MAT4);
-        continue;
-      }
-      const dx = npc.position.x - focus.x;
-      const dz = npc.position.z - focus.z;
-      const d2 = dx * dx + dz * dz;
-      let visible = d2 <= renderDistSq;
-      if (visible && hasFrustum) {
-        this._cullSphere.center.set(npc.position.x, 0.9, npc.position.z);
-        this._cullSphere.radius = 1.25;
-        visible = this._frustum.intersectsSphere(this._cullSphere);
-      }
-      if (!visible) {
-        this.pedestrianBodyMesh.setMatrixAt(i, ZERO_MAT4);
-        this.pedestrianHeadMesh.setMatrixAt(i, ZERO_MAT4);
-        continue;
-      }
-
-      const bob = Math.abs(Math.sin(npc.phase)) * .055;
-      tempObject.position.set(npc.position.x, .53 + bob, npc.position.z);
-      tempObject.rotation.set(0, npc.direction, 0);
-      tempObject.scale.set(1, 1, 1);
-      tempObject.updateMatrix();
-      this.pedestrianBodyMesh.setMatrixAt(i, tempObject.matrix);
-      if (d2 > headDetailSq) {
-        this.pedestrianHeadMesh.setMatrixAt(i, ZERO_MAT4);
-      } else {
-        tempObject.position.set(npc.position.x, 1.17 + bob, npc.position.z);
-        tempObject.updateMatrix();
-        this.pedestrianHeadMesh.setMatrixAt(i, tempObject.matrix);
-      }
-    }
-    this.pedestrianBodyMesh.instanceMatrix.needsUpdate = true; this.pedestrianHeadMesh.instanceMatrix.needsUpdate = true;
+    return this.worldLoopController.updatePedestrians(dt);
   }
 
   _getOwnedSafehousesCached() {
@@ -4362,148 +3143,7 @@ export class GameApp {
   }
 
   updatePolice(dt) {
-    const target = this.getFocusPosition();
-    const playerSpeed = this.playerState.inVehicle ? Math.abs(this.carState.velocity) : Math.hypot(this.playerState.velocity.x, this.playerState.velocity.z);
-    const playerVel = this.playerState.inVehicle && this.vehicle ? this.vehicle.velVec : this.playerState.velocity;
-
-    const perfStats = this.renderer?.telemetry ? this.renderer.telemetry.getPercentiles() : null;
-    this._perfContext.qualityPreset = this.settings?.settings?.qualityPreset || 'auto';
-    this._perfContext.avgFps = this.lastFps || 60;
-    this._perfContext.p95Ms = perfStats ? perfStats.p95Ms : 16;
-    this._perfContext.isSoftwareGl = Boolean(this.renderer?.isSoftwareGl);
-
-    this._wantedUpdateOpts.ownedSafehouses = this._getOwnedSafehousesCached();
-    this._wantedUpdateOpts.hasPoliceLOS = this.police.hasAnyLineOfSight(target);
-
-    // Update wanted/heat system (with witness delays, hide spots, and LOS awareness)
-    wantedSystem.update(dt, target, this.playerState.inVehicle, playerSpeed, this.police, this._wantedUpdateOpts);
-
-    // Update police units with perception cones, search sweeps, and performance-aware dispatch tiers
-    const result = this.police.update(
-      dt,
-      wantedSystem.getLastKnownPos() || target,
-      wantedSystem.getLevel(),
-      this.playerState.inVehicle,
-      playerSpeed,
-      target,
-      this.worldBuilder,
-      this._perfContext,
-      playerVel,
-    );
-
-    if (this.playerState.inVehicle && this.physics) {
-      const pVel = this._tempPoliceVel || (this._tempPoliceVel = new THREE.Vector3());
-      for (const unit of this.police.getUnits()) {
-        if (unit.state === 'idle') continue;
-        pVel.set(Math.sin(unit.mesh.rotation.y) * unit.velocity, 0, Math.cos(unit.mesh.rotation.y) * unit.velocity);
-        const imp = this.physics.resolveCircleImpulse(
-          this.playerCar.position, this.vehicle.velVec, this.vehicle.def.mass || 1.2, 1.55,
-          unit.mesh.position, pVel, 1.35, 1.55, 0.45
-        );
-        if (imp > 0) {
-          unit.velocity = Math.hypot(pVel.x, pVel.z) * 0.5;
-          if (imp > 4) {
-            this.vehicle.takeDamage(Math.min(18, Math.round(imp * 0.5)));
-            if (this.particles) this.particles.emitSparks(unit.mesh.position);
-            if (this.cameraController) this.cameraController.addShake(Math.min(0.4, imp * 0.025), 0.22);
-            audio.playImpact();
-          }
-        }
-      }
-    }
-
-    // Siren audio when police active
-    const anyActive = this.police.getUnits().some(u => u.state !== 'idle' && u.state !== 'patrol' && u.state !== 'cooldown');
-    audio.setSiren(anyActive && this.playerState.inVehicle);
-
-    // Full arrest consequence: bail via ledger, vehicle impound, active job failure, precinct respawn
-    if (result.arrest) {
-      this.saveManager?.beginFragileTransition?.('arrest');
-      try {
-        const fine = Math.min(500, this.economy.getCash());
-        this.economy.spendCash(fine, 'police:arrest');
-        this.playerState.cash = this.economy.getCash();
-        this.economy.stats.arrests = (this.economy.stats.arrests || 0) + 1;
-
-        let impoundedMsg = '';
-        if (this.playerState.inVehicle && this.playerCar) {
-          const defId = this.playerCar.userData?.defId || 'vehicle.coupe';
-          this.playerState.inVehicle = false;
-          this.player.visible = true;
-          this.playerCar.userData.playerInCar = false;
-          this.cameraController?.setAiming?.(false);
-          this.cameraController?.setInVehicle?.(false);
-          if (this.economy.ownsVehicle(defId)) {
-            this.economy.impoundVehicle(defId);
-            this.playerCar.visible = false;
-            impoundedMsg = ' · VEHICLE IMPOUNDED';
-          }
-        }
-
-        if (this.mission.isActive()) {
-          this.failMission('player-arrested');
-        }
-        if (this.activitySystem?.isActive?.()) {
-          this.activitySystem.fail('arrested');
-        }
-
-        let bestPrecinct = PRECINCT_SPAWNS[0];
-        let bestDist = Infinity;
-        for (const pr of PRECINCT_SPAWNS) {
-          const d = Math.hypot(target.x - pr.position[0], target.z - pr.position[2]);
-          if (d < bestDist) {
-            bestDist = d;
-            bestPrecinct = pr;
-          }
-        }
-        const respawnPos = new THREE.Vector3(bestPrecinct.position[0], 0, bestPrecinct.position[2]);
-        for (let a = 0; a < 12; a++) {
-          if (!this.worldBuilder?.collidesWithBuildings?.(respawnPos, 1.0)) break;
-          const ang = (a / 12) * Math.PI * 2;
-          respawnPos.set(bestPrecinct.position[0] + Math.cos(ang) * 4, 0, bestPrecinct.position[2] + Math.sin(ang) * 4);
-        }
-        this.player.position.copy(respawnPos);
-        this.playerState.velocity.set(0, 0, 0);
-        if (this.combat) this.combat.playerInvulnTimer = 3.5;
-
-        wantedSystem.setWanted(0);
-        this.playerState.wanted = 0;
-        this.police.deactivateAll();
-        this._flashInteriorFade();
-        this.hud.setWanted(0);
-        this.hud.toast(`ARRESTED · $${fine} BAIL${impoundedMsg}`);
-        this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
-        this.saveManager.save(this.buildSavePayload());
-      } finally {
-        this.saveManager?.endFragileTransition?.('arrest');
-      }
-    }
-
-    // Slow player when police very close
-    if (result.pursuitDistance !== null && result.pursuitDistance < 4.5 && this.playerState.inVehicle) {
-      this.carState.velocity *= 0.988;
-    }
-
-    // Sync HUD wanted stars and explain heat reason / evasion status
-    this.playerState.wanted = wantedSystem.getLevel();
-    const wantedActive = wantedSystem.isActive();
-    if (this.playerState.wanted !== this._lastWantedLevel || wantedActive !== this._lastWantedActive) {
-      this._lastWantedLevel = this.playerState.wanted;
-      this._lastWantedActive = wantedActive;
-      eventBus.emit('wanted:changed', {
-        level: this.playerState.wanted,
-        active: wantedActive,
-        reason: wantedSystem.lastHeatReason || 'clear',
-        heat: wantedSystem.getHeat(),
-      });
-    }
-    this.hud.setWanted(this.playerState.wanted);
-    const wantedHud = wantedSystem.getHudSummary();
-    if (wantedHud && wantedHud.active) {
-      this.hud.setLawStatus(wantedHud);
-    } else if (this.trafficLaw) {
-      this.hud.setLawStatus(this.trafficLaw.getHudLabel());
-    }
+    this.pursuitLoopController.update(dt);
   }
 
   updateMission(dt) {
@@ -4745,6 +3385,36 @@ export class GameApp {
     }
     this._minimapOpts.discoverables = this.mapSystem?.getDiscoverables?.() || [];
     this._minimapOpts.gpsTarget = this.mapSystem?.getGpsRoute?.() || null;
+
+    const payphonePositions = this._minimapPayphones || (this._minimapPayphones = []);
+    payphonePositions.length = 0;
+    if (Array.isArray(this.encounterController?.payphones)) {
+      for (const b of this.encounterController.payphones) {
+        if (b?.posVec && (b.cooldownTimer || 0) <= 0) payphonePositions.push(b.posVec);
+      }
+    }
+    this._minimapOpts.payphonePositions = payphonePositions;
+
+    const vaultPositions = this._minimapVaults || (this._minimapVaults = []);
+    vaultPositions.length = 0;
+    if (this.empireSystem?.getSummary) {
+      for (const f of this.empireSystem.getSummary()) {
+        if (f?.owned && f.vaultCash > 0) {
+          const def = EMPIRE_FRONTS[f.id];
+          if (def?.position) vaultPositions.push({ x: def.position[0], z: def.position[2] });
+        }
+      }
+    }
+    this._minimapOpts.vaultPositions = vaultPositions;
+    this._minimapOpts.turfAlerts = this.turfWarController ? this.turfWarController.getMinimapAlerts() : [];
+
+    if (typeof this.minimap.updateDynamicZoom === 'function') {
+      const spd = this.playerState.inVehicle
+        ? Math.abs(this.carState.velocity || 0)
+        : Math.hypot(this.playerState.velocity?.x || 0, this.playerState.velocity?.z || 0);
+      this.minimap.updateDynamicZoom(0.05, spd, this.playerState.inVehicle);
+    }
+
     this.minimap.draw(
       this.worldBuilder.getBuildingCollision(),
       this.mission,
@@ -4923,6 +3593,7 @@ export class GameApp {
         this.mapSystem?.isVisible?.()
         || this.settings?.isVisible?.()
         || this.miniGameSystem?.isActive?.()
+        || this.photoModeController?.isOpen?.()
         || (this.ui.phoneScreen && !this.ui.phoneScreen.classList.contains('hidden'))
         || !this.ui.complete.classList.contains('hidden')
         || (this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden'))
@@ -4937,11 +3608,7 @@ export class GameApp {
       if (this.weaponWheel) {
         this.weaponWheel.update(dt, gp);
       }
-      let simScale = this.timeScale || 1.0;
-      if (this._stuntSlowMoTimer > 0) {
-        this._stuntSlowMoTimer = Math.max(0, this._stuntSlowMoTimer - dt);
-        simScale = Math.min(simScale, 0.45);
-      }
+      let simScale = this.stuntLoopController.getSimScale(dt, this.timeScale || 1.0);
       if (this.combat && this.combat.hitstopTimer > 0) {
         this.combat.hitstopTimer = Math.max(0, this.combat.hitstopTimer - dt);
         simScale = 0.04;
@@ -5163,6 +3830,9 @@ export class GameApp {
             this.combat.bulletDecals.addSkidSegment(this.playerCar.position.x, this.playerCar.position.y, this.playerCar.position.z, this.carState.yaw, 1.0);
           }
         }
+        if (this.particles && wetness > 0.25 && Math.abs(this.carState.velocity) > 8 && Math.random() < 0.65) {
+          this.particles.emitWheelSpray(this.playerCar.position, this.carState.yaw, wetness);
+        }
         if (this.particles && this.carState.emittingSmoke && Math.random() < 0.55) {
           this.particles.emitEngineSmoke(this.playerCar.position, this.carState.yaw, this.carState.health <= 20);
         }
@@ -5174,41 +3844,7 @@ export class GameApp {
           const ez = this.playerCar.position.z - Math.cos(this.carState.yaw) * 2.2;
           this.particles.emit(ex, 0.45, ez, (Math.random() - 0.5) * 1.5, 0.3, (Math.random() - 0.5) * 1.5, { color: 0x00f0ff, scale: 0.38, grow: 1.4, life: 0.3 });
         }
-        if (this.carState.lastDriftReward) {
-          const bonus = this.carState.lastDriftReward;
-          this.carState.lastDriftReward = 0;
-          this.economy.addCash(bonus, 'drift');
-          this.playerState.cash = this.economy.getCash();
-          this.hud.toast(`DRIFT BONUS · +$${bonus}`);
-        }
-        if (this.carState.lastStuntReward) {
-          const bonus = this.carState.lastStuntReward;
-          this.carState.lastStuntReward = 0;
-          this.economy.addCash(bonus, 'stunt');
-          const ramps = this.worldBuilder?.getStuntRamps?.() || [];
-          let uniqueRamp = null;
-          let bestDist = 28;
-          for (const r of ramps) {
-            const d = Math.hypot(this.playerCar.position.x - r.x, this.playerCar.position.z - r.z);
-            if (d < bestDist) {
-              bestDist = d;
-              uniqueRamp = r;
-            }
-          }
-          if (uniqueRamp && !this.completedStuntJumps.has(uniqueRamp.id)) {
-            this.completedStuntJumps.add(uniqueRamp.id);
-            const uCash = uniqueRamp.bonusCash || 500;
-            this.economy.addCash(uCash, `stunt-unique:${uniqueRamp.id}`);
-            this._stuntSlowMoTimer = 0.55;
-            this.playerState.cash = this.economy.getCash();
-            this.hud.toast(`UNIQUE STUNT JUMP · ${uniqueRamp.name.toUpperCase()} (+$${bonus + uCash})`);
-            this.saveGame();
-          } else {
-            this.playerState.cash = this.economy.getCash();
-            this.hud.toast(`STUNT JUMP · +$${bonus}`);
-          }
-          if (this.cameraController) this.cameraController.addShake(0.28, 0.22);
-        }
+        this.stuntLoopController.processVehicleBonuses();
       } else if (this.playerState.inBoat) {
         audio.setEngine(this.boat.state.velocity * 0.85, true, Math.min(1, Math.abs(this.boat.state.velocity) / 28), 0.9);
         audio.setSiren(false);
@@ -5229,10 +3865,14 @@ export class GameApp {
           this.particles.emitVehicleFire(this.playerCar.position, this.carState.yaw);
         }
       }
+      const focus = this.getFocusPosition();
       if (!(this.interiorManager && this.interiorManager.isInside())) {
         this.updateTraffic(simDt);
         this.updatePedestrians(simDt);
+        this.worldLoopController?.updateAmbientLife?.(simDt, focus);
       }
+      this.shopController?.updateQuarterMileTrial?.(simDt);
+      this.encounterController?.updatePayphones?.(simDt, focus);
       if (this.combat) {
         this.combat.update(simDt);
       }
@@ -5240,7 +3880,6 @@ export class GameApp {
       this.dialogue.update(dt);
 
       // Witness-gated Traffic Law evaluation via SpatialGrid2D
-      const focus = this.getFocusPosition();
       if (this.trafficLaw) {
         const witnesses = this.playerState.inVehicle ? this._collectLawWitnesses(focus, 28) : [];
         const lawOut = this.trafficLaw.evaluateDriving({
@@ -5261,6 +3900,10 @@ export class GameApp {
 
       this.updatePolice(simDt);
       this.updateMission(simDt);
+      this.turfWarController?.update?.(simDt, focus, {
+        missionActive: this.mission?.isActive?.(),
+        insideInterior: Boolean(this.interiorManager?.isInside?.()),
+      });
       if (this.activitySystem) {
         const actEvt = this.activitySystem.update(simDt, this.totalTime, focus, {
           economy: this.economy,
@@ -5306,6 +3949,8 @@ export class GameApp {
     }
     markerAnimate(this.mission.getContact(), this.totalTime, 0);
     markerAnimate(this.mission.getCheckpointMarker(), this.totalTime, 1.7);
+    this.safehouseSystem?.update?.(this.totalTime);
+    this.worldBuilder?.updateBeacons?.(this.totalTime);
     this.updateWorldLighting(this.paused ? 0 : simDt);
     if (this.weather) this.weather.update(this.paused ? 0 : simDt, this.getFocusPosition());
     if (this.particles) this.particles.update(this.paused ? 0 : simDt, this.renderer?.camera || null);
@@ -5347,7 +3992,7 @@ export class GameApp {
           eventBus.emit('journal:discovered', {
             locationId: loc.id,
             name: loc.name,
-            district: loc.district || 'SOLARA BAY',
+            district: loc.district || 'PALM MIRAGE',
             reward: rewardPaid + (districtBonus ? 400 : 0),
             districtBonus,
           });
@@ -5372,32 +4017,10 @@ export class GameApp {
         this.audioManager.updateDynamicMusic(wantedSystem.getLevel(), this.mission.isActive());
       }
     }
-    if (this._shopPreviewMode && this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden') && this.renderer?.camera) {
-      // Live 3D Shop / Wardrobe Showcase Orbit Camera
-      if (!this._shopOrbitDrag) {
-        if (this._shopOrbitGraceTimer > 0) {
-          this._shopOrbitGraceTimer = Math.max(0, this._shopOrbitGraceTimer - dt);
-        } else {
-          this._shopOrbitAngle += dt * 0.42;
-        }
-      }
-      const isWardrobe = this._shopPreviewMode === 'wardrobe' || !this.playerCar?.visible;
-      const subject = isWardrobe ? this.player : this.playerCar;
-      if (subject) {
-        const radius = isWardrobe ? 2.55 : 4.45;
-        const height = isWardrobe ? 1.28 : 1.55;
-        const lookY = isWardrobe ? 1.05 : 0.85;
-        const camX = subject.position.x + Math.sin(this._shopOrbitAngle) * radius;
-        const camZ = subject.position.z + Math.cos(this._shopOrbitAngle) * radius;
-        // Shift lookAt slightly left in camera space so subject renders in the right 55% of viewport
-        const sideOffset = isWardrobe ? 0.52 : 0.95;
-        const rx = Math.cos(this._shopOrbitAngle) * sideOffset;
-        const rz = -Math.sin(this._shopOrbitAngle) * sideOffset;
-        this._showcaseCamPos.set(camX, subject.position.y + height, camZ);
-        this._showcaseLookAt.set(subject.position.x - rx, subject.position.y + lookY, subject.position.z - rz);
-        this.renderer.camera.position.lerp(this._showcaseCamPos, Math.min(1, dt * 7));
-        this.renderer.camera.lookAt(this._showcaseLookAt);
-      }
+    if (this.photoModeController?.active) {
+      this.photoModeController.update(dt);
+    } else if (this._shopPreviewMode && this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden') && this.renderer?.camera) {
+      this.cameraRigController.updateShopShowcase(dt);
     } else if (this.running && !this.paused && !modalOpen) {
       this.updateCamera(dt);
     } else if (!this.running && this.attractCurve) {
@@ -5436,6 +4059,11 @@ export class GameApp {
           ty = (cp[1] || 0) + 2.5;
           tz = cp[2];
         }
+      } else if (this.turfWarController?.isRaidActive?.()) {
+        const rp = this.turfWarController.raid.frontPosition;
+        tx = rp[0];
+        ty = 2.6;
+        tz = rp[2];
       } else {
         const gps = this.mapSystem?.getGpsRoute?.();
         if (gps && Number.isFinite(gps.x) && Number.isFinite(gps.z)) {
@@ -5536,6 +4164,35 @@ export class GameApp {
       this._minimapTimer = 0;
       this.drawMinimap();
     }
+    if (this.running && !this.paused && !modalOpen && !this.onboardingSeen) {
+      this._onboardingTimer += dt;
+      if (this._onboardingTimer < 6) {
+        if (this._onboardingStage !== 1) {
+          this._onboardingStage = 1;
+          this.hud?.showOnboardingHint?.('DRIVE & EXPLORE · WASD MOVE · F ENTER VEHICLE · SHIFT SPRINT');
+        }
+      } else if (this._onboardingTimer < 12) {
+        if (this._onboardingStage !== 2) {
+          this._onboardingStage = 2;
+          this.hud?.showOnboardingHint?.('1985 GEAR · N BRICK PHONE · M CITY MAP · B FM RADIO');
+        }
+      } else if (this._onboardingTimer < 18) {
+        if (this._onboardingStage !== 3) {
+          this._onboardingStage = 3;
+          this.hud?.showOnboardingHint?.('HUSTLE · ANSWER PAYPHONES (E) · VISIT GARAGE FOR PLATES & 1/4-MILE DYNO');
+        }
+      } else {
+        this._onboardingStage = 4;
+        this.onboardingSeen = true;
+        this.hud?.hideOnboardingHint?.();
+        this.saveManager?.autosave?.(this.buildSavePayload());
+      }
+    } else if (this.hud?.hideOnboardingHint) {
+      if (!this.onboardingSeen && this._onboardingStage > 0 && this._onboardingStage < 4) {
+        this._onboardingStage = 0;
+      }
+      this.hud.hideOnboardingHint();
+    }
     if (this.running && !this.paused) this.updatePerformance(dt);
     if (this.running && !this.paused) this.maybeAdjustAutoQuality();
     if (import.meta.env.DEV && this.movementDebug) {
@@ -5575,6 +4232,17 @@ export class GameApp {
       this.aiDebug.dispose();
       this.aiDebug = null;
     }
+    if (this._offRadioBanner) {
+      this._offRadioBanner();
+      this._offRadioBanner = null;
+    }
+    this.audioManager?.disposeReactiveNewsListeners?.();
+    this.phoneController?.dispose?.();
+    this.shopController?.dispose?.();
+    this.encounterController?.dispose?.();
+    this.worldLoopController?.dispose?.();
+    this.turfWarController?.dispose?.();
+    this.photoModeController?.dispose?.();
     if (this.weaponWheel) this.weaponWheel.uninstall();
     if (this.combat) this.combat.uninstall();
     if (this.touchControls) this.touchControls.dispose();
@@ -5604,7 +4272,6 @@ export class GameApp {
    */
   findClearSpawnPosition() {
     const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-    const rand = (min, max) => min + Math.random() * (max - min);
 
     // Try the center plaza first (always clear of buildings)
     const center = new THREE.Vector3(0, 0, 0);

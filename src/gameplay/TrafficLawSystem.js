@@ -1,5 +1,3 @@
-import * as THREE from 'three';
-
 export const DISTRICT_SPEED_LIMITS = {
   'MARINA CRESCENT': 24,
   'OLD LANTERN': 20,

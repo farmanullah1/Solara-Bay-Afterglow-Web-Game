@@ -9,7 +9,7 @@ export const marinaRelay = {
   objectives: [
     { id: 'obj.route-1', type: 'reach', label: 'Reach Marina East relay gate', targetId: 'checkpoint.marina-01', position: [60, 0, -60], optional: false },
     { id: 'obj.route-2', type: 'reach', label: 'Reach Old Lantern corner', targetId: 'checkpoint.old-lantern-02', position: [-90, 0, -90], optional: false },
-    { id: 'obj.route-3', type: 'reach', label: 'Return to Marina Auto Works', targetId: 'checkpoint.garage-03', position: [60, 0, 60], optional: false },
+    { id: 'obj.route-3', type: 'reach', label: "Return to Sal's Auto Works", targetId: 'checkpoint.garage-03', position: [60, 0, 60], optional: false },
   ],
   rewards: { cash: 1250, reputation: 5, unlocks: ['mission.coastal-courier', 'mission.downtown-collect'] },
   failConditions: ['timer-expired', 'player-arrested', 'player-dead'],

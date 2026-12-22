@@ -1,6 +1,17 @@
+import { clampSavePosition } from './save-bounds.js';
+import {
+  VALID_PAINT_FINISH_IDS,
+  VALID_RIM_STYLE_IDS,
+  VALID_SPOILER_STYLE_IDS,
+  VALID_WINDOW_TINT_IDS,
+  VALID_HORN_TONE_IDS,
+  sanitizeWeaponMod,
+} from '../data/economy/customization-catalog.js';
+
 export const CURRENT_SAVE_SCHEMA_VERSION = 3;
 export const SAVE_SLOTS = Object.freeze(['autosave', 'slot1', 'slot2', 'slot3']);
 
+// FIXME(storage): see agent.md §9 — Legacy 'solara-bay-*' IndexedDB/localStorage keys retained intentionally for backward compatibility.
 const DB_NAME = 'solara-bay-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'saves';
@@ -8,6 +19,20 @@ const MIGRATED_FLAG_KEY = 'solara-bay-idb-migrated-v1';
 const ACTIVE_SLOT_FLAG_KEY = 'solara-bay-active-slot-v1';
 const MAX_IMPORT_JSON_BYTES = 512 * 1024;
 const VALID_DIFFICULTIES = new Set(['easy', 'normal', 'hard']);
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function stripDangerousKeys(value, depth = 0) {
+  if (depth > 8 || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => stripDangerousKeys(item, depth + 1));
+  }
+  const clean = {};
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_KEYS.has(key)) continue;
+    clean[key] = stripDangerousKeys(value[key], depth + 1);
+  }
+  return clean;
+}
 
 const clampNum = (val, min, max, fallback) => {
   const n = Number(val);
@@ -219,7 +244,7 @@ function sanitizeEmpireState(raw) {
 
 function sanitizeMiniGameRecords(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { arcadeHighScore: 0, rangeBestScore: 0, rcBestTime: null, plays: 0 };
+    return { arcadeHighScore: 0, rangeBestScore: 0, rcBestTime: null, blackjackProfit: 0, plays: 0 };
   }
   return {
     arcadeHighScore: Math.floor(clampNum(raw.arcadeHighScore, 0, 9999999, 0)),
@@ -227,14 +252,139 @@ function sanitizeMiniGameRecords(raw) {
     rcBestTime: raw.rcBestTime === null || raw.rcBestTime === undefined
       ? null
       : clampNum(raw.rcBestTime, 0.1, 3600, null),
+    blackjackProfit: Math.floor(clampNum(raw.blackjackProfit, -9999999, 9999999, 0)),
     plays: Math.floor(clampNum(raw.plays, 0, 999999, 0)),
   };
 }
 
+export const VALID_STRIPE_IDS = Object.freeze(['none', 'cyan', 'gold', 'magenta']);
+export const VALID_UNDERGLOW_IDS = Object.freeze(['none', 'cyan', 'magenta', 'amber', 'emerald']);
+
+function sanitizeOwnedPartsMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const allowMap = {
+    stripeId: VALID_STRIPE_IDS,
+    underglowId: VALID_UNDERGLOW_IDS,
+    paintFinish: VALID_PAINT_FINISH_IDS,
+    rimStyle: VALID_RIM_STYLE_IDS,
+    spoilerStyle: VALID_SPOILER_STYLE_IDS,
+    windowTint: VALID_WINDOW_TINT_IDS,
+    hornTone: VALID_HORN_TONE_IDS,
+  };
+  for (const [key, validList] of Object.entries(allowMap)) {
+    const arr = raw[key];
+    if (!Array.isArray(arr)) continue;
+    out[key] = [...new Set(arr.filter((v) => typeof v === 'string' && validList.includes(v)))];
+  }
+  return out;
+}
+
+export function sanitizeVehicleStyle(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {
+      stripeId: 'none',
+      underglowId: 'none',
+      paintFinish: 'gloss',
+      rimStyle: 'stock',
+      spoilerStyle: 'none',
+      windowTint: 'clear',
+      hornTone: 'stock',
+      ownedParts: {},
+    };
+  }
+  const stripeId = VALID_STRIPE_IDS.includes(raw.stripeId) ? raw.stripeId : 'none';
+  const underglowId = VALID_UNDERGLOW_IDS.includes(raw.underglowId) ? raw.underglowId : 'none';
+  const paintFinish = VALID_PAINT_FINISH_IDS.includes(raw.paintFinish) ? raw.paintFinish : 'gloss';
+  const rimStyle = VALID_RIM_STYLE_IDS.includes(raw.rimStyle) ? raw.rimStyle : 'stock';
+  const spoilerStyle = VALID_SPOILER_STYLE_IDS.includes(raw.spoilerStyle) ? raw.spoilerStyle : 'none';
+  const windowTint = VALID_WINDOW_TINT_IDS.includes(raw.windowTint) ? raw.windowTint : 'clear';
+  const hornTone = VALID_HORN_TONE_IDS.includes(raw.hornTone) ? raw.hornTone : 'stock';
+  return {
+    stripeId,
+    underglowId,
+    paintFinish,
+    rimStyle,
+    spoilerStyle,
+    windowTint,
+    hornTone,
+    ownedParts: sanitizeOwnedPartsMap(raw.ownedParts),
+  };
+}
+
+export function sanitizeVehicleStyles(rawMap) {
+  const out = {};
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
+  let count = 0;
+  for (const [vehicleId, style] of Object.entries(rawMap)) {
+    if (count >= 24 || typeof vehicleId !== 'string' || !vehicleId || vehicleId.length > 64) continue;
+    out[vehicleId] = sanitizeVehicleStyle(style);
+    count++;
+  }
+  return out;
+}
+
+export function sanitizeWeaponMods(rawMap) {
+  const out = {};
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
+  let count = 0;
+  for (const [weaponId, mod] of Object.entries(rawMap)) {
+    if (count >= 32 || typeof weaponId !== 'string' || !weaponId || weaponId.length > 64) continue;
+    out[weaponId] = sanitizeWeaponMod(mod);
+    count++;
+  }
+  return out;
+}
+
+export function sanitizeVehiclePlate(rawPlate, fallback = 'PALM 85') {
+  if (typeof rawPlate !== 'string') return fallback;
+  const cleaned = rawPlate
+    .toUpperCase()
+    .replace(/[^A-Z0-9 -]/g, '')
+    .trim()
+    .slice(0, 7);
+  return cleaned || fallback;
+}
+
+function sanitizeVehiclePlates(rawMap) {
+  const out = {};
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
+  let count = 0;
+  for (const [vehicleId, plate] of Object.entries(rawMap)) {
+    if (count >= 24 || typeof vehicleId !== 'string' || !vehicleId || vehicleId.length > 64) continue;
+    const clean = sanitizeVehiclePlate(plate, '');
+    if (clean) {
+      out[vehicleId] = clean;
+      count++;
+    }
+  }
+  return out;
+}
+
+function sanitizeDynoRecords(rawMap) {
+  const out = {};
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
+  let count = 0;
+  for (const [vehicleId, rec] of Object.entries(rawMap)) {
+    if (count >= 24 || typeof vehicleId !== 'string' || !vehicleId || vehicleId.length > 64) continue;
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) continue;
+    const qm = Number(rec.bestQuarterMileSec);
+    const zs = Number(rec.bestZeroSixtySec);
+    if (!Number.isFinite(qm) || qm <= 0) continue;
+    out[vehicleId] = {
+      bestQuarterMileSec: clampNum(qm, 1.0, 180.0, 20.0),
+      bestZeroSixtySec: Number.isFinite(zs) && zs > 0 ? clampNum(zs, 0.5, 60.0, 6.0) : null,
+    };
+    count++;
+  }
+  return out;
+}
+
 export function migrateSaveData(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const sourceVersion = clampNum(raw.schemaVersion, 1, 10, 1);
-  const migrated = { ...raw };
+  const cleanRaw = stripDangerousKeys(raw);
+  const sourceVersion = clampNum(cleanRaw.schemaVersion, 1, 10, 1);
+  const migrated = { ...cleanRaw };
   if (sourceVersion < 2) {
     migrated.ownedVehicles = sanitizeOwnedVehicles(raw.ownedVehicles);
     migrated.activeVehicleId = typeof raw.activeVehicleId === 'string' ? raw.activeVehicleId : 'vehicle.coupe';
@@ -279,14 +429,15 @@ export function validateSaveData(raw) {
     ? migrated.activeVehicleId
     : 'vehicle.coupe';
 
+  const clampedPos = clampSavePosition(migrated.x, migrated.z);
   return {
     ...migrated,
     schemaVersion: CURRENT_SAVE_SCHEMA_VERSION,
     cash: clampNum(migrated.cash, 0, 999999999, 2450),
     health: clampNum(migrated.health, 1, 100, 100),
     armor: clampNum(migrated.armor, 0, 100, 0),
-    x: clampNum(migrated.x, -120, 120, 0),
-    z: clampNum(migrated.z, -120, 120, 53),
+    x: clampedPos.x,
+    z: clampedPos.z,
     yaw: Number.isFinite(migrated.yaw) ? migrated.yaw : 0,
     completed: clampNum(migrated.completed, 0, 999, 0),
     completedMissions,
@@ -314,6 +465,12 @@ export function validateSaveData(raw) {
     adsMode: migrated.adsMode === 'toggle' ? 'toggle' : 'hold',
     empireState: sanitizeEmpireState(migrated.empireState),
     miniGameRecords: sanitizeMiniGameRecords(migrated.miniGameRecords),
+    vehiclePlates: sanitizeVehiclePlates(migrated.vehiclePlates),
+    vehicleStyles: sanitizeVehicleStyles(migrated.vehicleStyles),
+    weaponMods: sanitizeWeaponMods(migrated.weaponMods),
+    dynoRecords: sanitizeDynoRecords(migrated.dynoRecords),
+    onboardingSeen: Boolean(migrated.onboardingSeen),
+    bribeCooldownUntil: clampNum(migrated.bribeCooldownUntil, 0, 9999999999999, 0),
     stuntJumps: sanitizeStringArray(migrated.stuntJumps, 32, 64),
     retroFilter: ['full', 'subtle', 'off'].includes(migrated.retroFilter) ? migrated.retroFilter : 'full',
     keybindings: sanitizeKeybindings(migrated.keybindings),
@@ -721,7 +878,7 @@ export class SaveManager {
     if (jsonString.length > MAX_IMPORT_JSON_BYTES) return null;
     try {
       const parsed = JSON.parse(jsonString);
-      return validateSaveData(parsed);
+      return validateSaveData(stripDangerousKeys(parsed));
     } catch {
       return null;
     }

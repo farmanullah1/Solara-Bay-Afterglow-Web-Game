@@ -1,8 +1,206 @@
 import * as THREE from 'three';
 import { clamp } from '../engine/Time.js';
 import { AI_STATES, canPerceiveTarget } from './AgentPerception.js';
+import { eventBus } from '../app/EventBus.js';
 
-const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+export function isPointInSpotlightCone(targetPos, chopperPos, spotTargetPos, coneRadius = 11.5) {
+  if (!targetPos || !chopperPos || !spotTargetPos) return false;
+  const r = Math.max(0.5, Number(coneRadius) || 11.5);
+  const dx = (targetPos.x || 0) - (spotTargetPos.x || 0);
+  const dz = (targetPos.z || 0) - (spotTargetPos.z || 0);
+  if (dx * dx + dz * dz > r * r) return false;
+  const cx = (chopperPos.x || 0) - (spotTargetPos.x || 0);
+  const cz = (chopperPos.z || 0) - (spotTargetPos.z || 0);
+  return cx * cx + cz * cz <= 64 * 64;
+}
+
+export function makeSwatVanMesh() {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x151e2e, roughness: 0.52, metalness: 0.45 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.72, metalness: 0.35 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.14, metalness: 0.8 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9, metalness: 0.05 });
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.55, 5.2), bodyMat);
+  chassis.position.set(0, 1.15, 0);
+  chassis.castShadow = true;
+  chassis.receiveShadow = true;
+  g.add(chassis);
+
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 1.25), bodyMat);
+  hood.position.set(0, 0.85, 2.95);
+  hood.castShadow = true;
+  g.add(hood);
+
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 4.9), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.55 }));
+  stripe.position.set(0, 1.18, -0.05);
+  g.add(stripe);
+
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.58, 0.14), glassMat);
+  windshield.position.set(0, 1.52, 2.58);
+  windshield.rotation.x = -0.18;
+  g.add(windshield);
+
+  const bullBar = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.48, 0.24), trimMat);
+  bullBar.position.set(0, 0.72, 3.68);
+  g.add(bullBar);
+
+  const roofRack = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 3.2), trimMat);
+  roofRack.position.set(0, 1.98, -0.4);
+  g.add(roofRack);
+
+  const wheelGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.34, 12);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const wheelCoords = [
+    [-1.12, 0.46, 2.05],
+    [1.12, 0.46, 2.05],
+    [-1.12, 0.46, -1.55],
+    [1.12, 0.46, -1.55],
+  ];
+  for (const [wx, wy, wz] of wheelCoords) {
+    const w = new THREE.Mesh(wheelGeo, tireMat);
+    w.position.set(wx, wy, wz);
+    g.add(w);
+  }
+
+  const headMat = new THREE.MeshBasicMaterial({ color: 0xfff8d6 });
+  for (const sx of [-0.75, 0.75]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.08), headMat);
+    hl.position.set(sx, 0.9, 3.59);
+    g.add(hl);
+  }
+
+  const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.12, 0.28), trimMat);
+  barBase.position.set(0, 2.04, 1.65);
+  g.add(barBase);
+  const redLight = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.16, 0.24), new THREE.MeshBasicMaterial({ color: 0xff2b4a }));
+  redLight.position.set(-0.34, 2.12, 1.65);
+  redLight.visible = false;
+  g.add(redLight);
+  const blueLight = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.16, 0.24), new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+  blueLight.position.set(0.34, 2.12, 1.65);
+  blueLight.visible = false;
+  g.add(blueLight);
+
+  g.userData.siren = [redLight, blueLight];
+  g.userData.paintMeshes = [chassis, hood];
+  g.userData.baseColor = 0x151e2e;
+  g.userData.isSwatVan = true;
+  g.userData.health = 160;
+  return g;
+}
+
+export function makePoliceChopperMesh() {
+  const g = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x162238, roughness: 0.42, metalness: 0.55 });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.25 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.72, metalness: 0.5 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.12, metalness: 0.75, transparent: true, opacity: 0.72 });
+
+  const fuselage = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.55, 4.4), hullMat);
+  fuselage.position.set(0, 0, 0);
+  g.add(fuselage);
+
+  const belly = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.36, 4.1), stripeMat);
+  belly.position.set(0, -0.52, 0.05);
+  g.add(belly);
+
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.2, 1.5), glassMat);
+  nose.position.set(0, 0.04, 2.55);
+  g.add(nose);
+
+  const tailBoom = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 5.2), hullMat);
+  tailBoom.position.set(0, 0.22, -4.4);
+  g.add(tailBoom);
+
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.85, 1.1), stripeMat);
+  fin.position.set(0, 0.86, -6.75);
+  g.add(fin);
+
+  const tailPlane = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 0.55), darkMat);
+  tailPlane.position.set(0, 0.28, -6.2);
+  g.add(tailPlane);
+
+  for (const sx of [-1.05, 1.05]) {
+    const skid = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 4.5), darkMat);
+    skid.position.set(sx, -1.35, 0.2);
+    g.add(skid);
+    for (const sz of [-0.95, 1.15]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 0.14), darkMat);
+      strut.position.set(sx * 0.85, -1.02, sz);
+      g.add(strut);
+    }
+  }
+
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.85, 8), darkMat);
+  mast.position.set(0, 1.15, 0.2);
+  g.add(mast);
+
+  const mainRotor = new THREE.Group();
+  mainRotor.position.set(0, 1.58, 0.2);
+  const blade1 = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.08, 0.36), darkMat);
+  const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 10.6), darkMat);
+  mainRotor.add(blade1, blade2);
+  g.add(mainRotor);
+
+  const tailRotor = new THREE.Group();
+  tailRotor.position.set(0.28, 1.2, -6.95);
+  const tBlade1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.9, 0.18), darkMat);
+  const tBlade2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 1.9), darkMat);
+  tailRotor.add(tBlade1, tBlade2);
+  g.add(tailRotor);
+
+  const redStrobe = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.32), new THREE.MeshBasicMaterial({ color: 0xff2b4a }));
+  redStrobe.position.set(0, 1.72, -6.75);
+  g.add(redStrobe);
+  const blueStrobe = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.32), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+  blueStrobe.position.set(0, -0.82, 0.8);
+  g.add(blueStrobe);
+
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfffbe0 }));
+  lamp.position.set(0, -0.86, 2.45);
+  g.add(lamp);
+
+  // Additive volumetric beam cone anchored at the searchlight lens
+  const coneGeo = new THREE.ConeGeometry(10.5, 32, 20, 1, true);
+  coneGeo.translate(0, -16, 0);
+  const coneMat = new THREE.MeshBasicMaterial({
+    color: 0xe6f6ff,
+    transparent: true,
+    opacity: 0.13,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const cone = new THREE.Mesh(coneGeo, coneMat);
+  cone.position.set(0, -0.9, 2.45);
+  g.add(cone);
+
+  // Ground pool disc managed separately in scene coordinates
+  const poolGeo = new THREE.CircleGeometry(10.5, 24);
+  poolGeo.rotateX(-Math.PI / 2);
+  const poolMat = new THREE.MeshBasicMaterial({
+    color: 0xfffbe0,
+    transparent: true,
+    opacity: 0.2,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const pool = new THREE.Mesh(poolGeo, poolMat);
+  pool.visible = false;
+
+  g.visible = false;
+  g.userData.mainRotor = mainRotor;
+  g.userData.tailRotor = tailRotor;
+  g.userData.siren = [redStrobe, blueStrobe];
+  g.userData.spotlightCone = cone;
+  g.userData.spotlightPool = pool;
+  g.userData.isChopper = true;
+  return g;
+}
 
 const lerpAngle = (a, b, t) => {
   const d = ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
@@ -299,6 +497,29 @@ export class PoliceController {
     this._aheadPos = new THREE.Vector3();
     this._spawnDir = new THREE.Vector3();
     this._roadDir = new THREE.Vector3();
+    this.chopper = null;
+    this.chopperPool = null;
+    this.chopperActive = false;
+    this.chopperAngle = 0;
+    this.chopperSweepTime = 0;
+    this.chopperSirenTimer = 0;
+    this.chopperSpotlightPos = new THREE.Vector3();
+    this.spotlightLocked = false;
+    this._lastSpotlightLocked = false;
+    this._chopperTarget = new THREE.Vector3();
+    this._chopperSpotGoal = new THREE.Vector3();
+    this._chopperBeamDir = new THREE.Vector3();
+    this._chopperUpAxis = new THREE.Vector3(0, -1, 0);
+  }
+
+  attachChopper(mesh, scene = null) {
+    this.chopper = mesh;
+    this.chopperPool = mesh?.userData?.spotlightPool || null;
+    if (this.chopper) this.chopper.visible = false;
+    if (this.chopperPool) {
+      this.chopperPool.visible = false;
+      if (scene && !this.chopperPool.parent) scene.add(this.chopperPool);
+    }
   }
 
   addUnit(mesh) {
@@ -338,7 +559,9 @@ export class PoliceController {
     aheadPos.x = clamp(aheadPos.x, -108, 108);
     aheadPos.z = clamp(aheadPos.z, -108, 108);
     const negDir = this._negDir.copy(safeDir).negate();
-    for (const unit of this.units) {
+    // Prefer armored SWAT van units for 4-5 star roadblocks
+    const orderedUnits = this.units.slice().sort((a, b) => (b.mesh?.userData?.isSwatVan ? 1 : 0) - (a.mesh?.userData?.isSwatVan ? 1 : 0));
+    for (const unit of orderedUnits) {
       if (unit.state === 'idle' || unit.state === 'cooldown') {
         unit.spawnNear(aheadPos, negDir, 'roadblock');
         unit.mesh.position.copy(aheadPos);
@@ -416,7 +639,16 @@ export class PoliceController {
         }
       }
       if (cooldownRemaining === 0) this.roadblockUnits = 0;
-      return { pursuitDistance: null, arrest: false, roadblocks: 0, anyLOS: false, performanceTier: tierInfo.tier };
+      this._updateChopper(dt, 0, realPos, searchPos);
+      return {
+        pursuitDistance: null,
+        arrest: false,
+        roadblocks: 0,
+        anyLOS: false,
+        spotlightLocked: false,
+        chopperActive: false,
+        performanceTier: tierInfo.tier,
+      };
     }
 
     let activeCount = 0;
@@ -520,16 +752,109 @@ export class PoliceController {
       unit.updateSiren(dt);
     }
 
+    this._updateChopper(dt, heatLevel, realPos, searchPos);
+
     return {
       pursuitDistance: closestDistance,
       arrest,
       roadblocks: this.roadblockUnits,
       anyLOS,
+      spotlightLocked: this.spotlightLocked,
+      chopperActive: this.chopperActive,
       performanceTier: tierInfo.tier,
     };
   }
 
-  setSearch(pos, radius) {
+  _updateChopper(dt, heatLevel, realPos, searchPos) {
+    const shouldFly = Boolean(this.chopper && heatLevel >= 5 && (searchPos || realPos));
+    if (!shouldFly) {
+      this.chopperActive = false;
+      this.spotlightLocked = false;
+      if (this.chopper) this.chopper.visible = false;
+      if (this.chopperPool) this.chopperPool.visible = false;
+      if (this._lastSpotlightLocked) {
+        this._lastSpotlightLocked = false;
+        eventBus.emit('pursuit:spotlightLock', { locked: false, level: heatLevel, distance: Infinity });
+      }
+      return;
+    }
+
+    const center = searchPos || realPos;
+    this.chopperActive = true;
+    this.chopperAngle = (this.chopperAngle + dt * 0.65) % (Math.PI * 2);
+    this.chopperSweepTime += dt;
+    this.chopperSirenTimer += dt;
+
+    const orbitRadius = 22;
+    const alt = 26;
+    this._chopperTarget.set(
+      clamp(center.x + Math.cos(this.chopperAngle) * orbitRadius, -112, 112),
+      alt,
+      clamp(center.z + Math.sin(this.chopperAngle) * orbitRadius, -112, 112),
+    );
+    if (!this.chopper.visible) {
+      this.chopper.position.copy(this._chopperTarget);
+      this.chopperSpotlightPos.set(center.x, 0.14, center.z);
+      this.chopper.visible = true;
+    } else {
+      const followT = 1 - Math.exp(-2.8 * dt);
+      this.chopper.position.lerp(this._chopperTarget, followT);
+    }
+
+    // Face tangent of orbit toward pursuit center
+    this.chopper.rotation.y = Math.atan2(center.x - this.chopper.position.x, center.z - this.chopper.position.z);
+    if (this.chopper.userData.mainRotor) this.chopper.userData.mainRotor.rotation.y += dt * 18;
+    if (this.chopper.userData.tailRotor) this.chopper.userData.tailRotor.rotation.x += dt * 26;
+    if (this.chopperSirenTimer > 0.16) {
+      this.chopperSirenTimer = 0;
+      const [red, blue] = this.chopper.userData.siren || [];
+      if (red && blue) {
+        red.visible = !red.visible;
+        blue.visible = !red.visible;
+      }
+    }
+
+    // Sweep spotlight around real position when near orbit center, otherwise around search center
+    const trackReal = realPos && Math.hypot(realPos.x - center.x, realPos.z - center.z) < 42;
+    const anchor = trackReal ? realPos : center;
+    const sweepX = Math.sin(this.chopperSweepTime * 0.95) * 6.5;
+    const sweepZ = Math.cos(this.chopperSweepTime * 0.62) * 5.2;
+    this._chopperSpotGoal.set(anchor.x + sweepX, 0.14, anchor.z + sweepZ);
+    this.chopperSpotlightPos.lerp(this._chopperSpotGoal, 1 - Math.exp(-3.4 * dt));
+
+    const cone = this.chopper.userData.spotlightCone;
+    if (cone) {
+      this._chopperBeamDir.set(
+        this.chopperSpotlightPos.x - this.chopper.position.x,
+        this.chopperSpotlightPos.y - (this.chopper.position.y - 0.9),
+        this.chopperSpotlightPos.z - this.chopper.position.z,
+      );
+      const beamLen = Math.max(8, this._chopperBeamDir.length());
+      cone.scale.set(1, beamLen / 32, 1);
+      // Transform world beam direction into chopper local space before orienting cone
+      const cosY = Math.cos(-this.chopper.rotation.y);
+      const sinY = Math.sin(-this.chopper.rotation.y);
+      const lx = this._chopperBeamDir.x * cosY - this._chopperBeamDir.z * sinY;
+      const lz = this._chopperBeamDir.x * sinY + this._chopperBeamDir.z * cosY;
+      this._chopperBeamDir.set(lx, this._chopperBeamDir.y, lz).normalize();
+      cone.quaternion.setFromUnitVectors(this._chopperUpAxis, this._chopperBeamDir);
+    }
+
+    if (this.chopperPool) {
+      this.chopperPool.visible = true;
+      this.chopperPool.position.set(this.chopperSpotlightPos.x, 0.14, this.chopperSpotlightPos.z);
+    }
+
+    const locked = Boolean(realPos && isPointInSpotlightCone(realPos, this.chopper.position, this.chopperSpotlightPos, 11.5));
+    this.spotlightLocked = locked;
+    if (locked !== this._lastSpotlightLocked) {
+      this._lastSpotlightLocked = locked;
+      const dist = realPos ? Math.hypot(realPos.x - this.chopperSpotlightPos.x, realPos.z - this.chopperSpotlightPos.z) : Infinity;
+      eventBus.emit('pursuit:spotlightLock', { locked, level: heatLevel, distance: Number(dist.toFixed(1)) });
+    }
+  }
+
+  setSearch(pos, _radius) {
     for (const unit of this.units) {
       if (unit.state !== 'idle' && unit.state !== 'roadblock') {
         unit.state = 'search';
@@ -551,6 +876,14 @@ export class PoliceController {
     for (const unit of this.units) unit.deactivate();
     this.roadblockUnits = 0;
     this.backupTimer = 0;
+    this.chopperActive = false;
+    this.spotlightLocked = false;
+    if (this.chopper) this.chopper.visible = false;
+    if (this.chopperPool) this.chopperPool.visible = false;
+    if (this._lastSpotlightLocked) {
+      this._lastSpotlightLocked = false;
+      eventBus.emit('pursuit:spotlightLock', { locked: false, level: 0, distance: Infinity });
+    }
   }
 
   getUnits() { return this.units; }

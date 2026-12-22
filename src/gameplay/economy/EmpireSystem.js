@@ -71,6 +71,72 @@ export const EMPIRE_FRONTS = Object.freeze({
   },
 });
 
+export function getEmpireMissionId(frontId, tier) {
+  const slug = String(frontId || '').replace(/^empire\./, '');
+  return `mission.empire.${slug}.t${tier}`;
+}
+
+export function buildEmpireAssetMissionDef(frontId, tier) {
+  const front = EMPIRE_FRONTS[frontId];
+  if (!front) return null;
+  const missionMeta = front.assetMissions.find((m) => m.tier === Number(tier));
+  if (!missionMeta) return null;
+  const fx = Number(front.position?.[0]) || 0;
+  const fz = Number(front.position?.[2]) || 0;
+  return {
+    id: getEmpireMissionId(front.id, missionMeta.tier),
+    title: missionMeta.title,
+    contactId: 'character.rico-vega',
+    contactName: front.name,
+    districtId: front.district,
+    contactPosition: [fx, 0, fz],
+    empireFrontId: front.id,
+    empireTargetTier: missionMeta.tier,
+    prerequisites: [],
+    heatOnStart: missionMeta.tier >= 3 ? 2 : 1,
+    timeLimitSeconds: 180,
+    objectives: [
+      missionMeta.tier === 2
+        ? {
+            id: 'obj.empire-1',
+            type: 'assassinate',
+            label: `Clear rival crew near ${front.name}`,
+            position: [fx + 18, 0, fz + 14],
+            targetHp: 140,
+            enemyCount: 3,
+            optional: false,
+          }
+        : {
+            id: 'obj.empire-1',
+            type: 'destroy-target',
+            label: `Wreck syndicate supply rig near ${front.name}`,
+            position: [fx + 22, 0, fz - 18],
+            targetHp: 220,
+            targetVehicleId: 'vehicle.flatbed',
+            optional: false,
+          },
+      {
+        id: 'obj.empire-2',
+        type: 'reach',
+        label: `Secure ${front.name} HQ`,
+        position: [fx, 0, fz],
+        optional: false,
+      },
+    ],
+    rewards: { cash: missionMeta.reward, reputation: missionMeta.tier >= 3 ? 6 : 4 },
+    failConditions: ['timer-expired', 'player-arrested', 'player-dead'],
+    retry: { allow: true, checkpointRestart: true },
+    introCopy: `${missionMeta.description} Complete this takeover to upgrade ${front.name} to Tier ${missionMeta.tier} free of charge.`,
+    completionCopy: `${front.name} upgraded to Tier ${missionMeta.tier}! Collected $${missionMeta.reward.toLocaleString('en-US')}.`,
+  };
+}
+
+export function resolveEmpireMissionById(missionId) {
+  const match = /^mission\.empire\.([a-z0-9-]+)\.t([23])$/.exec(String(missionId || ''));
+  if (!match) return null;
+  return buildEmpireAssetMissionDef(`empire.${match[1]}`, Number(match[2]));
+}
+
 export class EmpireSystem {
   constructor(economy = null) {
     this.economy = economy;
@@ -85,6 +151,20 @@ export class EmpireSystem {
       };
     }
     this.daysElapsed = 0;
+    this.suspendedFrontIds = new Set();
+    this.vaultMultiplierResolver = null;
+  }
+
+  setSuspendedFronts(frontIds) {
+    this.suspendedFrontIds = new Set(Array.isArray(frontIds) ? frontIds : []);
+  }
+
+  isFrontSuspended(id) {
+    return this.suspendedFrontIds.has(id);
+  }
+
+  setVaultMultiplierResolver(fn) {
+    this.vaultMultiplierResolver = typeof fn === 'function' ? fn : null;
   }
 
   getDefinitions() {
@@ -111,8 +191,10 @@ export class EmpireSystem {
     const def = this.getDefinition(id);
     const st = this.fronts[id];
     if (!def || !st || !st.owned) return 0;
+    if (this.suspendedFrontIds.has(id)) return 0;
     const mult = def.upgradeMultipliers[Math.max(0, Math.min(def.maxTier - 1, st.tier - 1))] || 1;
-    return Math.round(def.baseIncome * mult);
+    const factionMult = this.vaultMultiplierResolver ? (Number(this.vaultMultiplierResolver(id)) || 1) : 1;
+    return Math.round(def.baseIncome * mult * factionMult);
   }
 
   getTotalDailyIncome() {
@@ -153,7 +235,7 @@ export class EmpireSystem {
     return def.upgradeCosts[st.tier] || null;
   }
 
-  upgradeFront(id, { freeFromMission = false } = {}) {
+  upgradeFront(id, { freeFromMission = false, grantRewardCash = true } = {}) {
     const def = this.getDefinition(id);
     const st = this.fronts[id];
     if (!def || !st) return { success: false, reason: 'not_found' };
@@ -168,7 +250,7 @@ export class EmpireSystem {
     const missionDef = def.assetMissions.find((m) => m.tier === nextTier);
     if (missionDef && !st.completedAssetMissions.includes(missionDef.title)) {
       st.completedAssetMissions.push(missionDef.title);
-      if (freeFromMission && this.economy && missionDef.reward > 0) {
+      if (freeFromMission && grantRewardCash && this.economy && missionDef.reward > 0) {
         this.economy.addCash(missionDef.reward, `empire:mission:${id}:t${nextTier}`);
       }
     }
@@ -235,6 +317,7 @@ export class EmpireSystem {
         nextUpgradeCost: this.getNextUpgradeCost(def.id),
         nextAssetMission: nextMission,
         totalCollected: st.totalCollected || 0,
+        suspended: this.suspendedFrontIds.has(def.id),
       };
     });
   }

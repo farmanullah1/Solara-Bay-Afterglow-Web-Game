@@ -1,5 +1,6 @@
 import { audio } from '../audio/AudioSystem.js';
 import { eventBus } from '../app/EventBus.js';
+import { BlackjackEngine, BLACKJACK_PHASES, BLACKJACK_STAKES } from './BlackjackEngine.js';
 
 export const MINIGAME_DEFS = Object.freeze({
   arcade: {
@@ -23,16 +24,30 @@ export const MINIGAME_DEFS = Object.freeze({
     cost: 40,
     baseReward: 500,
   },
+  blackjack: {
+    id: 'blackjack',
+    title: 'NEON BLACKJACK 1985',
+    subtitle: 'Club Afterglow · Dealer stands on 17 · Blackjack pays 3:2',
+    cost: 0,
+    baseReward: 450,
+  },
 });
+
+export function shouldPauseForMiniGame(state) {
+  return Boolean(state && state.activeGame !== null && state.activeGame !== undefined);
+}
 
 export class MiniGameSystem {
   constructor(app = null) {
     this.app = app;
     this.activeGame = null;
+    this._priorPaused = false;
+    this._audioDucked = false;
     this.records = {
       arcadeHighScore: 0,
       rangeBestScore: 0,
       rcBestTime: null,
+      blackjackProfit: 0,
       plays: 0,
     };
 
@@ -44,6 +59,8 @@ export class MiniGameSystem {
     this._scoreEl = null;
     this._timerEl = null;
     this._closeBtn = null;
+    this._bjControlsEl = null;
+    this._dealerTimer = null;
 
     this._raf = null;
     this._lastTs = 0;
@@ -85,8 +102,9 @@ export class MiniGameSystem {
         </div>
       </div>
       <div class="minigame-stage">
-        <canvas id="minigame-canvas" width="640" height="380"></canvas>
+        <canvas id="minigame-canvas" width="640" height="380" aria-label="Interactive mini-game canvas"></canvas>
       </div>
+      <div id="minigame-bj-controls" class="minigame-bj-controls hidden" role="group" aria-label="Blackjack actions"></div>
     `;
     document.body.appendChild(overlay);
     this._overlayEl = overlay;
@@ -97,11 +115,130 @@ export class MiniGameSystem {
     this._scoreEl = overlay.querySelector('#minigame-score');
     this._timerEl = overlay.querySelector('#minigame-timer');
     this._closeBtn = overlay.querySelector('#minigame-close');
+    this._bjControlsEl = overlay.querySelector('#minigame-bj-controls');
     if (this._closeBtn) {
       this._closeBtn.addEventListener('click', () => this.stop(false));
     }
     if (this._canvas) {
       this._canvas.addEventListener('mousedown', this._onCanvasClick);
+    }
+  }
+
+  _clearDealerTimer() {
+    if (this._dealerTimer && typeof window !== 'undefined' && typeof window.clearTimeout === 'function') {
+      window.clearTimeout(this._dealerTimer);
+    }
+    this._dealerTimer = null;
+  }
+
+  _syncBlackjackControls() {
+    const host = this._bjControlsEl;
+    if (!host) return;
+    if (this.activeGame !== 'blackjack' || !this._state?.engine) {
+      host.classList.add('hidden');
+      host.innerHTML = '';
+      return;
+    }
+    const eng = this._state.engine;
+    const snap = eng.getSnapshot();
+    const cash = this.app?.economy ? this.app.economy.getCash() : 9999;
+    host.classList.remove('hidden');
+    host.innerHTML = '';
+
+    const makeBtn = (label, primary, disabled, onClick, extraClass = '', pressed = null) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `${primary ? 'btn-primary' : 'btn-secondary'}${extraClass ? ` ${extraClass}` : ''}`;
+      btn.textContent = label;
+      btn.disabled = Boolean(disabled);
+      if (pressed !== null) {
+        btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+        btn.dataset.active = pressed ? 'true' : 'false';
+      }
+      btn.addEventListener('click', onClick);
+      host.appendChild(btn);
+    };
+
+    if (snap.phase === BLACKJACK_PHASES.BETTING || snap.phase === BLACKJACK_PHASES.ROUND_RESULT) {
+      for (const stake of BLACKJACK_STAKES) {
+        const selected = snap.stake === stake;
+        makeBtn(`$${stake}`, selected, cash < stake, () => {
+          eng.setStake(stake);
+          this._syncBlackjackControls();
+        }, 'minigame-bj-stake', selected);
+      }
+      const dealLabel = snap.phase === BLACKJACK_PHASES.ROUND_RESULT ? 'Play Again' : 'Deal';
+      makeBtn(dealLabel, true, cash < snap.stake, () => {
+        if (this.app?.economy) {
+          if (!this.app.economy.spendCash(snap.stake, 'blackjack:bet')) {
+            this.app.hud?.toast?.(`NEED $${snap.stake} TO DEAL`);
+            return;
+          }
+          if (this.app.playerState) this.app.playerState.cash = this.app.economy.getCash();
+        }
+        eng.deal();
+        audio.playBeep(640, 'triangle', 0.08);
+        this._handleBlackjackPostAction();
+      });
+      makeBtn('Exit', false, false, () => this.stop(false));
+    } else if (snap.phase === BLACKJACK_PHASES.PLAYER_TURN) {
+      makeBtn('Hit', true, false, () => {
+        eng.hit();
+        audio.playBeep(720, 'triangle', 0.06);
+        this._handleBlackjackPostAction();
+      });
+      makeBtn('Stand', false, false, () => {
+        eng.stand();
+        this._handleBlackjackPostAction();
+      });
+      makeBtn('Double', false, !snap.canDouble || cash < snap.stake, () => {
+        if (this.app?.economy) {
+          if (!this.app.economy.spendCash(snap.stake, 'blackjack:double')) return;
+          if (this.app.playerState) this.app.playerState.cash = this.app.economy.getCash();
+        }
+        eng.doubleDown();
+        audio.playBeep(520, 'triangle', 0.09);
+        this._handleBlackjackPostAction();
+      });
+    } else if (snap.phase === BLACKJACK_PHASES.DEALER_TURN) {
+      const waitLabel = document.createElement('span');
+      waitLabel.className = 'minigame-bj-wait';
+      waitLabel.textContent = 'Dealer drawing...';
+      host.appendChild(waitLabel);
+    }
+  }
+
+  _handleBlackjackPostAction() {
+    if (this.activeGame !== 'blackjack' || !this._state?.engine) return;
+    const eng = this._state.engine;
+    const snap = eng.getSnapshot();
+    this._syncBlackjackControls();
+
+    if (snap.phase === BLACKJACK_PHASES.DEALER_TURN) {
+      this._clearDealerTimer();
+      if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+        this._dealerTimer = window.setTimeout(() => {
+          this._dealerTimer = null;
+          if (this.activeGame !== 'blackjack' || !this._state?.engine) return;
+          eng.stepDealer();
+          audio.playBeep(580, 'triangle', 0.06);
+          this._handleBlackjackPostAction();
+        }, 550);
+      }
+      return;
+    }
+
+    if (snap.phase === BLACKJACK_PHASES.ROUND_RESULT && snap.result) {
+      this._clearDealerTimer();
+      if (snap.result.payout > 0 && this.app?.economy) {
+        this.app.economy.addCash(snap.result.payout, 'blackjack:payout');
+        if (this.app.playerState) this.app.playerState.cash = this.app.economy.getCash();
+      }
+      this.records.blackjackProfit = Number(this.records.blackjackProfit || 0) + snap.result.net;
+      this._state.score = this.records.blackjackProfit;
+      if (snap.result.net > 0) audio.playBeep(880, 'triangle', 0.14);
+      else if (snap.result.net < 0) audio.playBeep(240, 'sawtooth', 0.12);
+      this._syncBlackjackControls();
     }
   }
 
@@ -133,6 +270,7 @@ export class MiniGameSystem {
       if (this._titleEl) this._titleEl.textContent = def.title;
       if (this._subEl) this._subEl.textContent = def.subtitle;
       if (this._overlayEl) this._overlayEl.classList.remove('hidden');
+      this._syncBlackjackControls();
       if (typeof window !== 'undefined') {
         window.addEventListener('keydown', this._onKeyDown);
         window.addEventListener('keyup', this._onKeyUp);
@@ -141,8 +279,16 @@ export class MiniGameSystem {
       this._loop(this._lastTs);
     }
 
+    this._priorPaused = Boolean(this.app?.paused);
     if (this.app) {
       this.app.paused = true;
+      if (this.app.audioManager && typeof this.app.audioManager.duck === 'function') {
+        this.app.audioManager.duck('worldSfx', 0.2, 0.2);
+        this.app.audioManager.duck('vehicle', 0.2, 0.2);
+        this.app.audioManager.duck('radio', 0.2, 0.2);
+        this._audioDucked = true;
+      }
+      eventBus.emit('game:paused', { paused: true, reason: 'minigame' });
     }
     audio.playBeep(740, 'triangle', 0.12);
     eventBus.emit('minigame:started', { gameId });
@@ -203,6 +349,11 @@ export class MiniGameSystem {
         carSpeed: 0,
         gateIndex: 0,
         gates,
+      };
+    } else if (gameId === 'blackjack') {
+      this._state = {
+        score: this.records.blackjackProfit || 0,
+        engine: new BlackjackEngine(50),
       };
     }
   }
@@ -373,6 +524,12 @@ export class MiniGameSystem {
     if (!this._ctx || !this._state) return;
     const ctx = this._ctx;
     const st = this._state;
+
+    if (this.activeGame === 'blackjack' && st.engine) {
+      this._drawBlackjack(ctx, st.engine.getSnapshot());
+      return;
+    }
+
     ctx.fillStyle = '#0e071a';
     ctx.fillRect(0, 0, 640, 380);
 
@@ -465,6 +622,100 @@ export class MiniGameSystem {
     }
   }
 
+  _drawBlackjack(ctx, snap) {
+    // Authentic emerald-slate casino felt table with subtle radial vignette
+    const grad = ctx.createRadialGradient(320, 175, 40, 320, 190, 360);
+    grad.addColorStop(0, '#11503f');
+    grad.addColorStop(1, '#0b3b2e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 640, 380);
+
+    // Table brass trim rail
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(14, 14, 612, 352);
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(24, 24, 592, 332);
+
+    const drawCard = (x, y, card, faceDown = false) => {
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.38)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 4;
+      ctx.fillStyle = faceDown ? '#1e293b' : '#f8fafc';
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, 68, 98, 7);
+      else ctx.rect(x, y, 68, 98);
+      ctx.fill();
+      ctx.restore();
+
+      if (faceDown) {
+        ctx.strokeStyle = '#d4af37';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 6, y + 6, 56, 86);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x + 12, y + 12, 44, 74);
+        return;
+      }
+
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, 68, 98);
+      ctx.fillStyle = card.red ? '#dc2626' : '#0f172a';
+      ctx.font = '700 18px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(card.rank, x + 8, y + 22);
+      ctx.font = '700 30px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(card.suit, x + 34, y + 60);
+      ctx.font = '700 15px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(card.rank, x + 60, y + 90);
+    };
+
+    // Dealer row
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    const dealerLabel = snap.hideDealerHoleCard
+      ? 'DEALER'
+      : `DEALER · ${snap.dealerScore.total}${snap.dealerScore.isBust ? ' BUST' : ''}`;
+    ctx.fillText(dealerLabel, 320, 48);
+
+    const dStartX = 320 - (snap.dealerHand.length * 78 - 10) / 2;
+    snap.dealerHand.forEach((card, i) => {
+      drawCard(dStartX + i * 78, 60, card, snap.hideDealerHoleCard && i === 1);
+    });
+
+    // Center rule text / outcome banner
+    ctx.fillStyle = snap.result
+      ? (snap.result.net > 0 ? '#fde047' : (snap.result.net < 0 ? '#fca5a5' : '#f8fafc'))
+      : 'rgba(248, 250, 252, 0.72)';
+    ctx.font = snap.result ? '800 20px system-ui, sans-serif' : '600 13px system-ui, sans-serif';
+    const centerMsg = snap.result
+      ? `${snap.result.label} (${snap.result.net >= 0 ? '+' : ''}$${snap.result.net})`
+      : (snap.phase === BLACKJACK_PHASES.BETTING ? 'Choose a stake and press Deal' : 'BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON 17');
+    ctx.fillText(centerMsg, 320, 198);
+
+    // Player row
+    const pStartX = 320 - (snap.playerHand.length * 78 - 10) / 2;
+    snap.playerHand.forEach((card, i) => {
+      drawCard(pStartX + i * 78, 224, card, false);
+    });
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '700 13px system-ui, sans-serif';
+    const playerLabel = snap.playerHand.length === 0
+      ? `BET $${snap.stake}`
+      : `YOU · ${snap.playerScore.total}${snap.playerScore.isSoft ? ' (SOFT)' : ''}${snap.playerScore.isBust ? ' BUST' : ''} · BET $${snap.stake * (snap.doubled ? 2 : 1)}`;
+    ctx.fillText(playerLabel, 320, 346);
+
+    const cash = this.app?.economy ? this.app.economy.getCash() : 0;
+    const profit = Number(this.records.blackjackProfit || 0);
+    if (this._scoreEl) this._scoreEl.textContent = `BANK $${cash} · P/L ${profit >= 0 ? '+' : ''}$${profit}`;
+    if (this._timerEl) this._timerEl.textContent = `STAKE $${snap.stake * (snap.doubled ? 2 : 1)}`;
+  }
+
   _loop(ts) {
     if (!this.activeGame) return;
     const dt = (ts - this._lastTs) / 1000;
@@ -511,6 +762,11 @@ export class MiniGameSystem {
       }
     }
 
+    this._clearDealerTimer();
+    if (this._bjControlsEl) {
+      this._bjControlsEl.classList.add('hidden');
+      this._bjControlsEl.innerHTML = '';
+    }
     if (this._raf && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
       window.cancelAnimationFrame(this._raf);
       this._raf = null;
@@ -525,7 +781,15 @@ export class MiniGameSystem {
     this.activeGame = null;
     this._state = null;
     if (this.app) {
-      this.app.paused = false;
+      const nextPaused = Boolean(this._priorPaused);
+      this.app.paused = nextPaused;
+      if (this._audioDucked && this.app.audioManager && typeof this.app.audioManager.duck === 'function') {
+        this.app.audioManager.duck('worldSfx', 1.0, 0.25);
+        this.app.audioManager.duck('vehicle', 1.0, 0.25);
+        this.app.audioManager.duck('radio', 1.0, 0.25);
+        this._audioDucked = false;
+      }
+      eventBus.emit('game:paused', { paused: nextPaused, reason: 'minigame' });
     }
     if (awardPayout && payout > 0) {
       this.app?.hud?.toast?.(`${def.title} · WON $${payout}`);
@@ -535,6 +799,10 @@ export class MiniGameSystem {
     const result = { gameId, score: st.score || 0, payout, records: this.getRecords() };
     eventBus.emit('minigame:completed', result);
     return result;
+  }
+
+  end(awardPayout = false) {
+    return this.stop(awardPayout);
   }
 
   toSaveData() {
@@ -550,6 +818,7 @@ export class MiniGameSystem {
       arcadeHighScore: Number.isFinite(r.arcadeHighScore) ? Math.max(0, Math.round(r.arcadeHighScore)) : 0,
       rangeBestScore: Number.isFinite(r.rangeBestScore) ? Math.max(0, Math.round(r.rangeBestScore)) : 0,
       rcBestTime: Number.isFinite(r.rcBestTime) ? Math.max(0, Number(r.rcBestTime)) : null,
+      blackjackProfit: Number.isFinite(r.blackjackProfit) ? Math.round(r.blackjackProfit) : 0,
       plays: Number.isFinite(r.plays) ? Math.max(0, Math.round(r.plays)) : 0,
     };
   }

@@ -1,9 +1,89 @@
 import { audio } from './AudioSystem.js';
+import { eventBus } from '../app/EventBus.js';
 import { readJsonPref, writeJsonPref } from '../persistence/SaveManager.js';
 import {
   getMusic, getRadio, getAmbience, getPreset, getFootstepProfile, getReverbZone,
-  audioCatalog,
+  audioCatalog, RADIO_STATION_LABELS,
 } from '../data/audio/audio-catalog.js';
+
+export const RADIO_FREQUENCIES = Object.freeze({
+  none: 'OFF',
+  'radio.wave-85': '85.5 FM',
+  'radio.sunset-shred': '104.3 FM',
+  'radio.mirage-beat': '98.1 FM',
+  'radio.fuego-107': '107.7 FM',
+  'radio.solara-fm': '85.5 FM',
+  'radio.marina-waves': '107.7 FM',
+  'radio.coastal-rock': '104.3 FM',
+});
+
+export function getRadioStationMeta(stationId = 'none') {
+  const id = stationId || 'none';
+  if (id === 'none') {
+    return { stationId: 'none', label: 'OFF', frequency: 'OFF', segmentTitle: 'RADIO OFF' };
+  }
+  const def = getRadio(id);
+  const label = RADIO_STATION_LABELS[id] || def?.name?.toUpperCase() || id.toUpperCase();
+  const frequency = RADIO_FREQUENCIES[id] || 'FM';
+  const segmentTitle = def?.dj ? `${def.dj} LIVE` : (def?.genre ? def.genre.toUpperCase() : '1985 BROADCAST');
+  return { stationId: id, label, frequency, segmentTitle };
+}
+
+export const DJ_NEWS_COOLDOWN_MS = 45000;
+const DJ_BY_STATION = Object.freeze({
+  'radio.wave-85': 'DJ RICO',
+  'radio.sunset-shred': 'SKIP BLAZE',
+  'radio.mirage-beat': 'VERA VOLT',
+  'radio.fuego-107': 'DJ SOL',
+});
+
+export function selectDjNewsFlash(trigger, payload = {}, stationId = 'radio.wave-85') {
+  const id = stationId && stationId !== 'none' ? stationId : 'radio.wave-85';
+  const dj = DJ_BY_STATION[id] || 'DJ RICO';
+  if (trigger === 'wanted:changed') {
+    const level = Number(payload?.level || 0);
+    if (level < 3) return null;
+    if (level >= 5) {
+      return {
+        trigger,
+        stationId: id,
+        headline: 'BREAKING · CHOPPER DISPATCHED',
+        text: `${dj}: Code five across Palm Mirage! Police Interceptor Chopper is sweeping the neon strip.`,
+        duration: 5.4,
+      };
+    }
+    return {
+      trigger,
+      stationId: id,
+      headline: `TRAFFIC ALERT · ${level}-STAR CHASE`,
+      text: `${dj}: Units converging near downtown—keep it off the boardwalk if you want clean fenders.`,
+      duration: 4.8,
+    };
+  }
+  if (trigger === 'mission:completed') {
+    const reward = Number(payload?.reward || 0);
+    const title = String(payload?.title || 'a midnight run').trim();
+    return {
+      trigger,
+      stationId: id,
+      headline: 'STREET WIRE · BIG SCORE',
+      text: `${dj}: Word on Ocean Drive says someone just cleared ${title}${reward > 0 ? ` for $${reward}` : ''}.`,
+      duration: 4.8,
+    };
+  }
+  if (trigger === 'dyno:completed') {
+    const sec = Number(payload?.timeSec || 0);
+    const timeLabel = sec > 0 ? `${sec.toFixed(2)}s` : 'a blistering pass';
+    return {
+      trigger,
+      stationId: id,
+      headline: 'MARINA STRIP · NEW DYNO TIME',
+      text: `${dj}: Sal’s Auto Works just clocked ${timeLabel} on the quarter-mile tarmac!`,
+      duration: 4.5,
+    };
+  }
+  return null;
+}
 
 const AudioCtx = typeof window !== 'undefined'
   ? (window.AudioContext || window.webkitAudioContext)
@@ -82,6 +162,7 @@ function buildImpulseResponse(audioCtx, duration = 0.65, decay = 2.0) {
 
 const CANONICAL_BUS = (id) => (id === 'sfx' ? 'worldSfx' : id);
 
+// FIXME(audio-assets): see agent.md §9 — Radio and music cues use procedural Web Audio synth stems rather than external licensed OGG/MP3 station tracks.
 export class AudioManager {
   constructor() {
     this.enabled = true;
@@ -144,6 +225,9 @@ export class AudioManager {
     this._gullCooldown = 2.5;
     this._sirenCooldown = 7.0;
     this._onSubtitleCue = null;
+    this._newsCooldownUntil = 0;
+    this._newsUnsubs = [];
+    this._newsBus = null;
 
     if (ctx && typeof ctx.createGain === 'function') {
       this.masterGain = ctx.createGain();
@@ -207,6 +291,51 @@ export class AudioManager {
 
   setSubtitleListener(cb) {
     this._onSubtitleCue = typeof cb === 'function' ? cb : null;
+  }
+
+  triggerReactiveNews(trigger, payload = {}, onFlash = null, nowMs = Date.now()) {
+    if (!this.currentRadio || this.currentRadio === 'none') return null;
+    if (nowMs < this._newsCooldownUntil) return null;
+    const flash = selectDjNewsFlash(trigger, payload, this.currentRadio);
+    if (!flash) return null;
+    this._newsCooldownUntil = nowMs + DJ_NEWS_COOLDOWN_MS;
+    if (this._newsBus && typeof this._newsBus.emit === 'function') {
+      this._newsBus.emit('radio:newsFlash', flash);
+    }
+    if (this._onSubtitleCue) {
+      this._onSubtitleCue({
+        speaker: DJ_BY_STATION[flash.stationId] || 'DJ RICO',
+        text: flash.text,
+        duration: flash.duration,
+        source: 'radio',
+        kind: 'news',
+      });
+    }
+    if (typeof onFlash === 'function') onFlash(flash);
+    return flash;
+  }
+
+  attachReactiveNewsListeners(bus = eventBus, onFlash = null) {
+    this.disposeReactiveNewsListeners();
+    if (!bus || typeof bus.on !== 'function') return;
+    this._newsBus = bus;
+    const triggers = ['wanted:changed', 'mission:completed', 'dyno:completed'];
+    for (const trig of triggers) {
+      const unsub = bus.on(trig, (payload) => {
+        this.triggerReactiveNews(trig, payload, onFlash);
+      });
+      if (typeof unsub === 'function') this._newsUnsubs.push(unsub);
+    }
+  }
+
+  disposeReactiveNewsListeners() {
+    if (Array.isArray(this._newsUnsubs)) {
+      for (const unsub of this._newsUnsubs) {
+        try { unsub(); } catch { /* ignore cleanup error */ }
+      }
+      this._newsUnsubs = [];
+    }
+    this._newsBus = null;
   }
 
   _syncMasterPlaybackState() {
@@ -477,19 +606,21 @@ export class AudioManager {
   }
 
   // ---- Gunshots & Crowd voices ----
-  playGunshot3D(weaponId, position) {
+  playGunshot3D(weaponId, position, { suppressed = false } = {}) {
     const launcher = weaponId === 'weapon.launcher';
     const heavy = weaponId === 'weapon.marksman-rifle' || weaponId === 'weapon.shotgun' || launcher;
     const rapid = weaponId === 'weapon.compact-smg' || weaponId === 'weapon.assault-rifle';
+    const baseFreq = launcher ? 78 : (heavy ? 125 : (rapid ? 215 : 175));
+    const baseVol = launcher ? 0.30 : (heavy ? 0.22 : 0.16);
     this.playSpatial3D('worldSfx', position, {
-      freq: launcher ? 78 : (heavy ? 125 : (rapid ? 215 : 175)),
-      endFreq: launcher ? 28 : 48,
-      type: 'sawtooth',
-      duration: launcher ? 0.36 : (heavy ? 0.22 : 0.12),
-      volume: launcher ? 0.30 : (heavy ? 0.22 : 0.16),
-      noise: true,
-      refDistance: 10,
-      maxDistance: 110,
+      freq: suppressed ? baseFreq * 0.72 : baseFreq,
+      endFreq: launcher ? 28 : (suppressed ? 62 : 48),
+      type: suppressed ? 'triangle' : 'sawtooth',
+      duration: suppressed ? 0.08 : (launcher ? 0.36 : (heavy ? 0.22 : 0.12)),
+      volume: suppressed ? baseVol * 0.42 : baseVol,
+      noise: !suppressed,
+      refDistance: suppressed ? 6 : 10,
+      maxDistance: suppressed ? 44 : 110,
     });
   }
 
@@ -601,9 +732,11 @@ export class AudioManager {
 
   // ---- Radio + Subtitled DJ Cues ----
   playRadio(stationId) {
-    if (!this.enabled) return;
     const def = getRadio(stationId);
     if (!def) return;
+    const meta = getRadioStationMeta(stationId);
+    eventBus.emit('radio:changed', meta);
+    if (!this.enabled) return;
     this.stopRadio();
     this.currentRadio = def;
     this.radioMelody = generateMelody(def.baseNote, def.genre, 16);
@@ -707,6 +840,7 @@ export class AudioManager {
     if (stationId === 'none' || stationId === null) {
       this.stopRadio();
       this.currentRadio = null;
+      eventBus.emit('radio:changed', getRadioStationMeta('none'));
       return;
     }
     this.playRadio(stationId);

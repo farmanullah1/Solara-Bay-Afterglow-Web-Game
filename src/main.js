@@ -33,9 +33,11 @@ const ui = {
   startButton: $('start-button'),
   pauseButton: $('pause-button'),
   resumeButton: $('resume-button'),
+  pausePhoneButton: $('pause-phone-button'),
   pauseMapButton: $('pause-map-button'),
   pauseActivitiesButton: $('pause-activities-button'),
   pauseSettingsButton: $('pause-settings-button'),
+  pauseQuickloadButton: $('pause-quickload-button'),
   pauseDiagButton: $('pause-diag-button'),
   saveButton: $('save-button'),
   continueButton: $('continue-button'),
@@ -88,6 +90,7 @@ const ui = {
   dialogueText: $('dialogue-text'),
   dialogueContinue: $('dialogue-continue'),
   mapScreen: $('map-screen'),
+  mapFilters: $('map-filters'),
   mapCanvas: $('map-canvas'),
   mapCloseButton: $('map-close-button'),
   mapCenterButton: $('map-center-button'),
@@ -235,15 +238,27 @@ const ui = {
   phoneScreen: $('phone-screen'),
   phoneCloseButton: $('phone-close-button'),
   phoneCash: $('phone-cash'),
+  phoneLcdHeader: $('phone-lcd-header'),
+  phoneLcdSignal: $('phone-lcd-signal'),
+  phoneLcdBattery: $('phone-lcd-battery'),
+  phoneLcdDistrict: $('phone-lcd-district'),
+  phoneLcdVault: $('phone-lcd-vault'),
   phoneTabContacts: $('phone-tab-contacts'),
   phoneTabEmpire: $('phone-tab-empire'),
   phoneTabActivities: $('phone-tab-activities'),
   phoneTabStats: $('phone-tab-stats'),
   phoneContent: $('phone-content'),
+  stereoBanner: $('stereo-banner'),
+  stereoFreq: $('stereo-freq'),
+  stereoStation: $('stereo-station'),
+  stereoSegment: $('stereo-segment'),
+  dynoTrialHud: $('dyno-trial-hud'),
+  onboardingHint: $('onboarding-hint'),
   missionTargetBar: $('mission-target-bar'),
   missionTargetLabel: $('mission-target-label'),
   missionTargetFill: $('mission-target-fill'),
   selectRetroFilter: $('select-retro-filter'),
+  selectVisualMood: $('select-visual-mood'),
   exportSaveButton: $('export-save-button'),
   exportDiagButton: $('export-diag-button'),
 };
@@ -262,7 +277,7 @@ app.subtitleOverlay = subtitleOverlay;
 app.focusManager = focusManager;
 
 app.init().catch((err) => {
-  console.error('Solara Bay failed to initialize:', err);
+  console.error('Palm Mirage failed to initialize:', err);
   errorLog.push({ time: new Date().toISOString(), type: 'init', message: err?.message || String(err) });
   const loading = $('loading-screen');
   if (loading) {

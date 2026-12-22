@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import { getWeapon, equipmentCatalog } from '../../data/combat/equipment-catalog.js';
 
 export class MeleeComboSystem {
@@ -153,7 +152,7 @@ export class MeleeComboSystem {
     this.inputQueued = false;
   }
 
-  interruptCombo(reason = 'interrupted') {
+  interruptCombo(_reason = 'interrupted') {
     if (!this.isInCombo) return;
 
     const meleeConfig = equipmentCatalog.combat.melee;

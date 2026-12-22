@@ -121,7 +121,7 @@ export const shopCatalog = {
   safehouses: {
     'safehouse.marina-loft': {
       id: 'safehouse.marina-loft',
-      name: 'Marina Loft',
+      name: 'Ocean Mirage Loft',
       position: [-110, 0, 30],
       cost: 5000,
       description: 'Waterfront loft above the marina shops. Quick access to the docks.',
@@ -143,14 +143,22 @@ export const shopCatalog = {
       description: 'High-rise penthouse overlooking Neon Heights. Premium save point.',
       unlocks: ['save.anywhere', 'fast.travel', 'vehicle.storage'],
     },
+    'safehouse.coral-villa': {
+      id: 'safehouse.coral-villa',
+      name: 'Coral Keys Stilt Villa',
+      position: [-196, 1.8, 36],
+      cost: 11000,
+      description: 'Timber stilt villa on Pelican Sandbar with a private eastern boat slip.',
+      unlocks: ['save.anywhere', 'fast.travel', 'boat.slip'],
+    },
   },
 
   // Food, drinks & medical supplies
   foodItems: [
     { id: 'food.espresso', name: 'Cuban Espresso', cost: 25, heal: 20, stamina: 25, description: 'Quick pick-me-up at the Marina counter (+20 Health, +25 Stamina).' },
-    { id: 'food.coastal-taco', name: 'Solara Fish Taco', cost: 55, heal: 40, stamina: 15, description: 'Fresh boardwalk grill plate (+40 Health).' },
+    { id: 'food.coastal-taco', name: 'Mirage Fish Taco', cost: 55, heal: 40, stamina: 15, description: 'Fresh boardwalk grill plate (+40 Health).' },
     { id: 'food.medkit', name: 'Clinic Field Kit', cost: 140, heal: 80, stamina: 0, description: 'Medical trauma dressing (+80 Health).' },
-    { id: 'food.full-checkup', name: 'Solara Clinic Checkup', cost: 220, heal: 100, stamina: 100, description: 'Full recovery service (+100 Health & Stamina).' },
+    { id: 'food.full-checkup', name: 'Mirage Clinic Checkup', cost: 220, heal: 100, stamina: 100, description: 'Full recovery service (+100 Health & Stamina).' },
   ],
 
   // Reputation factions

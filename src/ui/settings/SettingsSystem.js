@@ -1,9 +1,43 @@
 import { setManagedTextureAnisotropy } from '../../engine/ProceduralTextures.js';
+import { VISUAL_MOOD_IDS, VISUAL_MOODS } from '../../engine/DayNightSystem.js';
 import { REBINDABLE_ACTIONS, formatKeyCode } from '../../app/InputManager.js';
 import { readClientPref, removeClientPref, readJsonPref, writeJsonPref } from '../../persistence/SaveManager.js';
+import { BRAND } from '../../data/brand.js';
 
 export const SETTINGS_STORAGE_KEY = 'solara-bay-settings-v2';
 export const SAFE_MODE_STORAGE_KEY = 'solara-bay-safe-mode-v1';
+
+export const CONTROLS_CARD_DEFS = Object.freeze([
+  { action: 'move_forward', label: 'Move', keyFallback: 'W/A/S/D', gamepad: 'L-Stick' },
+  { action: 'interact', label: 'Interact', keyFallback: 'E', gamepad: 'X / Square' },
+  { action: 'vehicle', label: 'Vehicle', keyFallback: 'F', gamepad: 'Y / Triangle' },
+  { action: null, label: 'Weapon Wheel', keyFallback: 'Tab / Hold Q', gamepad: 'LB / L1' },
+  { action: 'phone', label: 'Phone', keyFallback: 'N', gamepad: 'D-Up' },
+  { action: 'radio', label: 'Radio', keyFallback: 'B', gamepad: 'D-Right' },
+  { action: 'cover', label: 'Cover', keyFallback: 'G', gamepad: 'RB / R1' },
+  { action: 'map', label: 'Map', keyFallback: 'M', gamepad: 'View' },
+  { action: 'dodge', label: 'Dodge', keyFallback: 'L-Ctrl', gamepad: 'B / Circle' },
+  { action: 'reload', label: 'Reload', keyFallback: 'R', gamepad: 'A / Cross' },
+]);
+
+export function buildControlsCardRows(input = null) {
+  return CONTROLS_CARD_DEFS.map((def) => {
+    let keyText = def.keyFallback;
+    if (def.action && input && typeof input.getBinding === 'function') {
+      const bound = input.getBinding(def.action);
+      if (bound) {
+        keyText = def.action === 'move_forward'
+          ? `${formatKeyCode(bound)}/${formatKeyCode(input.getBinding('move_left') || 'KeyA')}/${formatKeyCode(input.getBinding('move_backward') || 'KeyS')}/${formatKeyCode(input.getBinding('move_right') || 'KeyD')}`
+          : formatKeyCode(bound);
+      }
+    }
+    return {
+      label: def.label,
+      key: keyText,
+      gamepad: def.gamepad,
+    };
+  });
+}
 
 export const QUALITY_PRESETS = {
   low: {
@@ -135,6 +169,7 @@ export class SettingsSystem {
       keybindings: null,
       visualIntensity: 100,
       retroFilter: 'full',
+      visualMood: 'postcard',
     };
     this._listeningAction = null;
 
@@ -371,6 +406,12 @@ export class SettingsSystem {
     on(this.ui.selectRetroFilter, 'change', (e) => {
       this.settings.retroFilter = ['full', 'subtle', 'off'].includes(e.target.value) ? e.target.value : 'full';
       this._applyRetroFilter();
+      this.save();
+    });
+
+    on(this.ui.selectVisualMood, 'change', (e) => {
+      this.settings.visualMood = VISUAL_MOOD_IDS.includes(e.target.value) ? e.target.value : 'postcard';
+      this._applyVisualMood();
       this.save();
     });
 
@@ -633,6 +674,7 @@ export class SettingsSystem {
     if (this.ui.toggleDof) this.ui.toggleDof.checked = Boolean(s.dofEnabled);
     if (this.ui.toggleTelemetryHud) this.ui.toggleTelemetryHud.checked = Boolean(s.telemetryHud);
     if (this.ui.selectRetroFilter) this.ui.selectRetroFilter.value = s.retroFilter || 'full';
+    if (this.ui.selectVisualMood) this.ui.selectVisualMood.value = VISUAL_MOOD_IDS.includes(s.visualMood) ? s.visualMood : 'postcard';
 
     if (this.ui.sliderVolumeMaster) this.ui.sliderVolumeMaster.value = String(s.volumeMaster ?? 100);
     if (this.ui.settingVolumeMaster) this.ui.settingVolumeMaster.textContent = `${s.volumeMaster ?? 100}%`;
@@ -719,9 +761,9 @@ export class SettingsSystem {
       : null;
 
     const diag = {
-      app: 'Solara Bay: Afterglow',
+      app: BRAND.title,
       version: '0.1.0',
-      buildHash: snapshot?.buildHash || 'sb-afterglow-v6-0.1.0',
+      buildHash: snapshot?.buildHash || 'pm-vice85-v6-0.1.0',
       timestamp: new Date().toISOString(),
       telemetry: snapshot,
       settings: this.settings,
@@ -731,7 +773,7 @@ export class SettingsSystem {
         ? [...window.__solaraErrorLog]
         : [],
     };
-    this._downloadJson('solara-bay-diagnostics.json', diag);
+    this._downloadJson('palm-mirage-diagnostics.json', diag);
     if (this.app && this.app.hud) this.app.hud.toast('DIAGNOSTICS EXPORTED');
     return diag;
   }
@@ -763,12 +805,25 @@ export class SettingsSystem {
     this._applyKeybindings();
     this._applyVisualIntensity();
     this._applyRetroFilter();
+    this._applyVisualMood();
   }
 
   _applyRetroFilter() {
     if (typeof document !== 'undefined' && document.body && document.body.dataset) {
       document.body.dataset.retroFilter = this.settings.retroFilter || 'full';
     }
+  }
+
+  _applyVisualMood() {
+    const moodId = VISUAL_MOOD_IDS.includes(this.settings.visualMood) ? this.settings.visualMood : 'postcard';
+    this.settings.visualMood = moodId;
+    if (this.app?.dayNight?.setVisualMood) {
+      this.app.dayNight.setVisualMood(moodId);
+    }
+    if (typeof document !== 'undefined' && document.body && document.body.dataset) {
+      document.body.dataset.visualMood = moodId;
+    }
+    this._applyNeonIntensity();
   }
 
   _applyAdsMode() {
@@ -872,6 +927,39 @@ export class SettingsSystem {
       row.appendChild(btn);
       container.appendChild(row);
     }
+    this.renderControlsCard();
+  }
+
+  renderControlsCard() {
+    if (typeof document === 'undefined') return;
+    const card = this.ui?.controlsCheatSheet || document.getElementById('controls-cheat-sheet');
+    if (!card) return;
+    card.innerHTML = '';
+    const rows = buildControlsCardRows(this.app?.input || null);
+    for (const r of rows) {
+      const el = document.createElement('div');
+      el.className = 'controls-card-row';
+      const lbl = document.createElement('span');
+      lbl.className = 'controls-card-label';
+      lbl.textContent = r.label;
+      const binds = document.createElement('span');
+      binds.className = 'controls-card-binds';
+      const keySpan = document.createElement('span');
+      keySpan.className = 'controls-card-key';
+      keySpan.textContent = r.key;
+      const sep = document.createElement('span');
+      sep.setAttribute('aria-hidden', 'true');
+      sep.textContent = '·';
+      const padSpan = document.createElement('span');
+      padSpan.className = 'controls-card-pad';
+      padSpan.textContent = r.gamepad;
+      binds.appendChild(keySpan);
+      binds.appendChild(sep);
+      binds.appendChild(padSpan);
+      el.appendChild(lbl);
+      el.appendChild(binds);
+      card.appendChild(el);
+    }
   }
 
   _applyCameraSettings() {
@@ -906,7 +994,19 @@ export class SettingsSystem {
     this._applyEntityDensity();
     this._applyParticleBudget();
     this._applyWaterQuality();
+    this._applyAtmosphereQuality();
     this._applyPostProcessing();
+  }
+
+  _applyAtmosphereQuality() {
+    if (!this.app?.worldBuilder?.setAtmosphereQuality) return;
+    let tier = 'medium';
+    if (this.settings.qualityPreset === 'low' || (this.settings.qualityPreset === 'auto' && this.renderer?.isSoftwareGl)) {
+      tier = 'low';
+    } else if (this.settings.qualityPreset === 'high') {
+      tier = 'high';
+    }
+    this.app.worldBuilder.setAtmosphereQuality(tier);
   }
 
   _applyPixelRatio() {
@@ -998,8 +1098,10 @@ export class SettingsSystem {
 
   _applyNeonIntensity() {
     const scale = Math.max(0, Math.min(1.5, (this.settings.neonIntensity ?? 100) / 100));
+    const moodId = VISUAL_MOOD_IDS.includes(this.settings.visualMood) ? this.settings.visualMood : 'postcard';
+    const moodCfg = VISUAL_MOODS[moodId] || VISUAL_MOODS.postcard;
     if (this.renderer && this.renderer.postProcessor && this.renderer.postProcessor.setNeonBloomScale) {
-      this.renderer.postProcessor.setNeonBloomScale(scale);
+      this.renderer.postProcessor.setNeonBloomScale(scale * (moodCfg.bloomMult ?? 1.0));
     }
     if (this.app && this.app.dayNight && this.app.dayNight.setNeonScale) {
       this.app.dayNight.setNeonScale(scale);

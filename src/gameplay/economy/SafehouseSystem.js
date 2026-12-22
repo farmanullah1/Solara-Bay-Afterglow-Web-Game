@@ -32,8 +32,29 @@ export class SafehouseSystem {
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
     core.position.y = 0.9;
     group.add(core);
-    group.position.set(position[0], 0, position[2]);
+    group.position.set(position[0], Number(position[1]) || 0, position[2]);
     return group;
+  }
+
+  update(timeSec = 0) {
+    const t = Number(timeSec) || 0;
+    for (let i = 0; i < this.safehouses.length; i++) {
+      const marker = this.safehouses[i]?.marker;
+      if (!marker || !marker.visible || !marker.children) continue;
+      const ring = marker.children[0];
+      const core = marker.children[1];
+      const phase = t * 1.9 + i * 1.3;
+      if (ring) {
+        const s = 1 + Math.sin(phase) * 0.06;
+        ring.scale.set(s, s, 1);
+        if (ring.material) {
+          ring.material.opacity = 0.55 + 0.25 * (0.5 + 0.5 * Math.sin(phase));
+        }
+      }
+      if (core) {
+        core.position.y = 0.9 + Math.sin(t * 2.4 + i * 1.1) * 0.18;
+      }
+    }
   }
 
   updateMarkers() {

@@ -312,7 +312,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .phone-stat-cell strong{font:800 13px 'DM Mono',monospace;color:#7ef9ff}
 
 /* ---- Interactive 1985 Mini-Game Overlay ---- */
-.minigame-overlay{position:fixed;inset:0;z-index:16;margin:auto;width:min(700px,94vw);height:min(510px,90vh);background:rgba(5,11,22,.96);border:1px solid rgba(0,240,255,.4);border-radius:8px;box-shadow:0 24px 80px rgba(0,0,0,.72);display:flex;flex-direction:column;overflow:hidden}
+.minigame-overlay{position:fixed;inset:0;z-index:16;margin:auto;width:min(700px,94vw);height:min(540px,92vh);background:rgba(5,11,22,.96);border:1px solid rgba(0,240,255,.4);border-radius:8px;box-shadow:0 24px 80px rgba(0,0,0,.72);display:flex;flex-direction:column;overflow:hidden}
 .minigame-header{padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.14);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .minigame-header h2{margin:0;font:800 15px 'DM Mono',monospace;letter-spacing:.14em;color:#ffe0c6}
 .minigame-sub{margin:3px 0 0;font:9px 'DM Mono',monospace;color:rgba(255,255,255,.65)}
@@ -361,3 +361,118 @@ body[data-retro-filter="full"]:not(.reduced-motion) #game-shell::before{
   88%{opacity:.35}
   100%{top:105%;opacity:0}
 }
+
+/* ---- 1985 Brick Phone LCD Bar, Custom Plate Input, Map Filters & HUD Banners ---- */
+.phone-lcd-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:7px 22px;border-bottom:1px solid rgba(0,240,255,.22);background:#071620;font:700 9px 'DM Mono',monospace;letter-spacing:.14em;color:#7ef9ff;flex-shrink:0}
+.plate-input{width:96px;height:28px;padding:0 8px;border:1px solid rgba(0,240,255,.45);border-radius:4px;background:#081426;color:#ffe0c6;font:800 11px 'DM Mono',monospace;letter-spacing:.12em;text-transform:uppercase}
+.map-filters{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.filter-chip{padding:4px 9px;border:1px solid rgba(255,255,255,.22);border-radius:4px;background:rgba(255,255,255,.05);color:rgba(255,255,255,.6);font:800 8px 'DM Mono',monospace;letter-spacing:.12em;cursor:pointer;transition:transform 160ms ease,background 160ms ease,border-color 160ms ease}
+.filter-chip.active{border-color:rgba(0,240,255,.62);background:rgba(0,240,255,.14);color:#d7fff6}
+.filter-chip:hover{transform:translateY(-1px)}
+.legend-shape{display:inline-block;width:9px;height:9px;flex-shrink:0}
+.legend-shape.square{background:#f59e0b}
+.legend-shape.triangle{width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:9px solid #00f0ff}
+.legend-shape.diamond{background:#facc15;transform:rotate(45deg) scale(.82)}
+.legend-shape.star{position:relative;background:transparent}
+.legend-shape.star::before,.legend-shape.star::after{content:'';position:absolute;background:#f472b6}
+.legend-shape.star::before{left:3.5px;top:0;width:2px;height:9px}
+.legend-shape.star::after{left:0;top:3.5px;width:9px;height:2px}
+.stereo-banner{position:absolute;z-index:6;left:50%;top:124px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:7px 14px;border:1px solid rgba(0,240,255,.46);border-radius:4px;background:rgba(5,13,24,.94);color:#d7fff6;font:700 9px 'DM Mono',monospace;letter-spacing:.14em;pointer-events:none;transition:transform 180ms ease-out,opacity 180ms ease-out;animation:toast-in .18s ease-out}
+.stereo-banner strong{color:#ffe0c6;letter-spacing:.16em}
+.stereo-freq{color:#00f0ff;font-weight:800}
+.dyno-trial-hud{position:absolute;z-index:6;left:50%;top:164px;transform:translateX(-50%);padding:7px 14px;border:1px solid rgba(255,179,71,.58);border-radius:4px;background:rgba(6,13,24,.92);color:#ffd2a4;font:800 10px 'DM Mono',monospace;letter-spacing:.12em;pointer-events:none}
+.onboarding-hint{position:absolute;z-index:5;left:50%;bottom:118px;transform:translateX(-50%);max-width:min(540px,90vw);padding:7px 14px;border:1px solid rgba(0,240,255,.42);border-radius:4px;background:rgba(5,13,24,.92);color:#e6fbff;font:700 9px 'DM Mono',monospace;letter-spacing:.11em;text-align:center;pointer-events:none;animation:prompt-in .18s ease-out}
+
+/* ---- Blackjack Controls (Brass & Emerald Casino Theme) ---- */
+.minigame-bj-controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;padding:10px 14px 12px;border-top:1px solid rgba(212,175,55,.32);background:rgba(7,34,27,.94)}
+.minigame-bj-controls.hidden{display:none}
+.minigame-bj-controls .btn-primary{height:32px;padding:0 14px;border:1px solid #d4af37;border-radius:4px;background:#14533f;color:#fef3c7;font:800 10px 'DM Mono',monospace;letter-spacing:.1em;cursor:pointer;transition:background 150ms ease,transform 150ms ease}
+.minigame-bj-controls .btn-primary:hover:not(:disabled){background:#1d6e54;transform:translateY(-1px)}
+.minigame-bj-controls .btn-primary:disabled,.minigame-bj-controls .btn-secondary:disabled{opacity:.42;cursor:not-allowed}
+.minigame-bj-stake[data-active="true"]{border-color:#fde047;box-shadow:0 0 0 1px rgba(253,224,71,.45);background:#1b684f;color:#fef9c3}
+.minigame-bj-wait{font:700 11px 'DM Mono',monospace;letter-spacing:.08em;color:#f8fafc}
+
+/* ---- Minimap Hover / Focus Legend ---- */
+.minimap-legend{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-top:6px;padding:6px 8px;border:1px solid rgba(255,255,255,.16);border-radius:5px;background:rgba(4,12,22,.9);font:700 8px 'DM Mono',monospace;letter-spacing:.08em;color:rgba(241,245,249,.88);opacity:0;transform:translateY(-4px);pointer-events:none;transition:opacity 160ms ease,transform 160ms ease}
+.hud-right:hover .minimap-legend,.hud-right:focus-within .minimap-legend{opacity:1;transform:translateY(0)}
+.minimap-legend-item{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.mm-sym{display:inline-block;width:7px;height:7px;flex-shrink:0}
+.mm-payphone{background:#5eead4;transform:rotate(45deg) scale(.85)}
+.mm-vault{width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:7px solid #ffb347}
+.mm-mission{background:#b8a0ff;border-radius:50%}
+.mm-police{background:#60a5fa}
+
+/* ---- Live Controls & Gamepad Reference Card ---- */
+.controls-card-wrap{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.1)}
+.controls-card-title{margin-bottom:6px;font:800 9px 'DM Mono',monospace;letter-spacing:.14em;color:#7ef9ff}
+.controls-card{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+.controls-card-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid rgba(255,255,255,.12);border-radius:4px;background:rgba(8,18,32,.72);font:700 10px 'DM Mono',monospace;color:#e2e8f0}
+.controls-card-label{color:rgba(226,232,240,.84);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.controls-card-binds{display:flex;align-items:center;gap:5px;flex-shrink:0;font-variant-numeric:tabular-nums}
+.controls-card-key{padding:2px 6px;border:1px solid rgba(0,240,255,.42);border-radius:3px;background:rgba(0,240,255,.1);color:#a5f3fc;font-size:9px}
+.controls-card-pad{color:#fde68a;font-size:9px}
+@media(max-width:640px){.controls-card{grid-template-columns:1fr}.minimap-legend{display:none}}
+
+/* ---- Turf Wars & Rival Faction Raids ---- */
+.turf-raid-banner{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:26;display:flex;align-items:center;gap:10px;padding:8px 16px;border:1px solid rgba(255,95,143,.58);border-radius:6px;background:rgba(17,21,29,.92);color:#f8fafc;font:700 11px 'DM Mono',monospace;letter-spacing:.06em;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
+.turf-raid-title{color:#ff5f8f;text-transform:uppercase}
+.turf-raid-timer{color:#ffb347;min-width:34px;text-align:right}
+.turf-raid-zone{color:#94a3b8;font-size:10px}
+.turf-faction-panel{margin:10px 0 12px;padding:10px 12px;border:1px solid rgba(255,255,255,.12);border-radius:6px;background:rgba(17,21,29,.72);display:flex;flex-direction:column;gap:6px}
+.turf-faction-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font:600 11px 'DM Mono',monospace;font-variant-numeric:tabular-nums}
+.turf-faction-name{color:#f1f5f9}
+.turf-faction-meta{color:#3ecfb2;font-size:10px}
+.turf-trigger-btn{margin-top:4px;width:100%;white-space:nowrap}
+
+/* ---- 1985 Photo Mode & Polaroid Gallery ---- */
+body.photo-mode-active .hud,
+body.photo-mode-active .hud-right,
+body.photo-mode-active .touch-controls,
+body.photo-mode-active .turf-raid-banner{opacity:0;pointer-events:none}
+.photo-mode-overlay{position:fixed;inset:0;z-index:34;pointer-events:none}
+.photo-shutter-flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity 180ms cubic-bezier(0.16,1,0.3,1)}
+.photo-shutter-flash.active{opacity:.85}
+.photo-frame-preview{position:fixed;inset:26px 36px 94px 36px;border:12px solid rgba(245,241,232,.92);border-bottom-width:44px;border-radius:3px;pointer-events:none;display:flex;align-items:flex-end;justify-content:space-between}
+.photo-preview-caption{position:absolute;left:2px;right:2px;bottom:-31px;font:600 12px 'DM Mono',monospace;color:#25211c;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.photo-dock{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);width:min(940px,94vw);z-index:36;pointer-events:auto;display:flex;flex-direction:column;align-items:center;transition:transform 200ms cubic-bezier(0.16,1,0.3,1)}
+.photo-dock.collapsed{transform:translate(-50%,calc(100% - 30px))}
+.photo-dock-toggle{padding:5px 14px;border:1px solid rgba(255,255,255,.2);border-bottom:none;border-radius:6px 6px 0 0;background:rgba(17,21,29,.92);color:#e2e8f0;font:700 10px 'DM Mono',monospace;letter-spacing:.06em;cursor:pointer;white-space:nowrap}
+.photo-dock-body{width:100%;padding:12px 16px;border:1px solid rgba(255,255,255,.18);border-radius:8px;background:rgba(17,21,29,.92);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px}
+.photo-filter-row{display:flex;flex-wrap:wrap;gap:6px}
+.photo-filter-btn,.photo-ctrl-btn{padding:7px 12px;border:1px solid rgba(255,255,255,.2);border-radius:5px;background:rgba(255,255,255,.04);color:#e2e8f0;font:700 11px 'DM Mono',monospace;cursor:pointer;white-space:nowrap;transition:background-color 160ms ease,border-color 160ms ease}
+.photo-filter-btn.active,.photo-ctrl-btn.active{border-color:#3ecfb2;background:rgba(62,207,178,.18);color:#ccfbf1}
+.photo-ctrl-btn.primary{border-color:#ff5f8f;background:#ff5f8f;color:#0f172a}
+.photo-ctrl-btn:hover,.photo-filter-btn:hover{border-color:rgba(255,255,255,.45)}
+.photo-filter-btn:focus-visible,.photo-ctrl-btn:focus-visible,.photo-dock-toggle:focus-visible,.polaroid-action-btn:focus-visible{outline:2px solid #3ecfb2;outline-offset:2px}
+.photo-sliders-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.photo-slider{display:flex;align-items:center;gap:6px;font:600 10px 'DM Mono',monospace;color:#cbd5e1;font-variant-numeric:tabular-nums}
+.photo-slider input{width:76px;accent-color:#ff5f8f}
+.photo-slider strong{min-width:30px;color:#f8fafc;text-align:right}
+.photo-actions-row{display:flex;flex-wrap:wrap;gap:6px}
+.polaroid-gallery-card{width:min(920px,94vw);max-height:86vh;display:flex;flex-direction:column;gap:14px;background:rgba(17,21,29,.96);border:1px solid rgba(255,255,255,.16)}
+.polaroid-gallery-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.polaroid-gallery-count{margin:2px 0 0;font:600 11px 'DM Mono',monospace;color:#94a3b8;font-variant-numeric:tabular-nums}
+.polaroid-gallery-empty{margin:24px 0;text-align:center;color:#cbd5e1;font:500 13px 'DM Mono',monospace}
+.polaroid-gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;overflow-y:auto;padding-right:4px}
+.polaroid-card{background:#f5f1e8;color:#25211c;border-radius:3px;padding:10px 10px 12px;display:flex;flex-direction:column;gap:8px}
+.polaroid-card-img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block;border-radius:1px;background:#1e2430}
+.polaroid-card-caption{font:600 11px 'DM Mono',monospace;color:#25211c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.polaroid-card-actions{display:flex;gap:8px}
+.polaroid-action-btn{flex:1;padding:6px 10px;border:1px solid rgba(37,33,28,.24);border-radius:4px;background:transparent;color:#25211c;font:700 10px 'DM Mono',monospace;cursor:pointer;white-space:nowrap}
+.polaroid-action-btn.danger{border-color:rgba(190,18,60,.45);color:#9f1239}
+@media(prefers-reduced-motion:reduce){.photo-shutter-flash,.photo-dock{transition:none}}
+@media(max-width:640px){.photo-frame-preview{inset:14px 14px 110px 14px;border-width:8px;border-bottom-width:34px}.turf-raid-banner{font-size:10px;padding:6px 10px;gap:6px}}
+
+/* ---- Auto Shop Body Mods & Armory Weapon Customization ---- */
+.shop-btn.active-part{border-color:#3ecfb2;background:rgba(62,207,178,.2);color:#ccfbf1}
+.shop-btn.owned-part{border-color:rgba(148,163,184,.48);background:rgba(148,163,184,.12);color:#e2e8f0}
+.shop-discount-strike{text-decoration:line-through;opacity:.55;font-weight:500}
+.weapon-mod-drawer{margin:-2px 0 10px;padding:12px 14px;border:1px solid rgba(62,207,178,.32);border-radius:6px;background:rgba(12,18,28,.94);display:flex;flex-direction:column;gap:8px}
+.weapon-mod-heading{font:700 10px 'DM Mono',monospace;letter-spacing:.1em;color:#7ef9ff;margin-top:2px}
+.weapon-stat-grid{margin-top:4px;padding-top:8px;border-top:1px solid rgba(255,255,255,.1);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px}
+.weapon-stat-row{display:flex;align-items:center;gap:8px;font:600 10px 'DM Mono',monospace;color:#cbd5e1}
+.weapon-stat-label{width:64px;flex-shrink:0;color:#94a3b8}
+.weapon-stat-track{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.weapon-stat-fill{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#3ecfb2,#ff5f8f)}
+.weapon-stat-val{width:46px;text-align:right;color:#f8fafc;flex-shrink:0}
+@media(max-width:640px){.weapon-stat-grid{grid-template-columns:1fr}}

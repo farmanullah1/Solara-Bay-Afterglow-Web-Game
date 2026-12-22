@@ -13,9 +13,11 @@ import { BulletSystem } from '../../engine/BulletSystem.js';
 import { getSafehouses } from '../../data/economy/shop-catalog.js';
 import { eventBus } from '../../app/EventBus.js';
 import { attachWeaponToHumanoid, getWeaponMuzzleWorldPosition } from '../../actors/CharacterModel.js';
+import { computeEffectiveWeaponStats } from '../../data/economy/customization-catalog.js';
+import { shouldBlockCombat } from './ui-blocking.js';
 
 export const HOSPITAL_SPAWNS = Object.freeze([
-  { id: 'hospital.solara-clinic', name: 'Solara Medical Clinic', position: [-42, 0, -42] },
+  { id: 'hospital.solara-clinic', name: 'Mirage Medical Clinic', position: [-42, 0, -42] },
   { id: 'hospital.palmetto-care', name: 'Palmetto Urgent Care', position: [32, 0, 42] },
 ]);
 
@@ -152,12 +154,19 @@ export class CombatSystem {
 
   _isUiBlocking() {
     if (!this.app) return true;
-    if (this.app.mapSystem?.isVisible?.() || this.app.settings?.isVisible?.()) return true;
-    if (this.app.dialogue?.isActive?.()) return true;
-    if (this.app.ui?.complete && !this.app.ui.complete.classList.contains('hidden')) return true;
-    if (this.app.ui?.shopScreen && !this.app.ui.shopScreen.classList.contains('hidden')) return true;
-    if (this.app.ui?.safehouseTerminalScreen && !this.app.ui.safehouseTerminalScreen.classList.contains('hidden')) return true;
-    return false;
+    const isVisibleEl = (el) => Boolean(el && el.classList && !el.classList.contains('hidden'));
+    return shouldBlockCombat({
+      mapOpen: Boolean(this.app.mapSystem?.isVisible?.()),
+      settingsOpen: Boolean(this.app.settings?.isVisible?.()),
+      dialogueActive: Boolean(this.app.dialogue?.isActive?.()),
+      missionCompleteOpen: isVisibleEl(this.app.ui?.complete),
+      shopOpen: isVisibleEl(this.app.ui?.shopScreen),
+      safehouseTerminalOpen: isVisibleEl(this.app.ui?.safehouseTerminalScreen),
+      phoneOpen: isVisibleEl(this.app.ui?.phoneScreen),
+      activitiesOpen: isVisibleEl(this.app.ui?.activitiesScreen),
+      missionBriefOpen: isVisibleEl(this.app.ui?.missionBriefScreen),
+      miniGameActive: Boolean(this.app.miniGameSystem?.isActive?.()),
+    });
   }
 
   _onMouseDown(e) {
@@ -214,12 +223,19 @@ export class CombatSystem {
     return this.ammo[w.id];
   }
 
+  getEffectiveWeaponStats(weaponId = this.weaponId) {
+    const w = getWeapon(weaponId);
+    const mod = this.app?.economy?.getWeaponMod?.(w.id) || null;
+    return computeEffectiveWeaponStats(w, mod);
+  }
+
   getAmmoHudState(weaponId = this.weaponId) {
     const w = getWeapon(weaponId);
     if (w.type !== 'ranged') {
       return { isRanged: false, mag: 0, reserve: 0, reloading: false, reloadProgress: 0 };
     }
     const rec = this.getAmmoRecord(w.id);
+    const eff = this.getEffectiveWeaponStats(w.id);
     const reloadProgress = this.isReloading && this.reloadDuration > 0
       ? 1 - Math.max(0, Math.min(1, this.reloadTimer / this.reloadDuration))
       : 0;
@@ -227,7 +243,7 @@ export class CombatSystem {
       isRanged: true,
       mag: rec.mag,
       reserve: rec.reserve,
-      magazineSize: w.magazineSize || 12,
+      magazineSize: eff.magazineSize || w.magazineSize || 12,
       reloading: this.isReloading,
       reloadProgress,
     };
@@ -280,8 +296,9 @@ export class CombatSystem {
 
   syncHeldWeapon() {
     const weapon = getWeapon(this.weaponId);
+    const mod = this.app?.economy?.getWeaponMod?.(this.weaponId) || null;
     if (this.app?.player) {
-      attachWeaponToHumanoid(this.app.player, this.weaponId);
+      attachWeaponToHumanoid(this.app.player, this.weaponId, mod);
     }
     if (this.app?.cameraController?.setAimFov) {
       this.app.cameraController.setAimFov(weapon.adsFov || 46);
@@ -468,7 +485,7 @@ export class CombatSystem {
     if (this.app?.playerState?.inVehicle || this.app?.playerState?.inBoat || this.app?.playerState?.inPlane) return false;
 
     const rec = this.getAmmoRecord(weapon.id);
-    const magMax = weapon.magazineSize || 12;
+    const magMax = this.getEffectiveWeaponStats(weapon.id).magazineSize || weapon.magazineSize || 12;
     if (rec.mag >= magMax) {
       this.app?.hud?.toast?.('MAGAZINE FULL');
       return false;
@@ -514,7 +531,8 @@ export class CombatSystem {
       ? Math.hypot(this.app.playerState.velocity.x || 0, this.app.playerState.velocity.z || 0)
       : 0;
     const moving = speed > 0.45;
-    let spread = weapon.baseSpread ?? 0.02;
+    const eff = this.getEffectiveWeaponStats(weapon.id);
+    let spread = eff.baseSpread ?? weapon.baseSpread ?? 0.02;
     if (this.coverSystem.active && !this.coverSystem.peeking) {
       spread = weapon.blindFireSpread ?? 0.1;
     } else if (aiming) {
@@ -595,16 +613,17 @@ export class CombatSystem {
     // Play original procedural swing / gunshot sound & restrained visual feedback
     const sfx = weapon.sound || {};
     if (isRanged) {
+      const eff = this.getEffectiveWeaponStats(weapon.id);
       if (this.app?.audioManager && typeof this.app.audioManager.playGunshot3D === 'function') {
-        this.app.audioManager.playGunshot3D(weapon.id, this.app.player?.position);
+        this.app.audioManager.playGunshot3D(weapon.id, this.app.player?.position, { suppressed: eff.suppressed });
       } else {
-        audio.playBeep(sfx.freq || 175, sfx.type || 'sawtooth', sfx.duration || 0.085);
+        audio.playBeep(eff.suppressed ? (sfx.freq || 175) * 0.72 : (sfx.freq || 175), eff.suppressed ? 'triangle' : (sfx.type || 'sawtooth'), sfx.duration || 0.085);
       }
       const vis = this._getVisualIntensity();
       const reducedMotion = this._isReducedMotion();
-      this.muzzleFlashTimer = reducedMotion ? 0.035 : 0.06;
+      this.muzzleFlashTimer = reducedMotion ? 0.035 : (eff.suppressed ? 0.03 : 0.06);
       this.muzzleLight.color.setHex(weapon.muzzleColor || 0xffcf7a);
-      this.muzzleLight.intensity = (reducedMotion ? 4.5 : 10.5) * vis;
+      this.muzzleLight.intensity = (reducedMotion ? 4.5 : (eff.suppressed ? 3.5 : 10.5)) * vis;
 
     const aiming = Boolean(this.app.cameraController?.aiming);
       const weaponPattern = Array.isArray(weapon.recoilPattern) ? weapon.recoilPattern : null;
@@ -613,17 +632,17 @@ export class CombatSystem {
         : (weapon.recoilYaw || 0.008);
       this.recoilShotIndex += 1;
       this.recoilResetTimer = weapon.recoil?.resetTime || 0.45;
-      const recoilScale = (aiming ? 0.72 : 1.0) * (this.coverSystem.active && !this.coverSystem.peeking ? 1.15 : 1.0);
+      const recoilScale = (aiming ? 0.72 : 1.0) * (this.coverSystem.active && !this.coverSystem.peeking ? 1.15 : 1.0) * (eff.recoilMult || 1.0);
       if (this.app.cameraController && typeof this.app.cameraController.addRecoil === 'function') {
         this.app.cameraController.addRecoil((weapon.recoilPitch || 0.025) * recoilScale, patternYaw * recoilScale);
       }
       if (this.app.characterAnimator?.addRecoilImpulse) {
-        this.app.characterAnimator.addRecoilImpulse((weapon.recoilPitch || 0.025) * 4.2, patternYaw * 2.5);
+        this.app.characterAnimator.addRecoilImpulse((weapon.recoilPitch || 0.025) * 4.2 * (eff.recoilMult || 1.0), patternYaw * 2.5 * (eff.recoilMult || 1.0));
       }
       if (this.app.cameraController) {
-        this.app.cameraController.addShake(0.14 * Math.min(1.2, vis), 0.11);
+        this.app.cameraController.addShake(0.14 * Math.min(1.2, vis) * (eff.recoilMult || 1.0), 0.11);
       }
-      this.recoilVisualBoost = Math.min(16, this.recoilVisualBoost + 6.5);
+      this.recoilVisualBoost = Math.min(16, this.recoilVisualBoost + 6.5 * (eff.recoilMult || 1.0));
 
       // Eject pooled shell casing
       const ejectX = this.app.player.position.x + Math.sin(this.app.playerState.yaw) * 0.55;
@@ -643,19 +662,20 @@ export class CombatSystem {
 
       if (this.app.pedestrianAI && typeof this.app.pedestrianAI.triggerPanic === 'function') {
         this.app.pedestrianAI.triggerPanic(this.app.player.position, {
-          radius: 14,
-          duration: 2.5,
+          radius: eff.suppressed ? 6.5 : 14,
+          duration: eff.suppressed ? 1.4 : 2.5,
           cause: 'suppression',
         });
       }
-      if (this.app.police && typeof this.app.police.investigateLocation === 'function') {
+      if (!eff.suppressed && this.app.police && typeof this.app.police.investigateLocation === 'function') {
         this.app.police.investigateLocation(this.app.player.position);
       }
+      const witnessRange = eff.suppressed ? 12 : 30;
       const witnesses = typeof this.app._collectLawWitnesses === 'function'
-        ? this.app._collectLawWitnesses(this.app.player.position, 30)
+        ? this.app._collectLawWitnesses(this.app.player.position, witnessRange)
         : [];
       if (witnesses.length > 0) {
-        wantedSystem.reportEvent('gunfire', this.app.player.position, 0.22, 1.5, true);
+        wantedSystem.reportEvent('gunfire', this.app.player.position, 0.22 * (eff.heatMult || 1.0), 1.5, true);
       }
     } else {
       const stepPitch = (sfx.freq || 320) * (this.comboStep === 3 ? 0.84 : (this.comboStep === 2 ? 1.08 : 1.0));
@@ -703,6 +723,10 @@ export class CombatSystem {
       vehicles.length = 0;
       if (this.app.playerCar) vehicles.push(this.app.playerCar);
       if (this.app.missionTargetVehicle) vehicles.push(this.app.missionTargetVehicle);
+      if (this.app.turfWarController?.getRaiderMeshes) {
+        const raiders = this.app.turfWarController.getRaiderMeshes();
+        for (let i = 0; i < raiders.length; i++) vehicles.push(raiders[i]);
+      }
       if (Array.isArray(this.app.parkedVehicles)) {
         for (let i = 0; i < this.app.parkedVehicles.length; i++) {
           if (this.app.parkedVehicles[i]) vehicles.push(this.app.parkedVehicles[i]);
@@ -789,6 +813,8 @@ export class CombatSystem {
           const vehDmg = Math.max(1, Math.round(weapon.damage * 0.45 * (hit.damageMult || 1.0)));
           if (hit.target === this.app.playerCar && this.app.vehicle?.takeDamage) {
             this.app.vehicle.takeDamage(vehDmg);
+          } else if (hit.target.userData?.isTurfRaider && this.app.turfWarController?.onTargetHit) {
+            this.app.turfWarController.onTargetHit(hit.target, vehDmg);
           } else if (typeof this.app.onMissionTargetHit === 'function') {
             this.app.onMissionTargetHit(hit.target, vehDmg);
           }
@@ -1256,7 +1282,7 @@ export class CombatSystem {
         }
       }
     }
-    return { name: 'Solara Medical Clinic', position: new THREE.Vector3(-42, 0, -42) };
+    return { name: 'Mirage Medical Clinic', position: new THREE.Vector3(-42, 0, -42) };
   }
 
   respawn() {
@@ -1651,8 +1677,9 @@ export class CombatSystem {
       for (const [id, rec] of Object.entries(savedAmmo)) {
         const w = equipmentCatalog.weapons[id];
         if (!w || w.type !== 'ranged' || !rec) continue;
+        const effMag = this.getEffectiveWeaponStats(id).magazineSize || w.magazineSize || 24;
         this.ammo[id] = {
-          mag: Math.max(0, Math.min(w.magazineSize || 24, Math.floor(rec.mag ?? 0))),
+          mag: Math.max(0, Math.min(effMag, Math.floor(rec.mag ?? 0))),
           reserve: Math.max(0, Math.min(w.maxReserveAmmo || 144, Math.floor(rec.reserve ?? 0))),
         };
       }

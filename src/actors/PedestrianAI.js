@@ -26,10 +26,13 @@ export const SIDEWALK_GRAPH = [
   { id: 'sw.mc.6', x: -84, z: -12, kind: 'crosswalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.2', 'sw.mc.5', 'sw.ol.1'] },
   { id: 'sw.mc.7', x: -84, z: 54, kind: 'crosswalk', district: 'MARINA CRESCENT', neighbors: ['sw.mc.4', 'sw.ph.0', 'sw.mc.alley0'] },
   { id: 'sw.mc.alley0', x: -92, z: 15, kind: 'idle_plaza', district: 'MARINA CRESCENT', neighbors: ['sw.mc.3', 'sw.mc.7'] },
-  // Coral Keys waterfront boardwalk fringe
-  { id: 'sw.ck.0', x: -124, z: -16, kind: 'idle_bench', district: 'CORAL KEYS', neighbors: ['sw.mc.2', 'sw.ck.1'] },
-  { id: 'sw.ck.1', x: -124, z: 18, kind: 'sidewalk', district: 'CORAL KEYS', neighbors: ['sw.mc.3', 'sw.ck.0', 'sw.ck.2'] },
-  { id: 'sw.ck.2', x: -124, z: 54, kind: 'idle_bench', district: 'CORAL KEYS', neighbors: ['sw.mc.4', 'sw.ck.1'] },
+  // Coral Keys waterfront boardwalk fringe & outer island beaches
+  { id: 'sw.ck.0', x: -124, z: -16, kind: 'idle_bench', district: 'CORAL KEYS', neighbors: ['sw.mc.2', 'sw.ck.1', 'sw.ck.north'] },
+  { id: 'sw.ck.1', x: -124, z: 18, kind: 'sidewalk', district: 'CORAL KEYS', neighbors: ['sw.mc.3', 'sw.ck.0', 'sw.ck.2', 'sw.ck.mid'] },
+  { id: 'sw.ck.2', x: -124, z: 54, kind: 'idle_bench', district: 'CORAL KEYS', neighbors: ['sw.mc.4', 'sw.ck.1', 'sw.ck.south'] },
+  { id: 'sw.ck.north', x: -188, z: -56, kind: 'idle_plaza', district: 'CORAL KEYS', neighbors: ['sw.ck.0', 'sw.ck.mid'] },
+  { id: 'sw.ck.mid', x: -196, z: 36, kind: 'idle_plaza', district: 'CORAL KEYS', neighbors: ['sw.ck.1', 'sw.ck.north', 'sw.ck.south'] },
+  { id: 'sw.ck.south', x: -178, z: 94, kind: 'sidewalk', district: 'CORAL KEYS', neighbors: ['sw.ck.2', 'sw.ck.mid'] },
   // Old Lantern pedestrian alleys & market square
   { id: 'sw.ol.0', x: -24, z: -42, kind: 'idle_plaza', district: 'OLD LANTERN', neighbors: ['sw.mc.5', 'sw.ol.1', 'sw.ol.2', 'sw.bw.1', 'sw.ol.alley0'] },
   { id: 'sw.ol.1', x: -24, z: -18, kind: 'sidewalk', district: 'OLD LANTERN', neighbors: ['sw.mc.6', 'sw.ol.0', 'sw.ol.3'] },
@@ -40,16 +43,19 @@ export const SIDEWALK_GRAPH = [
   { id: 'sw.gl.0', x: 66, z: -42, kind: 'sidewalk', district: 'GLASSLINE', neighbors: ['sw.ol.2', 'sw.gl.1', 'sw.gl.2'] },
   { id: 'sw.gl.1', x: 66, z: -12, kind: 'idle_plaza', district: 'GLASSLINE', neighbors: ['sw.ol.3', 'sw.gl.0', 'sw.gl.3'] },
   { id: 'sw.gl.2', x: 108, z: -42, kind: 'sidewalk', district: 'GLASSLINE', neighbors: ['sw.gl.0', 'sw.gl.3'] },
-  { id: 'sw.gl.3', x: 108, z: -12, kind: 'crosswalk', district: 'GLASSLINE', neighbors: ['sw.gl.1', 'sw.gl.2', 'sw.sf.0'] },
+  { id: 'sw.gl.3', x: 108, z: -12, kind: 'crosswalk', district: 'GLASSLINE', neighbors: ['sw.gl.1', 'sw.gl.2', 'sw.sf.0', 'sw.bayou.0'] },
   // Palmetto Heights residential sidewalks
   { id: 'sw.ph.0', x: -24, z: 54, kind: 'idle_bench', district: 'PALMETTO HEIGHTS', neighbors: ['sw.mc.7', 'sw.ph.1', 'sw.ph.2'] },
   { id: 'sw.ph.1', x: 24, z: 24, kind: 'sidewalk', district: 'PALMETTO HEIGHTS', neighbors: ['sw.ol.3', 'sw.ph.0', 'sw.ph.3'] },
   { id: 'sw.ph.2', x: -24, z: 96, kind: 'sidewalk', district: 'PALMETTO HEIGHTS', neighbors: ['sw.ph.0', 'sw.ph.3'] },
-  { id: 'sw.ph.3', x: 24, z: 96, kind: 'crosswalk', district: 'PALMETTO HEIGHTS', neighbors: ['sw.ph.1', 'sw.ph.2', 'sw.sf.0'] },
-  // Breakwater Works docks & Sunfield apron
+  { id: 'sw.ph.3', x: 24, z: 96, kind: 'crosswalk', district: 'PALMETTO HEIGHTS', neighbors: ['sw.ph.1', 'sw.ph.2', 'sw.sf.0', 'sw.bayou.2'] },
+  // Breakwater Works docks & Sunfield / Gator Mist Bayou boardwalks
   { id: 'sw.bw.0', x: -84, z: -96, kind: 'sidewalk', district: 'BREAKWATER WORKS', neighbors: ['sw.mc.0', 'sw.bw.1'] },
   { id: 'sw.bw.1', x: -42, z: -96, kind: 'idle_bench', district: 'BREAKWATER WORKS', neighbors: ['sw.bw.0', 'sw.ol.0'] },
-  { id: 'sw.sf.0', x: 66, z: 66, kind: 'sidewalk', district: 'SUNFIELD', neighbors: ['sw.gl.3', 'sw.ph.3'] },
+  { id: 'sw.sf.0', x: 66, z: 66, kind: 'sidewalk', district: 'SUNFIELD', neighbors: ['sw.gl.3', 'sw.ph.3', 'sw.bayou.0', 'sw.bayou.2'] },
+  { id: 'sw.bayou.0', x: 86, z: 32, kind: 'sidewalk', district: 'SUNFIELD', neighbors: ['sw.gl.3', 'sw.sf.0', 'sw.bayou.1'] },
+  { id: 'sw.bayou.1', x: 102, z: 46, kind: 'idle_bench', district: 'SUNFIELD', neighbors: ['sw.bayou.0', 'sw.bayou.2'] },
+  { id: 'sw.bayou.2', x: 112, z: 58, kind: 'idle_plaza', district: 'SUNFIELD', neighbors: ['sw.ph.3', 'sw.sf.0', 'sw.bayou.1'] },
 ];
 
 const GRAPH_MAP = new Map(SIDEWALK_GRAPH.map((n) => [n.id, n]));

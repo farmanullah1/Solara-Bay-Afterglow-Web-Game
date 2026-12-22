@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createAsphaltTextures, createSidewalkTextures, createWaterNormalMap } from '../engine/ProceduralTextures.js';
+import {
+  createAsphaltTextures,
+  createSidewalkTextures,
+  createWaterNormalMap,
+  registerManagedTexture,
+} from '../engine/ProceduralTextures.js';
 import { disposeObject3DResources } from './WorldStreamer.js';
 import {
   getDistrictDefinition,
   CORAL_KEY_ISLANDS,
-  BOAT_LAUNCH_ZONES,
   computeWaterDepthAt,
   isPointInBoatLaunch,
 } from './DistrictRegistry.js';
@@ -116,46 +120,131 @@ function applyVertexAO(geometry, { bottomFactor = 0.52, midFactor = 0.96, topFac
 }
 
 function createFacadeTexture() {
+  if (typeof document === 'undefined') return null;
+  const W = 512;
+  const H = 512;
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 256, 512);
-  g.addColorStop(0, '#5d6574');
-  g.addColorStop(0.55, '#313d50');
-  g.addColorStop(1, '#182537');
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#6a7282');
+  g.addColorStop(0.5, '#3b485c');
+  g.addColorStop(1, '#1c2a3e');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 256, 512);
-  ctx.fillStyle = 'rgba(255,255,255,.1)';
-  for (let x = 0; x <= 256; x += 64) ctx.fillRect(x, 0, 3, 512);
-  for (let y = 0; y <= 512; y += 64) ctx.fillRect(0, y, 256, 3);
-  for (let y = 12; y < 500; y += 32) {
-    for (let x = 10; x < 250; x += 32) {
+  ctx.fillRect(0, 0, W, H);
+
+  // Fine Art Deco stucco texture grain
+  for (let i = 0; i < 6000; i++) {
+    const sx = Math.random() * W;
+    const sy = Math.random() * H;
+    const shade = Math.random() > 0.5 ? 'rgba(255,250,242,0.045)' : 'rgba(8,14,24,0.06)';
+    ctx.fillStyle = shade;
+    ctx.fillRect(sx, sy, 2, 2);
+  }
+
+  // Vertical Art Deco pilasters and horizontal cornice bands with highlight bevels
+  for (let x = 0; x <= W; x += 64) {
+    ctx.fillStyle = 'rgba(255,255,255,0.11)';
+    ctx.fillRect(x, 0, 3, H);
+    ctx.fillStyle = 'rgba(8,14,22,0.22)';
+    ctx.fillRect(x + 3, 0, 2, H);
+  }
+  for (let y = 0; y <= H; y += 64) {
+    ctx.fillStyle = 'rgba(255,248,238,0.16)';
+    ctx.fillRect(0, y, W, 3);
+    ctx.fillStyle = 'rgba(6,12,20,0.3)';
+    ctx.fillRect(0, y + 3, W, 3);
+  }
+
+  // Crisp multi-tone window bays with blinds, sills, and diagonal glass sheen
+  for (let y = 10; y < H - 10; y += 32) {
+    for (let x = 10; x < W - 10; x += 32) {
       const n = Math.random();
-      ctx.fillStyle = n > 0.35 ? (n > 0.8 ? 'rgba(255,205,148,.92)' : 'rgba(167,208,219,.54)') : 'rgba(9,17,30,.85)';
-      ctx.fillRect(x, y, 18, 19);
-      ctx.fillStyle = 'rgba(255,255,255,.13)';
-      ctx.fillRect(x + 2, y + 2, 14, 1);
+      if (n > 0.8) {
+        ctx.fillStyle = 'rgba(255,212,158,0.94)';
+      } else if (n > 0.52) {
+        ctx.fillStyle = 'rgba(176,214,228,0.62)';
+      } else if (n > 0.34) {
+        ctx.fillStyle = 'rgba(130,152,174,0.42)';
+      } else {
+        ctx.fillStyle = 'rgba(10,18,32,0.88)';
+      }
+      ctx.fillRect(x, y, 20, 21);
+
+      // Subtle Venetian blind lines on lit windows
+      if (n > 0.72) {
+        ctx.fillStyle = 'rgba(60,40,24,0.2)';
+        for (let by = y + 3; by < y + 18; by += 3) {
+          ctx.fillRect(x + 1, by, 18, 1);
+        }
+      }
+      // Top frame specular highlight & center mullion
+      ctx.fillStyle = 'rgba(255,255,255,0.24)';
+      ctx.fillRect(x + 1, y + 1, 18, 1.5);
+      ctx.fillStyle = 'rgba(15,24,38,0.38)';
+      ctx.fillRect(x + 9, y, 2, 21);
+      // Window sill shadow
+      ctx.fillStyle = 'rgba(240,244,248,0.18)';
+      ctx.fillRect(x - 1, y + 21, 22, 2);
     }
   }
-  const texture = new THREE.CanvasTexture(c);
+  const texture = registerManagedTexture(new THREE.CanvasTexture(c));
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 4;
+  texture.anisotropy = 8;
   return texture;
 }
 
 function createWindowTexture(lit = false) {
+  if (typeof document === 'undefined') return null;
+  const S = 128;
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
+  c.width = S;
+  c.height = S;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = lit ? '#ffe0bd' : '#1a2330';
-  ctx.fillRect(0, 0, 64, 64);
-  ctx.fillStyle = lit ? 'rgba(255,255,255,.4)' : 'rgba(0,0,0,.5)';
-  ctx.fillRect(8, 8, 48, 48);
-  const texture = new THREE.CanvasTexture(c);
+  const g = ctx.createLinearGradient(0, 0, 0, S);
+  if (lit) {
+    g.addColorStop(0, '#ffefd4');
+    g.addColorStop(0.55, '#ffd49b');
+    g.addColorStop(1, '#e8a86b');
+  } else {
+    g.addColorStop(0, '#2a3c52');
+    g.addColorStop(0.5, '#192638');
+    g.addColorStop(1, '#0e1622');
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+
+  // Subtle blind/curtain gradient bands
+  ctx.fillStyle = lit ? 'rgba(120,76,38,0.14)' : 'rgba(255,255,255,0.04)';
+  for (let y = 12; y < S - 12; y += 10) {
+    ctx.fillRect(10, y, S - 20, 2);
+  }
+  // Diagonal glass reflection highlight
+  ctx.fillStyle = lit ? 'rgba(255,255,255,0.22)' : 'rgba(180,220,245,0.14)';
+  if (typeof ctx.beginPath === 'function' && typeof ctx.closePath === 'function') {
+    ctx.beginPath();
+    ctx.moveTo(16, 12);
+    ctx.lineTo(54, 12);
+    ctx.lineTo(28, S - 12);
+    ctx.lineTo(10, S - 12);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Outer window casing & mullion cross
+  ctx.strokeStyle = lit ? 'rgba(84,58,40,0.45)' : 'rgba(6,10,16,0.72)';
+  ctx.lineWidth = 8;
+  if (typeof ctx.strokeRect === 'function') {
+    ctx.strokeRect(4, 4, S - 8, S - 8);
+  }
+  ctx.fillStyle = lit ? 'rgba(92,66,46,0.38)' : 'rgba(6,10,16,0.62)';
+  ctx.fillRect(S * 0.5 - 2, 6, 4, S - 12);
+
+  const texture = registerManagedTexture(new THREE.CanvasTexture(c));
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
   return texture;
 }
 
@@ -191,6 +280,7 @@ function addGroundAndCoast(worldGroup) {
     uTime: { value: 0 },
     uDay: { value: 0.5 },
     uQuality: { value: 1.0 }, // 1.0 = Medium/High animated normal maps, 0.0 = Low cheap mode
+    uWaveAmp: { value: 1.0 },
     uSunDir: { value: new THREE.Vector3(-0.6, 0.3, 0.5).normalize() },
     uSunColor: { value: new THREE.Color(0xffd09c) },
     uHorizonColor: { value: new THREE.Color(0xf5a789) },
@@ -202,11 +292,26 @@ function addGroundAndCoast(worldGroup) {
   const waterMat = new THREE.ShaderMaterial({
     uniforms: waterUniforms,
     vertexShader: `
+      uniform float uTime;
+      uniform float uQuality;
+      uniform float uWaveAmp;
       varying vec2 vUv;
       varying vec3 vWorldPos;
+      varying float vWaveHeight;
       void main() {
         vUv = uv;
         vec4 wp = modelMatrix * vec4(position, 1.0);
+        float wave = 0.0;
+        float amp = uQuality * uWaveAmp;
+        if (amp > 0.01) {
+          float shoreAtten = smoothstep(0.0, 0.2, 1.0 - uv.x);
+          float w1 = sin(wp.x * 0.095 + wp.z * 0.042 + uTime * 1.15) * 0.32;
+          float w2 = sin(wp.x * 0.16 - wp.z * 0.12 + uTime * 1.55) * 0.16;
+          float w3 = cos(wp.z * 0.075 + uTime * 0.85) * 0.2;
+          wave = (w1 + w2 + w3) * amp * (0.25 + shoreAtten * 0.75);
+          wp.y += wave;
+        }
+        vWaveHeight = wave;
         vWorldPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
@@ -223,6 +328,7 @@ function addGroundAndCoast(worldGroup) {
       uniform sampler2D uNormalMap;
       varying vec2 vUv;
       varying vec3 vWorldPos;
+      varying float vWaveHeight;
 
       void main() {
         vec3 n = vec3(0.0, 1.0, 0.0);
@@ -249,7 +355,7 @@ function addGroundAndCoast(worldGroup) {
         float shore = smoothstep(0.0, 0.24, 1.0 - vUv.x);
         float sandbar = exp(-distance(vWorldPos.xz, vec2(-196.0, 36.0)) * 0.032);
         vec3 base = mix(shallow, deep, shore);
-        base = mix(base, turquoise, clamp(sandbar * 0.65 + (1.0 - shore) * 0.35, 0.0, 0.85));
+        base = mix(base, turquoise, clamp(sandbar * 0.65 + (1.0 - shore) * 0.35 + max(0.0, vWaveHeight) * 0.22, 0.0, 0.88));
 
         vec3 skyReflect = mix(uHorizonColor * 0.45, uHorizonColor, smoothstep(0.0, 0.35, fresnel));
         vec3 col = mix(base, skyReflect, clamp(fresnel * 0.84, 0.0, 0.88));
@@ -268,13 +374,14 @@ function addGroundAndCoast(worldGroup) {
           col += uSunColor * specBroad * 0.08 * (0.3 + uDay * 0.7);
         }
 
-        // Layered shoreline foam along beach & marina edge (x ~= -136)
+        // Layered shoreline foam + subtle wave-crest highlights
         float foamEdge = smoothstep(0.90, 0.995, vUv.x);
         float secondaryBand = smoothstep(0.84, 0.90, vUv.x) * (1.0 - smoothstep(0.90, 0.94, vUv.x));
         float foamWave = 0.55 + 0.45 * sin(vWorldPos.z * 0.65 + uTime * 2.4);
         float foamDetail = uQuality > 0.5 ? (0.35 + 0.65 * sin(vWorldPos.x * 1.3 + vWorldPos.z * 0.9 + uTime * 1.8)) : 0.75;
         float secondaryWave = 0.5 + 0.5 * sin(vWorldPos.z * 0.48 - uTime * 1.65);
-        float foam = clamp(foamEdge * foamWave * foamDetail + secondaryBand * secondaryWave * 0.48, 0.0, 1.0);
+        float crestFoam = smoothstep(0.32, 0.58, vWaveHeight) * 0.32 * uQuality;
+        float foam = clamp(foamEdge * foamWave * foamDetail + secondaryBand * secondaryWave * 0.48 + crestFoam, 0.0, 1.0);
         col = mix(col, vec3(0.9, 0.96, 0.99), foam * (0.38 + uDay * 0.42));
 
         // Exponential distance fog matching skybox horizon
@@ -286,7 +393,7 @@ function addGroundAndCoast(worldGroup) {
     `,
   });
 
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(240, WORLD_SIZE + 180, 1, 1), waterMat);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(240, WORLD_SIZE + 180, 40, 56), waterMat);
   water.rotation.x = -Math.PI / 2;
   water.position.set(-248, -0.24, 0);
   water.receiveShadow = false;
@@ -450,17 +557,17 @@ function addBuildings(worldGroup, neonCollector) {
   const buildingMat = new THREE.MeshStandardMaterial({
     map: facadeTex,
     bumpMap: facadeTex,
-    bumpScale: 0.06,
-    roughness: 0.86,
-    metalness: 0.06,
+    bumpScale: 0.08,
+    roughness: 0.84,
+    metalness: 0.08,
     vertexColors: true,
   });
   // Reflective corporate curtain-wall material for Glassline high-rises (>= 0.25 roughness differentiation)
   const glassBuildingMat = new THREE.MeshStandardMaterial({
     map: facadeTex,
-    roughness: 0.28,
-    metalness: 0.48,
-    envMapIntensity: 1.15,
+    roughness: 0.24,
+    metalness: 0.54,
+    envMapIntensity: 1.35,
     vertexColors: true,
   });
   const litWindowMat = new THREE.MeshStandardMaterial({ map: windowTexLit, emissive: 0xffd29b, emissiveIntensity: 0.68 });
@@ -791,6 +898,37 @@ function buildPalmInstances(worldGroup) {
   const leafGeo = new THREE.ConeGeometry(0.45, 4.8, 5, 1);
   const trunkMat = mat(0x88654d, 0.9, 0.02, { vertexColors: true });
   const palmMat = mat(0xffffff, 0.78, 0.02);
+  const palmWindUniforms = {
+    uWindTime: { value: 0 },
+    uWindStrength: { value: 1.0 },
+  };
+  palmMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = palmWindUniforms.uWindTime;
+    shader.uniforms.uWindStrength = palmWindUniforms.uWindStrength;
+    if (shader.vertexShader.includes('#include <common>')) {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <common>',
+        '#include <common>\nuniform float uWindTime;\nuniform float uWindStrength;',
+      );
+    }
+    if (shader.vertexShader.includes('#include <begin_vertex>')) {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float tipWeight = clamp((position.y + 2.4) / 4.8, 0.0, 1.0);
+        #ifdef USE_INSTANCING
+          float phase = instanceMatrix[3].x * 0.14 + instanceMatrix[3].z * 0.11;
+        #else
+          float phase = 0.0;
+        #endif
+        float gust = sin(uWindTime * 1.45 + phase) + 0.38 * sin(uWindTime * 2.85 + phase * 1.7);
+        transformed.x += gust * 0.22 * tipWeight * tipWeight * uWindStrength;
+        transformed.z += cos(uWindTime * 1.15 + phase * 0.9) * 0.14 * tipWeight * uWindStrength;`,
+      );
+    }
+  };
+  palmMat.customProgramCacheKey = () => 'palm-frond-sway-v1';
+
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, palmRecords.length);
   const leaves = new THREE.InstancedMesh(leafGeo, palmMat, palmRecords.length * 7);
   trunks.castShadow = false;
@@ -823,6 +961,64 @@ function buildPalmInstances(worldGroup) {
   trunks.computeBoundingSphere();
   leaves.computeBoundingSphere();
   worldGroup.add(trunks, leaves);
+  worldGroup.userData = worldGroup.userData || {};
+  worldGroup.userData.palmWindUniforms = palmWindUniforms;
+}
+
+function addCoastalGulls(worldGroup) {
+  const wingShape = new Float32Array([
+    // Left wing triangle (V silhouette)
+    0.0, 0.0, 0.14,  -1.05, 0.24, -0.18,   0.0, 0.0, -0.22,
+    // Right wing triangle
+    0.0, 0.0, 0.14,   0.0, 0.0, -0.22,     1.05, 0.24, -0.18,
+  ]);
+  const gullGeo = new THREE.BufferGeometry();
+  gullGeo.setAttribute('position', new THREE.BufferAttribute(wingShape, 3));
+  gullGeo.computeVertexNormals();
+  const gullMat = new THREE.MeshBasicMaterial({
+    color: 0xf4f7fb,
+    side: THREE.DoubleSide,
+  });
+
+  const count = 14;
+  const gullMesh = new THREE.InstancedMesh(gullGeo, gullMat, count);
+  gullMesh.name = 'coastal_gulls';
+  gullMesh.frustumCulled = false;
+  gullMesh.castShadow = false;
+  gullMesh.receiveShadow = false;
+
+  const rand = seededRand(198508);
+  const orbits = [];
+  for (let i = 0; i < count; i++) {
+    const centerX = i < 8 ? -136 - rand(0, 48) : -118 - rand(-16, 26);
+    const centerZ = rand(-88, 88);
+    const orbit = {
+      cx: centerX,
+      cz: centerZ,
+      radius: rand(12, 28),
+      baseY: rand(14, 30),
+      speed: rand(0.18, 0.34) * (i % 2 === 0 ? 1 : -1),
+      phase: rand(0, Math.PI * 2),
+      bobAmp: rand(0.8, 2.2),
+      flapFreq: rand(4.2, 6.4),
+      scale: rand(0.75, 1.2),
+    };
+    orbits.push(orbit);
+    tempObject.position.set(
+      orbit.cx + Math.cos(orbit.phase) * orbit.radius,
+      orbit.baseY,
+      orbit.cz + Math.sin(orbit.phase) * orbit.radius,
+    );
+    tempObject.rotation.set(0, -orbit.phase, 0);
+    tempObject.scale.set(orbit.scale, orbit.scale, orbit.scale);
+    tempObject.updateMatrix();
+    gullMesh.setMatrixAt(i, tempObject.matrix);
+  }
+  gullMesh.instanceMatrix.needsUpdate = true;
+  gullMesh.computeBoundingSphere();
+  worldGroup.add(gullMesh);
+  worldGroup.userData = worldGroup.userData || {};
+  worldGroup.userData.gullFlock = { mesh: gullMesh, orbits };
 }
 
 function addStreetlights(worldGroup) {
@@ -852,14 +1048,43 @@ function addStreetlights(worldGroup) {
     }
   }
 
+  // Soft vertical alpha-gradient texture for volumetric dusk/night street lamp cones
+  const coneData = new Uint8Array(4 * 32 * 4);
+  for (let y = 0; y < 32; y++) {
+    const v = y / 31; // 0 = bottom (road), 1 = top (bulb)
+    const alpha = Math.round(Math.pow(v, 1.55) * 255);
+    for (let x = 0; x < 4; x++) {
+      const idx = (y * 4 + x) * 4;
+      coneData[idx] = 255;
+      coneData[idx + 1] = 196;
+      coneData[idx + 2] = 128;
+      coneData[idx + 3] = alpha;
+    }
+  }
+  const coneAlphaTex = new THREE.DataTexture(coneData, 4, 32, THREE.RGBAFormat);
+  coneAlphaTex.needsUpdate = true;
+  const coneGeo = new THREE.ConeGeometry(3.2, 5.1, 10, 1, true);
+  const coneMat = new THREE.MeshBasicMaterial({
+    color: 0xffb36b,
+    map: coneAlphaTex,
+    transparent: true,
+    opacity: 0.14,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
   const poles = new THREE.InstancedMesh(poleGeo, poleMat, positions.length);
   const arms = new THREE.InstancedMesh(armGeo, poleMat, positions.length);
   const lamps = new THREE.InstancedMesh(lampGeo, lampMat, positions.length);
   const glowHalos = new THREE.InstancedMesh(lampGlowGeo, lampGlowMat, positions.length);
+  const lampCones = new THREE.InstancedMesh(coneGeo, coneMat, positions.length);
   poles.castShadow = false;
   arms.castShadow = false;
   lamps.castShadow = false;
   glowHalos.castShadow = false;
+  lampCones.castShadow = false;
+  lampCones.visible = false;
 
   const lampLights = [];
   positions.forEach((p, i) => {
@@ -883,6 +1108,10 @@ function addStreetlights(worldGroup) {
     tempObject.updateMatrix();
     glowHalos.setMatrixAt(i, tempObject.matrix);
 
+    tempObject.position.set(lx, 2.6, p.z);
+    tempObject.updateMatrix();
+    lampCones.setMatrixAt(i, tempObject.matrix);
+
     const glow = new THREE.PointLight(0xff9944, 0, 18, 2);
     glow.position.set(lx, 5.1, p.z);
     worldGroup.add(glow);
@@ -893,14 +1122,17 @@ function addStreetlights(worldGroup) {
   arms.instanceMatrix.needsUpdate = true;
   lamps.instanceMatrix.needsUpdate = true;
   glowHalos.instanceMatrix.needsUpdate = true;
+  lampCones.instanceMatrix.needsUpdate = true;
   poles.computeBoundingSphere();
   arms.computeBoundingSphere();
   lamps.computeBoundingSphere();
   glowHalos.computeBoundingSphere();
-  worldGroup.add(poles, arms, lamps, glowHalos);
+  lampCones.computeBoundingSphere();
+  worldGroup.add(poles, arms, lamps, glowHalos, lampCones);
 
   worldGroup.userData = worldGroup.userData || {};
   worldGroup.userData.streetlightLights = lampLights;
+  worldGroup.userData.lampCones = { mesh: lampCones, material: coneMat };
 }
 
 function addStreetFurniture(worldGroup) {
@@ -1025,7 +1257,7 @@ function addMarinaSign(worldGroup) {
   sctx.fillStyle = '#ffe0bd';
   sctx.font = '800 43px Arial';
   sctx.textAlign = 'center';
-  sctx.fillText('SOLARA MARINA', 256, 78);
+  sctx.fillText('MIRAGE MARINA', 256, 78);
   const signTexture = new THREE.CanvasTexture(signCanvas);
   signTexture.colorSpace = THREE.SRGBColorSpace;
   const board = new THREE.Mesh(new THREE.BoxGeometry(13, 0.12, 2.8), mat(0x263b48));
@@ -1224,6 +1456,7 @@ export class WorldBuilder {
     this.worldGroup.userData.slickZones = authored.slickZones;
     addStreetlights(this.worldGroup);
     addStreetFurniture(this.worldGroup);
+    addCoastalGulls(this.worldGroup);
     addDistantSkyline(this.worldGroup);
     addMarinaSign(this.worldGroup);
 
@@ -1304,6 +1537,69 @@ export class WorldBuilder {
     const wu = this.getWaterUniforms();
     if (wu && wu.uQuality) {
       wu.uQuality.value = mode === 'low' ? 0.0 : 1.0;
+    }
+    if (wu && wu.uWaveAmp) {
+      wu.uWaveAmp.value = mode === 'low' ? 0.0 : (mode === 'high' ? 1.0 : 0.7);
+    }
+  }
+
+  setAtmosphereQuality(tier = 'medium') {
+    const normalized = tier === 'low' || tier === 'high' ? tier : 'medium';
+    this._atmosphereTier = normalized;
+    this.setWaterQuality(normalized);
+    const ud = this.worldGroup?.userData;
+    if (!ud) return;
+    if (ud.lampCones?.mesh && normalized === 'low') {
+      ud.lampCones.mesh.visible = false;
+    }
+    if (ud.gullFlock?.mesh) {
+      ud.gullFlock.mesh.visible = normalized !== 'low';
+    }
+  }
+
+  updateAtmosphereVisuals(timeSec = 0, dayFactor = 0.5, wetness = 0, overcast = 0, moodCfg = null) {
+    const ud = this.worldGroup?.userData;
+    if (!ud) return;
+    const t = Number(timeSec) || 0;
+    const tier = this._atmosphereTier || 'medium';
+
+    // 1. GPU wind sway on palm fronds (stronger during storms)
+    if (ud.palmWindUniforms) {
+      const tierMult = tier === 'low' ? 0.45 : (tier === 'high' ? 1.15 : 0.85);
+      ud.palmWindUniforms.uWindTime.value = t;
+      ud.palmWindUniforms.uWindStrength.value = (1.0 + overcast * 0.65 + wetness * 0.25) * tierMult;
+    }
+
+    // 2. Volumetric dusk/night street lamp cones (hidden in daytime or Low preset)
+    if (ud.lampCones?.mesh && ud.lampCones?.material) {
+      const duskWeight = Math.max(0, Math.min(1, (0.62 - dayFactor) / 0.42));
+      const baseOpacity = Number.isFinite(moodCfg?.lampConeOpacity) ? moodCfg.lampConeOpacity : 0.14;
+      const showCones = tier !== 'low' && duskWeight > 0.04;
+      ud.lampCones.mesh.visible = showCones;
+      if (showCones) {
+        ud.lampCones.material.opacity = baseOpacity * duskWeight * (1.0 + wetness * 0.2);
+      }
+    }
+
+    // 3. Instanced soaring coastal gull flock (zero allocations per frame)
+    if (ud.gullFlock?.mesh && ud.gullFlock.mesh.visible) {
+      const { mesh, orbits } = ud.gullFlock;
+      for (let i = 0; i < orbits.length; i++) {
+        const o = orbits[i];
+        const a = t * o.speed + o.phase;
+        const x = o.cx + Math.cos(a) * o.radius;
+        const z = o.cz + Math.sin(a) * o.radius;
+        const y = o.baseY + Math.sin(t * 0.9 + o.phase) * o.bobAmp;
+        const yaw = a + (o.speed >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+        const bank = o.speed >= 0 ? -0.22 : 0.22;
+        const flap = Math.sin(t * o.flapFreq + o.phase) * 0.26;
+        tempObject.position.set(x, y, z);
+        tempObject.rotation.set(0, -yaw, bank);
+        tempObject.scale.set(o.scale, o.scale * (0.7 + Math.abs(flap) * 0.9), o.scale);
+        tempObject.updateMatrix();
+        mesh.setMatrixAt(i, tempObject.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -1423,6 +1719,23 @@ export class WorldBuilder {
   getChunkDetailGroups() { return this.worldGroup.userData && this.worldGroup.userData.chunkDetailGroups; }
   getChunkImpostorGroups() { return this.worldGroup.userData && this.worldGroup.userData.chunkImpostorGroups; }
   collidesWithBuildings(pos, radius, opts) { return collidesWithBuildings(pos, radius, opts); }
+
+  updateBeacons(timeSec = 0) {
+    const beacons = this.worldGroup?.userData?.harborBeacons;
+    if (!beacons || beacons.length === 0) return;
+    const t = Number(timeSec) || 0;
+    for (let i = 0; i < beacons.length; i++) {
+      const b = beacons[i];
+      const wave = 0.5 + 0.5 * Math.sin(t * b.speed + b.phase);
+      const target = b.lightMesh || b.mesh;
+      if (target?.material && Number.isFinite(target.material.emissiveIntensity)) {
+        target.material.emissiveIntensity = b.baseIntensity + b.ampIntensity * wave;
+      }
+      if (b.bobAmp > 0 && b.mesh) {
+        b.mesh.position.y = b.baseY + Math.sin(t * (b.speed * 0.85) + b.phase) * b.bobAmp;
+      }
+    }
+  }
 
   dispose() {
     disposeObject3DResources(this.worldGroup);

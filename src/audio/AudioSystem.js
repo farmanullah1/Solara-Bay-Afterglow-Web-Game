@@ -227,9 +227,62 @@ export class AudioSystem {
     osc.stop(now + duration);
   }
 
-  playHorn() {
+  playHorn(toneId = 'stock') {
     if (!this.enabled || this.paused || !ctx || !ensureStarted()) return;
     const now = ctx.currentTime || 0;
+    const out = this._getVehicleOut();
+    if (toneId === 'air-horn') {
+      // Punchy dual-harmonic bay air horn blast
+      for (const freq of [185, 233.08, 370]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.048, now);
+        gain.gain.setValueAtTime(0.048, now + 0.28);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.45);
+      }
+      return;
+    }
+    if (toneId === 'coastal-chime') {
+      // Bright 1985 resort arpeggio horn
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, i) => {
+        const t = now + i * 0.085;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.06, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.25);
+      });
+      return;
+    }
+    if (toneId === 'synth-bass') {
+      // Retro Miami Vice synth pitch-drop horn
+      for (const freq of [146.83, 293.66]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(freq * 1.15, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.88, now + 0.34);
+        gain.gain.setValueAtTime(0.042, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.39);
+      }
+      return;
+    }
     for (const freq of [392, 493.88]) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -238,7 +291,7 @@ export class AudioSystem {
       gain.gain.setValueAtTime(0.055, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       osc.connect(gain);
-      gain.connect(this._getVehicleOut());
+      gain.connect(out);
       osc.start(now);
       osc.stop(now + 0.28);
     }

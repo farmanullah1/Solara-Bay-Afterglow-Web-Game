@@ -32,8 +32,14 @@
       </section>
 
       <aside class="hud-right">
-        <div class="minimap-frame" id="minimap-frame" title="Click or press [Numpad+] to zoom minimap"><canvas id="minimap" width="220" height="220"></canvas><span id="minimap-zoom-badge" class="minimap-zoom-badge">1.0×</span></div>
+        <div class="minimap-frame" id="minimap-frame" role="button" tabindex="0" aria-label="Minimap zoom control. Click or press Numpad Plus to zoom." title="Click or press [Numpad+] to zoom minimap"><canvas id="minimap" width="220" height="220"></canvas><span id="minimap-zoom-badge" class="minimap-zoom-badge">1.0×</span></div>
         <div class="district-chip"><span id="map-district">MARINA DISTRICT</span></div>
+        <div id="minimap-legend" class="minimap-legend" role="note" aria-label="Minimap legend">
+          <span class="minimap-legend-item"><i class="mm-sym mm-payphone" aria-hidden="true"></i>Payphone</span>
+          <span class="minimap-legend-item"><i class="mm-sym mm-vault" aria-hidden="true"></i>Vault</span>
+          <span class="minimap-legend-item"><i class="mm-sym mm-mission" aria-hidden="true"></i>Mission</span>
+          <span class="minimap-legend-item"><i class="mm-sym mm-police" aria-hidden="true"></i>Police</span>
+        </div>
       </aside>
 
       <div class="hud-bottom-left">
@@ -53,6 +59,9 @@
 
       <div id="interaction-prompt" class="interaction-prompt hidden"><kbd>F</kbd><span>ENTER VEHICLE</span></div>
       <div id="toast" class="toast hidden"></div>
+      <div id="stereo-banner" class="stereo-banner hidden" aria-live="polite"><span id="stereo-freq" class="stereo-freq tabular-nums">85.5 FM</span><span class="meta-sep">·</span><strong id="stereo-station">WAVE 85</strong><span class="meta-sep">·</span><span id="stereo-segment">PALM MIRAGE FM</span></div>
+      <div id="dyno-trial-hud" class="dyno-trial-hud hidden tabular-nums" aria-live="polite"></div>
+      <div id="onboarding-hint" class="onboarding-hint hidden" role="status" aria-live="polite"></div>
       <div id="fps-counter" class="fps-counter">FPS --</div>
 
       <!-- Combat feedback & 4-tick hitmarker -->
@@ -121,7 +130,14 @@
         <div class="map-card">
           <div class="map-header">
             <div class="map-title">CITY MAP &amp; JOURNAL</div>
-            <div class="map-subtitle">SOLARA BAY · MARINA CRESCENT</div>
+            <div class="map-subtitle">PALM MIRAGE · OCEAN MIRAGE STRIP</div>
+            <div id="map-filters" class="map-filters" role="group" aria-label="Map pin filters">
+              <button class="filter-chip active" data-map-layer="safehouses" type="button" aria-pressed="true">SAFEHOUSES</button>
+              <button class="filter-chip active" data-map-layer="empire" type="button" aria-pressed="true">EMPIRE FRONTS</button>
+              <button class="filter-chip active" data-map-layer="ramps" type="button" aria-pressed="true">STUNT RAMPS</button>
+              <button class="filter-chip active" data-map-layer="payphones" type="button" aria-pressed="true">PAYPHONES</button>
+              <button class="filter-chip active" data-map-layer="contraband" type="button" aria-pressed="true">CONTRABAND</button>
+            </div>
           </div>
           <div class="map-body">
             <div class="map-canvas-wrap">
@@ -133,6 +149,10 @@
                 <div class="legend-item"><span class="legend-dot contact"></span><span>Contact</span></div>
                 <div class="legend-item"><span class="legend-dot safehouse"></span><span>Safehouse</span></div>
                 <div class="legend-item"><span class="legend-dot garage"></span><span>Garage</span></div>
+                <div class="legend-item"><span class="legend-shape square"></span><span>Empire Front</span></div>
+                <div class="legend-item"><span class="legend-shape triangle"></span><span>Stunt Ramp</span></div>
+                <div class="legend-item"><span class="legend-shape diamond"></span><span>Payphone</span></div>
+                <div class="legend-item"><span class="legend-shape star"></span><span>Contraband</span></div>
               </div>
             </div>
             <aside id="map-journal-panel" class="map-journal-panel">
@@ -140,7 +160,7 @@
                 <span>DISCOVERY JOURNAL</span>
                 <span id="map-journal-summary" class="tabular-nums">2/9</span>
               </div>
-              <img id="map-journal-banner" class="journal-hero-img" src="./assets/images/marina_bay_card_1797420111667.jpg" alt="Solara Bay District" referrerpolicy="no-referrer" />
+              <img id="map-journal-banner" class="journal-hero-img" src="./assets/images/marina_bay_card_1797420111667.jpg" alt="Palm Mirage District" referrerpolicy="no-referrer" />
               <div id="map-journal-list" class="map-journal-list"></div>
             </aside>
           </div>
@@ -162,7 +182,7 @@
             <div id="shop-cash" class="setting-value">$2,450</div>
           </div>
           <div id="shop-banner" class="shop-banner">
-            <img src="./assets/images/garage_showroom_banner_1797420114851.jpg" alt="Solara Garage and Armory Showroom" referrerpolicy="no-referrer" />
+            <img src="./assets/images/garage_showroom_banner_1797420114851.jpg" alt="Sal's Auto Works and Armory Showroom" referrerpolicy="no-referrer" />
           </div>
           <div id="shop-dyno" class="shop-dyno hidden"></div>
           <div id="shop-turntable-hint" class="shop-turntable-hint">DRAG 3D VIEW TO ORBIT · HOVER ITEMS TO PREVIEW</div>
@@ -315,6 +335,14 @@
                   <option value="off">Off</option>
                 </select>
               </div>
+              <div class="setting-row">
+                <span class="setting-label">Visual Mood &amp; Lighting</span>
+                <select id="select-visual-mood" class="setting-select">
+                  <option value="postcard" selected>Coastal Postcard</option>
+                  <option value="neon">Miami Neon</option>
+                  <option value="crisp">Balanced Crisp</option>
+                </select>
+              </div>
             </div>
             <div class="settings-group">
               <div class="group-title">Audio Mixer (8 Buses)</div>
@@ -366,7 +394,7 @@
               <span class="setting-label">Music</span>
               <select id="select-music-track" class="setting-select">
                 <option value="none">Off</option>
-                <option value="music.solara-main">Solara Main Theme</option>
+                <option value="music.solara-main">Palm Mirage Main Theme</option>
                 <option value="music.night-drive">Night Drive</option>
                 <option value="music.afterglow-pursuit">Afterglow Pursuit</option>
               </select>
@@ -490,6 +518,10 @@
                 <span class="setting-label">Restore Default Keys</span>
                 <button id="reset-keybindings-button" class="shop-btn" type="button">RESET DEFAULTS</button>
               </div>
+              <div class="controls-card-wrap">
+                <div class="controls-card-title">Controls &amp; Gamepad Reference</div>
+                <div id="controls-cheat-sheet" class="controls-card" role="region" aria-label="Live keyboard and gamepad controls"></div>
+              </div>
             </div>
             <div class="settings-group">
               <div class="group-title">Difficulty</div>
@@ -572,10 +604,14 @@
           <h1>Hold the tape.</h1>
           <p>Palm Mirage stays hot while the VCR pauses.</p>
           <button id="resume-button" class="primary-button" type="button" data-autofocus><span>RESUME GAME</span><b>↗</b></button>
+          <button id="pause-phone-button" class="secondary-button" type="button">BRICK PHONE (N)</button>
           <button id="pause-map-button" class="secondary-button" type="button">CITY MAP (M)</button>
           <button id="pause-activities-button" class="secondary-button" type="button">SIDE ACTIVITIES</button>
+          <button id="pause-photo-button" class="secondary-button" type="button">PHOTO MODE (P)</button>
+          <button id="pause-gallery-button" class="secondary-button" type="button">SNAPSHOTS</button>
           <button id="pause-settings-button" class="secondary-button" type="button">SETTINGS (/)</button>
           <button id="save-button" class="secondary-button" type="button">SAVE PROGRESS</button>
+          <button id="pause-quickload-button" class="secondary-button" type="button">QUICK-LOAD LATEST</button>
           <button id="pause-diag-button" class="secondary-button" type="button">EXPORT DIAGNOSTICS (JSON)</button>
           <div class="pause-controls-ref">
             <span><kbd>WASD</kbd> MOVE</span><span><kbd>F</kbd> CAR</span><span><kbd>E</kbd> USE</span><span><kbd>N</kbd> PHONE</span><span><kbd>Q</kbd> WHEEL</span><span><kbd>CTRL</kbd> DODGE</span><span><kbd>G</kbd> COVER</span><span><kbd>M</kbd> MAP</span>
@@ -596,14 +632,14 @@
         </div>
       </section>
 
-      <section id="safehouse-terminal-screen" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="Marina Loft Terminal">
+      <section id="safehouse-terminal-screen" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="Ocean Mirage Loft Terminal">
         <div class="settings-card terminal-card">
           <div class="settings-header terminal-header">
-            <div class="settings-title">MARINA LOFT TERMINAL</div>
+            <div class="settings-title">OCEAN MIRAGE LOFT TERMINAL</div>
             <div id="terminal-cash" class="setting-value tabular-nums">$2,450</div>
           </div>
           <div class="terminal-banner">
-            <img src="./assets/images/loft_terminal_art_1797420114358.jpg" alt="Marina Loft Desk Terminal" referrerpolicy="no-referrer" />
+            <img src="./assets/images/loft_terminal_art_1797420114358.jpg" alt="Ocean Mirage Loft Desk Terminal" referrerpolicy="no-referrer" />
           </div>
           <div class="terminal-tabs">
             <button id="terminal-tab-replay" class="shop-btn active" type="button">MISSION REPLAY</button>
@@ -619,7 +655,7 @@
       <section id="mission-brief-screen" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="Mission Offer">
         <div class="pause-card">
           <div class="edition-tag"><span></span> CONTRACT OFFER</div>
-          <h1 id="brief-title">MARINA RELAY</h1>
+          <h1 id="brief-title">PALM MIRAGE CONTRACT</h1>
           <p id="brief-copy">Run the coastal route through all checkpoints before the clock runs down.</p>
           <ul id="brief-objectives" class="brief-list"></ul>
           <div class="brief-reward-row"><span>PAYOUT</span><strong id="brief-reward" class="tabular-nums">$1,500</strong></div>
@@ -675,6 +711,12 @@
             </div>
             <div id="phone-cash" class="setting-value tabular-nums">$2,450</div>
           </div>
+          <div id="phone-lcd-header" class="phone-lcd-bar" aria-live="polite">
+            <span id="phone-lcd-signal">SIG 4/5</span><span class="meta-sep">·</span>
+            <span id="phone-lcd-battery">BAT 88%</span><span class="meta-sep">·</span>
+            <span id="phone-lcd-district">OCEAN MIRAGE STRIP</span><span class="meta-sep">·</span>
+            <span id="phone-lcd-vault">VAULT CLEAR</span>
+          </div>
           <div class="terminal-tabs phone-tabs">
             <button id="phone-tab-contacts" class="shop-btn active" type="button">CONTACTS</button>
             <button id="phone-tab-empire" class="shop-btn" type="button">EMPIRE</button>
@@ -691,5 +733,44 @@
       <div id="loading-screen" class="loading-screen"><div class="loading-emblem">PM</div><span>TUNING PALM MIRAGE · 1985</span><div class="loading-track"><i></i></div></div>
     </div>
     <script type="module" src="/src/main.js"></script>
+    <div id="turf-raid-banner" class="turf-raid-banner hidden" role="status" aria-live="polite"></div>
+
+    <div id="photo-mode-overlay" class="photo-mode-overlay hidden" aria-label="1985 Photo Mode">
+      <div id="photo-shutter-flash" class="photo-shutter-flash" aria-hidden="true"></div>
+      <div id="photo-frame-preview" class="photo-frame-preview" aria-hidden="true">
+        <div id="photo-preview-caption" class="photo-preview-caption">Palm Mirage · 1985</div>
+      </div>
+      <div id="photo-dock" class="photo-dock">
+        <button id="photo-toggle-dock" class="photo-dock-toggle" type="button">Hide Controls</button>
+        <div class="photo-dock-body">
+          <div id="photo-filter-row" class="photo-filter-row" role="group" aria-label="Film stocks"></div>
+          <div class="photo-sliders-row">
+            <label class="photo-slider"><span>FOV</span><input id="photo-fov" type="range" min="24" max="90" value="52" /><strong id="photo-fov-val">52°</strong></label>
+            <label class="photo-slider"><span>Roll</span><input id="photo-roll" type="range" min="-25" max="25" value="0" /><strong id="photo-roll-val">0°</strong></label>
+            <label class="photo-slider"><span>Light</span><input id="photo-exposure" type="range" min="0.65" max="1.45" step="0.05" value="1" /><strong id="photo-exp-val">1.00</strong></label>
+          </div>
+          <div class="photo-actions-row">
+            <button id="photo-stamp-toggle" class="photo-ctrl-btn active" type="button" aria-pressed="true">Frame: On</button>
+            <button id="photo-open-gallery-btn" class="photo-ctrl-btn" type="button">Gallery (0)</button>
+            <button id="photo-snap-btn" class="photo-ctrl-btn primary" type="button">Snap Print</button>
+            <button id="photo-exit-btn" class="photo-ctrl-btn" type="button">Exit (Esc)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="polaroid-gallery-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="polaroid-gallery-title">
+      <div class="modal-card polaroid-gallery-card">
+        <div class="polaroid-gallery-head">
+          <div>
+            <h2 id="polaroid-gallery-title">1985 Snapshots</h2>
+            <p id="polaroid-gallery-count" class="polaroid-gallery-count">0 / 18 prints</p>
+          </div>
+          <button id="polaroid-gallery-close" class="secondary-button" type="button">Close</button>
+        </div>
+        <p id="polaroid-gallery-empty" class="polaroid-gallery-empty">No prints yet — press P to frame a shot.</p>
+        <div id="polaroid-gallery-grid" class="polaroid-gallery-grid"></div>
+      </div>
+    </div>
   </body>
 </html>

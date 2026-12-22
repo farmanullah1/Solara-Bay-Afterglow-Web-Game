@@ -7,6 +7,7 @@ export class HUD {
     this._damagePool = [];
     this._damageCursor = 0;
     this._hitmarkerTimer = null;
+    this._stereoTimer = null;
     this._arcTimers = [null, null, null, null, null, null];
   }
 
@@ -355,11 +356,72 @@ export class HUD {
     if (this.ui.pauseMapButton) {
       this._setText('pmBtn', this.ui.pauseMapButton, `CITY MAP (${inputManager.getBindingLabel('map')})`);
     }
+    if (this.ui.pausePhoneButton) {
+      this._setText('ppBtn', this.ui.pausePhoneButton, `BRICK PHONE (${inputManager.getBindingLabel('phone')})`);
+    }
     if (this.ui.pauseSettingsButton) {
       this._setText('psBtn', this.ui.pauseSettingsButton, `SETTINGS (${inputManager.getBindingLabel('settings')})`);
     }
     if (this.ui.pauseHint) {
       this._setText('pHint', this.ui.pauseHint, `Press ${inputManager.getBindingLabel('pause')} to return to the streets.`);
+    }
+  }
+
+  showStereoBanner({ stationId = 'none', label = 'OFF', frequency = 'OFF', segmentTitle = '' } = {}) {
+    const banner = this.ui?.stereoBanner;
+    if (!banner) return;
+    if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function') {
+      window.clearTimeout(this._stereoTimer);
+      this._stereoTimer = null;
+    }
+    if (!stationId || stationId === 'none') {
+      banner.classList.add('hidden');
+      return;
+    }
+    if (this.ui.stereoFreq) this.ui.stereoFreq.textContent = String(frequency || 'FM');
+    if (this.ui.stereoStation) this.ui.stereoStation.textContent = String(label || stationId).toUpperCase();
+    if (this.ui.stereoSegment) this.ui.stereoSegment.textContent = String(segmentTitle || '1985 STEREO').toUpperCase();
+    banner.classList.remove('hidden');
+    if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+      this._stereoTimer = window.setTimeout(() => {
+        banner.classList.add('hidden');
+        this._stereoTimer = null;
+      }, 3200);
+    }
+  }
+
+  updateDynoTrialHud(state) {
+    const el = this.ui?.dynoTrialHud;
+    if (!el) return;
+    const active = Boolean(state && state.active);
+    if (this._cache.dynoVis !== active) {
+      this._cache.dynoVis = active;
+      el.classList.toggle('hidden', !active);
+    }
+    if (!active) return;
+    const dist = Math.min(402.3, Number(state.distanceMeters) || 0).toFixed(1);
+    const elapsed = (Number(state.elapsedSec) || 0).toFixed(2);
+    const zs = Number.isFinite(state.zeroSixtySec) ? `${state.zeroSixtySec.toFixed(2)}S` : '--';
+    const pb = Number.isFinite(state.bestSec) ? `${state.bestSec.toFixed(2)}S` : '--';
+    this._setText('dynoTxt', el, `1/4-MILE · ${dist}/402.3M · ${elapsed}S · 0–60 ${zs} · PB ${pb}`);
+  }
+
+  showOnboardingHint(message) {
+    const el = this.ui?.onboardingHint;
+    if (!el || !message) return;
+    this._setText('onboardTxt', el, String(message));
+    if (this._cache.onboardVis !== true) {
+      this._cache.onboardVis = true;
+      el.classList.remove('hidden');
+    }
+  }
+
+  hideOnboardingHint() {
+    const el = this.ui?.onboardingHint;
+    if (!el) return;
+    if (this._cache.onboardVis !== false) {
+      this._cache.onboardVis = false;
+      el.classList.add('hidden');
     }
   }
 
@@ -478,5 +540,29 @@ export class HUD {
     if (this.ui?.combatFeedback) {
       this.ui.combatFeedback.classList.add('hidden');
     }
+  }
+
+  setTurfRaidStatus(status) {
+    if (typeof document === 'undefined') return;
+    const banner = document.getElementById('turf-raid-banner');
+    if (!banner) return;
+    if (!status) {
+      banner.classList.add('hidden');
+      banner.textContent = '';
+      return;
+    }
+    banner.classList.remove('hidden');
+    const zoneTag = status.inPerimeter ? 'DEFEND PERIMETER' : 'RESPOND TO FRONT';
+    banner.innerHTML = `
+      <span class="turf-raid-title">${status.frontName}</span>
+      <span aria-hidden="true">·</span>
+      <span class="turf-raid-meta">Wave ${status.wave}/${status.totalWaves}</span>
+      <span aria-hidden="true">·</span>
+      <span class="turf-raid-meta">${status.enemiesAlive} left</span>
+      <span aria-hidden="true">·</span>
+      <span class="turf-raid-timer">${status.timeRemainingSec}s</span>
+      <span aria-hidden="true">·</span>
+      <span class="turf-raid-zone">${zoneTag}</span>
+    `;
   }
 }

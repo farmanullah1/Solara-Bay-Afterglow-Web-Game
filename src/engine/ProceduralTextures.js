@@ -25,77 +25,125 @@ export function setManagedTextureAnisotropy(anisotropy) {
 }
 
 export function createAsphaltTextures() {
-  const [c, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#252c36';
-  ctx.fillRect(0, 0, 256, 256);
+  if (typeof document === 'undefined') {
+    return { map: null, roughnessMap: null, bumpMap: null };
+  }
+  const S = 512;
+  const [c, ctx] = makeCanvas(S, S);
+  ctx.fillStyle = '#232a34';
+  ctx.fillRect(0, 0, S, S);
 
-  for (let i = 0; i < 6500; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const v = 26 + Math.floor(Math.random() * 34);
+  // Fine micro-aggregate grit (512px crispness)
+  for (let i = 0; i < 18000; i++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    const v = 24 + Math.floor(Math.random() * 40);
     ctx.fillStyle = `rgb(${v},${v + 4},${v + 10})`;
     ctx.fillRect(x, y, 1.5, 1.5);
   }
 
-  const wear = ctx.createLinearGradient(0, 0, 256, 0);
-  wear.addColorStop(0, 'rgba(12,16,22,0.12)');
-  wear.addColorStop(0.28, 'rgba(12,16,22,0.32)');
-  wear.addColorStop(0.5, 'rgba(20,25,33,0.08)');
-  wear.addColorStop(0.72, 'rgba(12,16,22,0.32)');
-  wear.addColorStop(1, 'rgba(12,16,22,0.12)');
+  // Twin polished wheel wear tracks
+  const wear = ctx.createLinearGradient(0, 0, S, 0);
+  wear.addColorStop(0, 'rgba(10,14,20,0.14)');
+  wear.addColorStop(0.28, 'rgba(8,12,18,0.38)');
+  wear.addColorStop(0.5, 'rgba(20,25,33,0.06)');
+  wear.addColorStop(0.72, 'rgba(8,12,18,0.38)');
+  wear.addColorStop(1, 'rgba(10,14,20,0.14)');
   ctx.fillStyle = wear;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, S, S);
+
+  // Subtle weathered tar cracks & coastal dust patches
+  ctx.strokeStyle = 'rgba(12,16,22,0.45)';
+  ctx.lineWidth = 1.2;
+  for (let k = 0; k < 8; k++) {
+    let px = Math.random() * S;
+    let py = Math.random() * S;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    for (let step = 0; step < 5; step++) {
+      px += (Math.random() - 0.5) * 48;
+      py += (Math.random() - 0.5) * 48;
+      ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
 
   const map = registerManagedTexture(new THREE.CanvasTexture(c));
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(14, 2);
-  map.anisotropy = 4;
+  map.anisotropy = 8;
 
-  const [rc, rctx] = makeCanvas(256, 256);
-  rctx.fillStyle = '#b0b0b0';
-  rctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 4000; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const g = 140 + Math.floor(Math.random() * 90);
+  const [rc, rctx] = makeCanvas(S, S);
+  rctx.fillStyle = '#bababa';
+  rctx.fillRect(0, 0, S, S);
+  for (let i = 0; i < 12000; i++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    const g = 135 + Math.floor(Math.random() * 98);
     rctx.fillStyle = `rgb(${g},${g},${g})`;
     rctx.fillRect(x, y, 2, 2);
   }
-  const trackGrad = rctx.createLinearGradient(0, 0, 256, 0);
-  trackGrad.addColorStop(0.2, 'rgba(90,90,90,0.45)');
-  trackGrad.addColorStop(0.5, 'rgba(180,180,180,0.15)');
-  trackGrad.addColorStop(0.8, 'rgba(90,90,90,0.45)');
+  const trackGrad = rctx.createLinearGradient(0, 0, S, 0);
+  trackGrad.addColorStop(0.22, 'rgba(72,72,72,0.52)');
+  trackGrad.addColorStop(0.5, 'rgba(195,195,195,0.14)');
+  trackGrad.addColorStop(0.78, 'rgba(72,72,72,0.52)');
   rctx.fillStyle = trackGrad;
-  rctx.fillRect(0, 0, 256, 256);
+  rctx.fillRect(0, 0, S, S);
+
+  // Darker low-roughness puddle pockets for wet-road sunset & neon mirror streaks
+  if (typeof rctx.createRadialGradient === 'function') {
+    for (let p = 0; p < 14; p++) {
+      const px = Math.random() * S;
+      const py = Math.random() * S;
+      const pr = 22 + Math.random() * 54;
+      const pg = rctx.createRadialGradient(px, py, 2, px, py, pr);
+      pg.addColorStop(0, 'rgba(28,28,28,0.62)');
+      pg.addColorStop(1, 'rgba(150,150,150,0)');
+      rctx.fillStyle = pg;
+      rctx.beginPath();
+      rctx.arc(px, py, pr, 0, Math.PI * 2);
+      rctx.fill();
+    }
+  }
 
   const roughnessMap = registerManagedTexture(new THREE.CanvasTexture(rc));
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.repeat.set(14, 2);
-  roughnessMap.anisotropy = 4;
+  roughnessMap.anisotropy = 8;
 
   return { map, roughnessMap, bumpMap: roughnessMap };
 }
 
 export function createSidewalkTextures() {
-  const [c, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#9aa0a6';
-  ctx.fillRect(0, 0, 256, 256);
-
-  ctx.strokeStyle = 'rgba(42, 48, 58, 0.45)';
-  ctx.lineWidth = 2;
-  for (let x = 0; x <= 256; x += 64) {
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
+  if (typeof document === 'undefined') {
+    return { map: null, bumpMap: null };
   }
-  for (let y = 0; y <= 256; y += 64) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+  const S = 512;
+  const [c, ctx] = makeCanvas(S, S);
+  ctx.fillStyle = '#a3a8ad';
+  ctx.fillRect(0, 0, S, S);
+
+  // Beveled concrete expansion slabs
+  ctx.strokeStyle = 'rgba(42, 48, 58, 0.48)';
+  ctx.lineWidth = 3;
+  for (let x = 0; x <= S; x += 128) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, S); ctx.stroke();
+  }
+  for (let y = 0; y <= S; y += 128) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(S, y); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(255, 252, 245, 0.25)';
+  ctx.lineWidth = 1.5;
+  for (let x = 4; x < S; x += 128) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, S); ctx.stroke();
   }
 
-  for (let i = 0; i < 3000; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const g = 135 + Math.floor(Math.random() * 45);
-    ctx.fillStyle = `rgba(${g},${g},${g + 4},0.35)`;
+  for (let i = 0; i < 9500; i++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    const g = 140 + Math.floor(Math.random() * 52);
+    ctx.fillStyle = `rgba(${g},${g - 1},${g + 3},0.32)`;
     ctx.fillRect(x, y, 2, 2);
   }
 
@@ -103,8 +151,27 @@ export function createSidewalkTextures() {
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(36, 1);
-  map.anisotropy = 4;
+  map.anisotropy = 8;
   return { map, bumpMap: map };
+}
+
+let _cachedContactShadowTex = null;
+export function createContactShadowTexture() {
+  if (_cachedContactShadowTex) return _cachedContactShadowTex;
+  if (typeof document === 'undefined') return null;
+  const [c, ctx] = makeCanvas(128, 128);
+  if (typeof ctx.createRadialGradient === 'function') {
+    const g = ctx.createRadialGradient(64, 64, 14, 64, 64, 62);
+    g.addColorStop(0, 'rgba(6,8,14,0.68)');
+    g.addColorStop(0.55, 'rgba(6,8,14,0.34)');
+    g.addColorStop(1, 'rgba(6,8,14,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = registerManagedTexture(new THREE.CanvasTexture(c));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _cachedContactShadowTex = tex;
+  return tex;
 }
 
 /**
@@ -237,6 +304,8 @@ export function createSkyDome() {
     uSunColor: { value: new THREE.Color(0xffd09c) },
     uMoonColor: { value: new THREE.Color(0xb6d0ff) },
     uStarIntensity: { value: 0.5 },
+    uCloudCoverage: { value: 0.48 },
+    uGodRayIntensity: { value: 0.42 },
   };
   const geo = new THREE.SphereGeometry(420, 32, 24);
   const mat = new THREE.ShaderMaterial({
@@ -263,12 +332,41 @@ export function createSkyDome() {
       uniform vec3 uSunColor;
       uniform vec3 uMoonColor;
       uniform float uStarIntensity;
+      uniform float uCloudCoverage;
+      uniform float uGodRayIntensity;
       varying vec3 vDir;
 
       float hash(vec3 p) {
         p = fract(p * 0.3183099 + 0.1);
         p *= 17.0;
         return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+
+      float hash2(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x),
+          mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float fbmClouds(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+        for (int i = 0; i < 4; i++) {
+          v += a * noise2(p);
+          p = rot * p * 2.03 + vec2(11.3, 4.7);
+          a *= 0.5;
+        }
+        return v;
       }
 
       void main() {
@@ -285,16 +383,47 @@ export function createSkyDome() {
         }
 
         // Solar disc & atmospheric Mie halo
-        float sunVis = (1.0 - uOvercast * 0.85) * smoothstep(-0.08, 0.12, uSunDir.y);
-        float sunAmt = max(0.0, dot(d, normalize(uSunDir)));
-        col += uSunColor * pow(sunAmt, 14.0) * (0.35 + uDay * 0.55) * sunVis;
-        col += vec3(1.0, 0.95, 0.84) * smoothstep(0.9975, 0.9994, sunAmt) * (0.25 + uDay * 1.15) * sunVis;
+        vec3 sunN = normalize(uSunDir);
+        float sunVis = (1.0 - uOvercast * 0.82) * smoothstep(-0.10, 0.12, sunN.y);
+        float sunAmt = max(0.0, dot(d, sunN));
+        col += uSunColor * pow(sunAmt, 12.0) * (0.38 + uDay * 0.56) * sunVis;
+        col += vec3(1.0, 0.95, 0.84) * smoothstep(0.9974, 0.9994, sunAmt) * (0.28 + uDay * 1.15) * sunVis;
+
+        // Soft sunset god-ray shafts radiating around the low solar azimuth
+        if (uGodRayIntensity > 0.01 && sunVis > 0.02 && d.y > 0.01) {
+          float lowSun = smoothstep(0.65, 0.05, max(0.0, sunN.y));
+          float angle = atan(d.z - sunN.z, d.x - sunN.x);
+          float rays = pow(max(0.0, sin(angle * 7.0 + uTime * 0.08) * 0.5 + 0.5), 3.0);
+          rays *= pow(max(0.0, cos(angle * 13.0 - uTime * 0.05) * 0.5 + 0.5), 2.0);
+          float rayMask = pow(sunAmt, 5.0) * smoothstep(0.0, 0.14, d.y) * smoothstep(0.75, 0.12, d.y);
+          col += uSunColor * rays * rayMask * uGodRayIntensity * (0.35 + lowSun * 0.85) * sunVis;
+        }
 
         // Lunar disc & cool night halo
         float moonVis = (1.0 - uOvercast * 0.85) * smoothstep(-0.05, 0.15, uMoonDir.y) * smoothstep(0.65, 0.15, uDay);
         float moonAmt = max(0.0, dot(d, normalize(uMoonDir)));
         col += uMoonColor * pow(moonAmt, 24.0) * 0.28 * moonVis;
         col += vec3(0.92, 0.96, 1.0) * smoothstep(0.9983, 0.9993, moonAmt) * 0.95 * moonVis;
+
+        // Two-layer drifting procedural FBM coastal clouds with warm solar rim lighting
+        if (d.y > 0.025 && uCloudCoverage > 0.02) {
+          float invY = 1.0 / (d.y + 0.16);
+          vec2 cuv1 = d.xz * invY * 0.95 + vec2(uTime * 0.011, uTime * 0.004);
+          vec2 cuv2 = d.xz * invY * 1.65 - vec2(uTime * 0.007, -uTime * 0.009);
+          float c1 = fbmClouds(cuv1);
+          float c2 = fbmClouds(cuv2);
+          float thresh = mix(0.62, 0.28, clamp(uCloudCoverage + uOvercast * 0.35, 0.0, 1.0));
+          float density = smoothstep(thresh, thresh + 0.28, c1 * 0.72 + c2 * 0.34);
+          float horizonFade = smoothstep(0.025, 0.22, d.y) * smoothstep(0.98, 0.45, d.y);
+          float cloudAlpha = density * horizonFade * mix(0.68, 0.86, uOvercast);
+
+          vec3 cloudShadow = mix(uMidColor * 0.65, uZenithColor * 0.72, 0.45);
+          vec3 cloudLit = mix(uHorizonColor * 1.15, vec3(1.0, 0.96, 0.92), uDay * 0.65);
+          float sunEdge = pow(sunAmt, 4.0) * (1.0 - uOvercast * 0.75);
+          vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(0.32 + c2 * 0.5 + sunEdge * 0.65, 0.0, 1.0));
+          cloudCol += uSunColor * sunEdge * (1.0 - density * 0.45) * 0.52 * sunVis;
+          col = mix(col, cloudCol, cloudAlpha);
+        }
 
         // Multi-scale twinkling star field at night
         float nightMask = uStarIntensity * smoothstep(0.06, 0.45, h) * (1.0 - uOvercast * 0.9);

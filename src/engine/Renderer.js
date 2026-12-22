@@ -248,6 +248,7 @@ export class Renderer {
         this.sun.shadow.map = null;
       }
       this._initCSM();
+      this.warmupShaders();
     }
   }
 
@@ -278,6 +279,7 @@ export class Renderer {
       this.postProcessor.setPixelRatio(this.adaptiveScale);
     }
     this._initCSM();
+    this.warmupShaders();
   }
 
   setRenderScale(scale) {
@@ -346,10 +348,24 @@ export class Renderer {
     this.telemetry.recordRenderInfo(this.renderer.info);
   }
 
-  async compileAsync() {
-    if (!this.isSoftwareGl && this.renderer && this.renderer.compileAsync) {
-      await this.renderer.compileAsync(this.scene, this.camera);
+  warmupShaders() {
+    if (!this.isSoftwareGl && !this.contextLost && this.renderer && typeof this.renderer.compile === 'function') {
+      try {
+        this.renderer.compile(this.scene, this.camera);
+        return true;
+      } catch (err) {
+        console.warn('Shader pre-compile skipped:', err);
+      }
     }
+    return false;
+  }
+
+  async compileAsync() {
+    if (!this.isSoftwareGl && !this.contextLost && this.renderer && this.renderer.compileAsync) {
+      await this.renderer.compileAsync(this.scene, this.camera);
+      return true;
+    }
+    return this.warmupShaders();
   }
 
   setAnimationLoop(callback) {
