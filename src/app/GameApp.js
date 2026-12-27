@@ -2669,6 +2669,48 @@ export class GameApp {
   }
 
   /**
+   * Cycle game time across 5 atmospheric presets (Dawn → Noon → Sunset → Dusk → Night).
+   * @returns {{label:string,hour:number}}
+   */
+  cycleTimeOfDayPreset() {
+    const presets = [
+      { label: 'DAWN', seconds: 6 * 3600 + 30 * 60, hour: 6.5 },
+      { label: 'NOON', seconds: 12 * 3600 + 30 * 60, hour: 12.5 },
+      { label: 'SUNSET', seconds: 18 * 3600 + 15 * 60, hour: 18.25 },
+      { label: 'DUSK', seconds: 19 * 3600 + 45 * 60, hour: 19.75 },
+      { label: 'NIGHT', seconds: 23 * 3600 + 15 * 60, hour: 23.25 },
+    ];
+    const curHour = ((Number(this.gameSeconds) || 0) / 3600) % 24;
+    let nextIdx = presets.findIndex((p) => p.hour > curHour + 0.35);
+    if (nextIdx === -1) nextIdx = 0;
+    const chosen = presets[nextIdx];
+    this.gameSeconds = chosen.seconds;
+    this.updateWorldLighting?.(0);
+    if (this.ui?.clock) {
+      const h = Math.floor(chosen.seconds / 3600);
+      const m = Math.floor((chosen.seconds % 3600) / 60);
+      this.ui.clock.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+    this.hud?.toast?.(`TIME · ${chosen.label}`);
+    return { label: chosen.label, hour: chosen.hour };
+  }
+
+  /**
+   * Toggle minimal distraction-free HUD mode (hides peripheral overlays for cruising).
+   * @param {boolean|null} force
+   * @returns {boolean}
+   */
+  toggleMinimalHud(force = null) {
+    const next = typeof force === 'boolean' ? force : !this.minimalHud;
+    this.minimalHud = next;
+    if (typeof document !== 'undefined' && document.body?.dataset) {
+      document.body.dataset.hudMinimal = next ? 'true' : 'false';
+    }
+    this.hud?.toast?.(next ? 'HUD · MINIMAL (PRESS U)' : 'HUD · FULL');
+    return next;
+  }
+
+  /**
    * Apply difficulty settings (called by SettingsSystem).
    * @param {string} name - Difficulty name ('easy' | 'normal' | 'hard')
    */
@@ -2781,6 +2823,35 @@ export class GameApp {
         }
       });
     }
+    if (typeof document !== 'undefined') {
+      document.getElementById('pause-zen-button')?.addEventListener('click', () => {
+        this.toggleMinimalHud();
+        this.resumeGame();
+      });
+      document.getElementById('pause-time-button')?.addEventListener('click', () => {
+        this.cycleTimeOfDayPreset();
+      });
+    }
+    const bindButtonKey = (el, action) => {
+      if (!el) return;
+      el.addEventListener('click', action);
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          action();
+        }
+      });
+    };
+    bindButtonKey(ui.clock, () => {
+      if (this.running) this.cycleTimeOfDayPreset();
+    });
+    bindButtonKey(ui.district, () => {
+      if (!this.running || !this.mapSystem) return;
+      this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show();
+    });
+    bindButtonKey(ui.radioBadge, () => {
+      if (this.running) this.cycleRadioStation();
+    });
     ui.saveButton.addEventListener('click', () => this.saveGame());
     ui.continueButton.addEventListener('click', () => {
       ui.complete.classList.add('hidden');
@@ -2985,6 +3056,10 @@ export class GameApp {
         }
         if (e.code === 'KeyC' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.() && !this.miniGameSystem?.isActive?.()) {
           this.careerCloudController?.toggle?.('career');
+          return;
+        }
+        if (e.code === 'KeyU' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+          this.toggleMinimalHud();
           return;
         }
         if (e.code === 'NumpadAdd' && !this.mapSystem?.isVisible?.() && this.minimap?.cycleZoom) {
@@ -3573,6 +3648,12 @@ export class GameApp {
     } else if (this.trafficLaw) {
       this.hud.setLawStatus(this.trafficLaw.getHudLabel());
     }
+    const activeYaw = this.playerState.inPlane
+      ? (this.aircraft?.state?.yaw || 0)
+      : (this.playerState.inBoat
+        ? (this.boat?.state?.yaw || 0)
+        : (this.playerState.inVehicle ? (this.carState?.yaw || 0) : (this.cameraController?.yaw || 0)));
+    this.hud?.updateHeadingCompass?.(activeYaw);
   }
 
   /**
@@ -4782,6 +4863,30 @@ export class GameApp {
       cityExtras.update({
         timeSec: this.totalTime,
         dt: this.paused ? 0 : simDt,
+        dayFactor: this.day,
+        reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+      });
+    }
+    const streetDetails = this.worldBuilder?.getStreetDetailKit?.();
+    if (streetDetails) {
+      streetDetails.update({
+        timeSec: this.totalTime,
+        dayFactor: this.day,
+        reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+      });
+    }
+    const harborDetails = this.worldBuilder?.getHarborAndAvenueDetails?.();
+    if (harborDetails) {
+      harborDetails.update({
+        timeSec: this.totalTime,
+        dayFactor: this.day,
+        reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+      });
+    }
+    const boardwalkDetails = this.worldBuilder?.getBoardwalkAndSkylineDetails?.();
+    if (boardwalkDetails) {
+      boardwalkDetails.update({
+        timeSec: this.totalTime,
         dayFactor: this.day,
         reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
       });

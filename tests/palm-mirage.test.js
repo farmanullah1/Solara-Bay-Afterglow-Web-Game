@@ -2647,7 +2647,7 @@ test('Round 11 wave: optimized district/banner imagery, soaring coastal seagulls
   const { KodakGradeShader } = await import('../src/engine/PostProcessor.js');
 
   // 1. All 7 district art cards + Career banner exist and are optimized (< 350KB)
-  assert.equal(DISTRICT_ART_CARDS.length, 7);
+  assert.equal(DISTRICT_ART_CARDS.length, 10);
   const pathsToCheck = [
     ...DISTRICT_ART_CARDS.map((c) => c.img.replace('./', 'public/')),
     'public/assets/images/career_lounge_banner.jpg',
@@ -3098,3 +3098,258 @@ test('Left/right controls match right-handed camera direction on foot and in veh
   for (let i = 0; i < 25; i += 1) boat.update(1 / 60, steerRight, 0);
   assert.ok(boat.state.yaw < -0.05, `Expected boat steering right to decrease yaw, got yaw=${boat.state.yaw}`);
 });
+
+test('Round 18 wave: StreetDetailKit bollards, shelters, rooftops, sailboats, spans, motes, and optimized Mirage Pier / Car Wash art', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { StreetDetailKit, BOLLARD_SPOTS, BUS_SHELTER_SPOTS, ROOFTOP_DETAIL_SPOTS, SAILBOAT_SPOTS, CABLE_SPAN_SPOTS } = await import('../src/world/StreetDetailKit.js');
+  const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+  const { DISTRICT_ART_CARDS } = await import('../src/ui/map/MapSystem.js');
+
+  assert.equal(BOLLARD_SPOTS.length, 16);
+  assert.equal(BUS_SHELTER_SPOTS.length, 4);
+  assert.equal(ROOFTOP_DETAIL_SPOTS.length, 8);
+  assert.equal(SAILBOAT_SPOTS.length, 3);
+  assert.equal(CABLE_SPAN_SPOTS.length, 4);
+  assert.ok(DISTRICT_ART_CARDS.some((c) => c.id === 'MIRAGE PIER'));
+
+  // Verify both new image assets are present and optimized (< 350 KB)
+  for (const fname of ['mirage_pier_wheel_card.jpg', 'sunset_car_wash_banner.jpg']) {
+    const stat = fs.statSync(path.resolve('public/assets/images', fname));
+    assert.ok(stat.size > 20_000 && stat.size < 350_000, `Unexpected size for ${fname}: ${stat.size}`);
+  }
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(html.includes('sunset_car_wash_banner.jpg'));
+  assert.ok(html.includes('activities-banner-row'));
+
+  // StreetDetailKit builds instanced bollards/motes, shelters, rooftop units, sailboats & spans
+  const scene = new THREE.Scene();
+  const sdk = new StreetDetailKit(scene).build();
+  assert.equal(sdk.bollardMesh.count, 16);
+  assert.equal(sdk.moteMesh.count, 48);
+  assert.equal(sdk.busShelters.length, 4);
+  assert.equal(sdk.rooftopUnits.length, 8);
+  assert.equal(sdk.sailboats.length, 3);
+  assert.equal(sdk.cableSpans.length, 4);
+
+  const boatY0 = sdk.sailboats[0].group.position.y;
+  sdk.update({ timeSec: 1.2, dayFactor: 0.15 });
+  assert.notEqual(sdk.sailboats[0].group.position.y, boatY0);
+  sdk.setQuality('low');
+  assert.equal(sdk.moteMesh.visible, false);
+  sdk.setQuality('medium');
+  sdk.update({ timeSec: 1.4, dayFactor: 0.4 });
+  assert.equal(sdk.moteMesh.visible, true);
+
+  sdk.dispose();
+  assert.equal(sdk.bollardMesh, null);
+  assert.equal(sdk.moteMesh, null);
+  assert.equal(sdk.busShelters.length, 0);
+  assert.equal(sdk.rooftopUnits.length, 0);
+  assert.equal(sdk.sailboats.length, 0);
+  assert.equal(sdk.cableSpans.length, 0);
+
+  // WorldBuilder and GameApp integration hooks present
+  assert.equal(typeof WorldBuilder.prototype.getStreetDetailKit, 'function');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  assert.ok(gameAppSrc.includes('getStreetDetailKit'));
+});
+
+test('Round 19 wave: HarborAndAvenueDetails, new artwork banners, minimal Zen HUD, time cycle presets, and live heading compass', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const {
+    HarborAndAvenueDetails,
+    PLANTER_SPOTS,
+    CLEAT_SPOTS,
+    CROSSWALK_SPOTS,
+    CHANNEL_BUOY_SPOTS,
+  } = await import('../src/world/HarborAndAvenueDetails.js');
+  const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+  const { GameApp } = await import('../src/app/GameApp.js');
+  const { DISTRICT_ART_CARDS, DISCOVERABLE_LOCATIONS } = await import('../src/ui/map/MapSystem.js');
+
+  // 1. Spec counts
+  assert.equal(PLANTER_SPOTS.length, 16);
+  assert.equal(CLEAT_SPOTS.length, 12);
+  assert.equal(CROSSWALK_SPOTS.length, 12);
+  assert.equal(CHANNEL_BUOY_SPOTS.length, 6);
+
+  // 2. HarborAndAvenueDetails builds, animates, toggles quality, and disposes cleanly
+  const scene = new THREE.Scene();
+  const had = new HarborAndAvenueDetails(scene).build();
+  assert.ok(had.fountain);
+  assert.equal(had.fountainDroplets.count, 18);
+  assert.ok(had.pierArch);
+  assert.ok(had.helipadBarge);
+  assert.equal(had.helipadBeacons.count, 8);
+  assert.equal(had.cleatMesh.count, 12);
+  assert.equal(had.planterMesh.count, 16);
+  assert.equal(had.planterCrownMesh.count, 16);
+  assert.equal(had.crosswalkMesh.count, 12);
+  assert.equal(had.buoys.length, 6);
+
+  const buoyY0 = had.buoys[0].group.position.y;
+  had.update({ timeSec: 1.1, dayFactor: 0.2, reducedMotion: false });
+  assert.notEqual(had.buoys[0].group.position.y, buoyY0);
+
+  had.setQuality('low');
+  assert.equal(had.fountainDroplets.visible, false);
+  had.setQuality('medium');
+  had.update({ timeSec: 1.3, dayFactor: 0.35, reducedMotion: false });
+  assert.equal(had.fountainDroplets.visible, true);
+
+  had.dispose();
+  assert.equal(had.fountain, null);
+  assert.equal(had.fountainDroplets, null);
+  assert.equal(had.pierArch, null);
+  assert.equal(had.helipadBarge, null);
+  assert.equal(had.helipadBeacons, null);
+  assert.equal(had.cleatMesh, null);
+  assert.equal(had.planterMesh, null);
+  assert.equal(had.planterCrownMesh, null);
+  assert.equal(had.crosswalkMesh, null);
+  assert.equal(had.buoys.length, 0);
+  const disposedState = had.getState();
+  for (const val of Object.values(disposedState)) assert.equal(val, 0);
+
+  // 3. MapSystem art card & discoverable landmarks
+  assert.ok(DISTRICT_ART_CARDS.some((c) => c.id === 'PLAZA FOUNTAIN'));
+  const pierArchLoc = DISCOVERABLE_LOCATIONS.find((l) => l.id === 'landmark.pier-arch');
+  const fountainLoc = DISCOVERABLE_LOCATIONS.find((l) => l.id === 'landmark.plaza-fountain');
+  assert.ok(pierArchLoc && pierArchLoc.reward === 125);
+  assert.ok(fountainLoc && fountainLoc.reward === 150);
+
+  // 4. New optimized artwork images (< 350 KB)
+  for (const fname of [
+    'ocean_mirage_loft_card.jpg',
+    'solara_night_cruise_banner.jpg',
+    'mirage_fountain_plaza_card.jpg',
+  ]) {
+    const stat = fs.statSync(path.resolve('public/assets/images', fname));
+    assert.ok(stat.size > 20_000 && stat.size < 350_000, `Unexpected size for ${fname}: ${stat.size}`);
+  }
+
+  // 5. HTML & CSS contracts for banners, compass, pause actions, and minimal Zen HUD
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  for (const needle of [
+    'ocean_mirage_loft_card.jpg',
+    'solara_night_cruise_banner.jpg',
+    'hud-heading-cardinal',
+    'pause-time-button',
+    'pause-zen-button',
+  ]) {
+    assert.ok(html.includes(needle), `Missing index.html contract: ${needle}`);
+  }
+  const css = fs.readFileSync(path.resolve('src/style.css'), 'utf8');
+  assert.ok(css.includes('data-hud-minimal="true"'));
+  assert.ok(css.includes('.brief-banner'));
+
+  // 6. Headless GameApp time preset cycling & minimal Zen HUD toggle
+  const toasts = [];
+  const fakeApp = Object.create(GameApp.prototype);
+  fakeApp.gameSeconds = 6.5 * 3600;
+  fakeApp.ui = { clock: { textContent: '' } };
+  fakeApp.hud = { toast: (msg) => toasts.push(msg) };
+  fakeApp.updateWorldLighting = () => {};
+  const nextPreset = fakeApp.cycleTimeOfDayPreset();
+  assert.equal(nextPreset.label, 'NOON');
+  assert.equal(fakeApp.ui.clock.textContent, '12:30');
+  assert.ok(toasts.some((t) => t.includes('NOON')));
+
+  fakeApp.gameSeconds = 23.25 * 3600;
+  assert.equal(fakeApp.cycleTimeOfDayPreset().label, 'DAWN');
+
+  fakeApp.minimalHud = false;
+  assert.equal(fakeApp.toggleMinimalHud(), true);
+  assert.equal(fakeApp.toggleMinimalHud(false), false);
+
+  // 7. WorldBuilder and GameApp integration hooks present
+  assert.equal(typeof WorldBuilder.prototype.getHarborAndAvenueDetails, 'function');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  assert.ok(gameAppSrc.includes('getHarborAndAvenueDetails'));
+});
+
+test('Round 20 wave: BoardwalkAndSkylineDetails, new artwork banners, interactive HUD controls, and cached 3D waypoints', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const {
+    BoardwalkAndSkylineDetails,
+    BENCH_SPOTS,
+    GANTRY_SPOTS,
+  } = await import('../src/world/BoardwalkAndSkylineDetails.js');
+  const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+  const { DISTRICT_ART_CARDS, DISCOVERABLE_LOCATIONS } = await import('../src/ui/map/MapSystem.js');
+
+  // 1. Spec counts
+  assert.equal(BENCH_SPOTS.length, 16);
+  assert.equal(GANTRY_SPOTS.length, 4);
+
+  // 2. BoardwalkAndSkylineDetails builds, animates, switches quality, and disposes cleanly
+  const scene = new THREE.Scene();
+  const basd = new BoardwalkAndSkylineDetails(scene).build();
+  assert.ok(basd.cafe);
+  assert.ok(basd.crane);
+  assert.equal(basd.dolphins.length, 3);
+  assert.equal(basd.benchWoodMesh.count, 16);
+  assert.equal(basd.benchFrameMesh.count, 16);
+  assert.equal(basd.benchBackMesh.count, 16);
+  assert.equal(basd.gantries.length, 4);
+  assert.ok(basd.clockTower);
+
+  const d0x = basd.dolphins[0].group.position.x;
+  const trolley0 = basd.crane.trolley.position.x;
+  basd.update({ timeSec: 1.4, dayFactor: 0.2, reducedMotion: false });
+  assert.notEqual(basd.dolphins[0].group.position.x, d0x);
+  assert.notEqual(basd.crane.trolley.position.x, trolley0);
+
+  basd.setQuality('low');
+  assert.equal(basd.dolphins[0].group.visible, false);
+  basd.setQuality('medium');
+  basd.update({ timeSec: 1.6, dayFactor: 0.3, reducedMotion: false });
+  assert.equal(basd.dolphins[0].group.visible, true);
+
+  basd.dispose();
+  assert.equal(basd.cafe, null);
+  assert.equal(basd.crane, null);
+  assert.equal(basd.dolphins.length, 0);
+  assert.equal(basd.benchWoodMesh, null);
+  assert.equal(basd.benchFrameMesh, null);
+  assert.equal(basd.benchBackMesh, null);
+  assert.equal(basd.gantries.length, 0);
+  assert.equal(basd.clockTower, null);
+  for (const val of Object.values(basd.getState())) assert.equal(val, 0);
+
+  // 3. MapSystem art card & discoverable landmarks
+  assert.ok(DISTRICT_ART_CARDS.some((c) => c.id === 'BOARDWALK CAFE'));
+  const cafeLoc = DISCOVERABLE_LOCATIONS.find((l) => l.id === 'landmark.boardwalk-cafe');
+  const craneLoc = DISCOVERABLE_LOCATIONS.find((l) => l.id === 'landmark.harbor-crane');
+  assert.ok(cafeLoc && cafeLoc.reward === 125);
+  assert.ok(craneLoc && craneLoc.reward === 150);
+
+  // 4. All 3 new Round 20 artwork images exist and are optimized (< 350 KB)
+  for (const fname of [
+    'boardwalk_cafe_card.jpg',
+    'sunset_bay_dolphins_banner.jpg',
+    'auto_works_detail_card.jpg',
+  ]) {
+    const stat = fs.statSync(path.resolve('public/assets/images', fname));
+    assert.ok(stat.size > 20_000 && stat.size < 350_000, `Unexpected size for ${fname}: ${stat.size}`);
+  }
+
+  // 5. HTML/CSS/HUD/GameApp contracts
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(html.includes('auto_works_detail_card.jpg'));
+  assert.ok(html.includes('sunset_bay_dolphins_banner.jpg'));
+  assert.ok(html.includes('id="radio-badge" class="radio-badge hud-link hidden" role="button" tabindex="0"'));
+
+  const hudSrc = fs.readFileSync(path.resolve('src/ui/HUD.js'), 'utf8');
+  assert.ok(hudSrc.includes('this._wpLayerEl'));
+  assert.ok(hudSrc.includes('node._wpDm'));
+
+  assert.equal(typeof WorldBuilder.prototype.getBoardwalkAndSkylineDetails, 'function');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  assert.ok(gameAppSrc.includes('getBoardwalkAndSkylineDetails'));
+  assert.ok(gameAppSrc.includes('bindButtonKey(ui.radioBadge'));
+});
+

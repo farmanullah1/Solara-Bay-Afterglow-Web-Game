@@ -20,6 +20,9 @@ export const DISTRICT_ART_CARDS = [
   { id: 'BREAKWATER WORKS', title: 'Breakwater Docks & Container Yard', img: './assets/images/breakwater_docks_card.jpg' },
   { id: 'SUNFIELD', title: 'Sunfield Airstrip & Gator Mist Bayou', img: './assets/images/sunfield_bayou_card.jpg' },
   { id: 'CORAL KEYS', title: 'Coral Keys & Headland Lighthouse', img: './assets/images/coral_lighthouse_card.jpg' },
+  { id: 'MIRAGE PIER', title: 'Mirage Pier & Sunset Wheel', img: './assets/images/mirage_pier_wheel_card.jpg' },
+  { id: 'PLAZA FOUNTAIN', title: 'Mirage Fountain Plaza', img: './assets/images/mirage_fountain_plaza_card.jpg' },
+  { id: 'BOARDWALK CAFE', title: 'Cafe Mirage Boardwalk', img: './assets/images/boardwalk_cafe_card.jpg' },
 ];
 
 export const DISCOVERABLE_LOCATIONS = [
@@ -30,7 +33,11 @@ export const DISCOVERABLE_LOCATIONS = [
   { id: 'garage.main', name: "Sal's Auto Works", kind: 'garage', district: 'MARINA CRESCENT', reward: 0, x: -45, z: 2 },
   { id: 'airstrip.sunfield', name: 'Sunfield Airstrip', kind: 'airstrip', district: 'SUNFIELD', reward: 150, x: 90, z: 94 },
   { id: 'landmark.marina-pier', name: 'Marina Pier', kind: 'landmark', district: 'MARINA CRESCENT', reward: 150, x: -128, z: -20 },
+  { id: 'landmark.pier-arch', name: 'Mirage Pier Archway', kind: 'landmark', district: 'MARINA CRESCENT', reward: 125, x: -112, z: -24 },
   { id: 'landmark.pier-wheel', name: 'Mirage Pier Wheel', kind: 'landmark', district: 'MARINA CRESCENT', reward: 175, x: -133, z: -24 },
+  { id: 'landmark.plaza-fountain', name: 'Mirage Fountain Plaza', kind: 'landmark', district: 'PLAZA FOUNTAIN', reward: 150, x: -15, z: -15 },
+  { id: 'landmark.boardwalk-cafe', name: 'Cafe Mirage Boardwalk', kind: 'landmark', district: 'BOARDWALK CAFE', reward: 125, x: -118, z: 4 },
+  { id: 'landmark.harbor-crane', name: 'Breakwater Gantry Crane', kind: 'landmark', district: 'BREAKWATER WORKS', reward: 150, x: -108, z: -96 },
   { id: 'landmark.sunset-club', name: 'Sunset Strip Club', kind: 'landmark', district: 'OLD LANTERN', reward: 150, x: -30, z: -60 },
   { id: 'landmark.tech-hub', name: 'Mirage Tech Hub', kind: 'landmark', district: 'GLASSLINE', reward: 150, x: 92, z: -76 },
   { id: 'landmark.pelican-sandbar', name: 'Pelican Sandbar Beacon', kind: 'landmark', district: 'CORAL KEYS', reward: 200, x: -196, z: 36 },

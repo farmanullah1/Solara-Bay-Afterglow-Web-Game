@@ -21,7 +21,7 @@
           <img src="./assets/solara-mark.svg" alt="Palm Mirage" class="brand-mark" />
           <div><span class="brand-name">PALM MIRAGE</span><span class="brand-sub">VICE / 1985</span></div>
         </div>
-        <div class="top-actions"><span id="clock-readout" class="tabular-nums">19:42</span><span class="meta-sep">·</span><span id="district-label">OCEAN MIRAGE STRIP</span><button id="career-header-button" class="icon-button career-header-btn" aria-label="Career, Style and Cloud" title="Career, Style & Cloud (C)">★</button><button id="phone-button" class="icon-button phone-btn" aria-label="Brick Cell Phone" title="Brick Cell Phone (N)">☎</button><button id="pause-button" class="icon-button" aria-label="Pause game" title="Pause (Esc)">Ⅱ</button></div>
+        <div class="top-actions"><span id="clock-readout" class="tabular-nums hud-link" role="button" tabindex="0" title="Click to cycle time of day">19:42</span><span class="meta-sep">·</span><span id="district-label" class="hud-link" role="button" tabindex="0" title="Click to open City Map (M)">OCEAN MIRAGE STRIP</span><button id="career-header-button" class="icon-button career-header-btn" aria-label="Career, Style and Cloud" title="Career, Style & Cloud (C)">★</button><button id="phone-button" class="icon-button phone-btn" aria-label="Brick Cell Phone" title="Brick Cell Phone (N)">☎</button><button id="pause-button" class="icon-button" aria-label="Pause game" title="Pause (Esc)">Ⅱ</button></div>
       </header>
 
       <section class="hud-left" aria-live="polite">
@@ -35,7 +35,7 @@
 
       <aside class="hud-right">
         <div class="minimap-frame" id="minimap-frame" role="button" tabindex="0" aria-label="Minimap zoom control. Click or press Numpad Plus to zoom." title="Click or press [Numpad+] to zoom minimap"><canvas id="minimap" width="220" height="220"></canvas><span id="minimap-zoom-badge" class="minimap-zoom-badge">1.0×</span><button id="btn-minimap-mode" class="minimap-mode-btn" type="button" title="Toggle Heading-Up / North-Up minimap" aria-label="Toggle minimap orientation">HDG</button></div>
-        <div class="district-chip"><span id="map-district">MARINA DISTRICT</span></div>
+        <div class="district-chip"><span id="map-district">MARINA DISTRICT</span><span class="meta-sep" aria-hidden="true">·</span><span id="hud-heading-cardinal" class="hud-heading">N</span></div>
         <div id="minimap-legend" class="minimap-legend" role="note" aria-label="Minimap legend">
           <span class="minimap-legend-item"><i class="mm-sym mm-payphone" aria-hidden="true"></i>Payphone</span>
           <span class="minimap-legend-item"><i class="mm-sym mm-vault" aria-hidden="true"></i>Vault</span>
@@ -71,7 +71,7 @@
           <span id="drift-combo-dist" class="drift-combo-dist tabular-nums">0M</span>
           <div class="drift-combo-track"><span id="drift-combo-fill"></span></div>
         </div>
-        <div class="hud-status-row"><span id="radio-eq" class="radio-eq hidden" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="radio-badge" class="radio-badge hidden">RADIO · OFF</span><span id="law-badge" class="law-badge hidden">CLEAR</span></div>
+        <div class="hud-status-row"><span id="radio-eq" class="radio-eq hidden" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="radio-badge" class="radio-badge hud-link hidden" role="button" tabindex="0" title="Click to switch FM station (R)">RADIO · OFF</span><span id="law-badge" class="law-badge hidden">CLEAR</span></div>
         <div class="wanted-row" id="wanted-row" aria-label="Wanted level"><span class="wanted-label">HEAT</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span></div>
         <div id="wanted-search-bar" class="wanted-search-bar hidden"><span id="wanted-search-fill"></span></div>
         <div id="shift-light-bar" class="shift-light-bar hidden" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -219,8 +219,13 @@
             <div class="settings-title">GARAGE &amp; ARMORY</div>
             <div id="shop-cash" class="setting-value">$2,450</div>
           </div>
-          <div id="shop-banner" class="shop-banner">
-            <img src="./assets/images/garage_showroom_banner_1797420114851.jpg" alt="Sal's Auto Works and Armory Showroom" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          <div class="activities-banner-row">
+            <div id="shop-banner" class="shop-banner activities-banner">
+              <img src="./assets/images/garage_showroom_banner_1797420114851.jpg" alt="Sal's Auto Works and Armory Showroom" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            </div>
+            <div class="terminal-banner activities-banner">
+              <img src="./assets/images/auto_works_detail_card.jpg" alt="Chrome deep-dish sports car wheels and vintage gauges inside Sal's Auto Works" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            </div>
           </div>
           <div id="shop-dyno" class="shop-dyno hidden"></div>
           <div id="shop-turntable-hint" class="shop-turntable-hint">DRAG 3D VIEW TO ORBIT · HOVER ITEMS TO PREVIEW</div>
@@ -672,18 +677,18 @@
           <div class="edition-tag"><span></span> PALM MIRAGE · COASTAL CRIME SAGA · 1985</div>
           <img src="./assets/solara-wordmark.svg" class="wordmark" alt="Palm Mirage 1985" />
           <p class="start-kicker">SUN-BLEACHED VICE. NEON BLOOD.</p>
-          <p class="start-description">Marco &ldquo;Mako&rdquo; Vargas just stepped out of lockup with zero cash and a score to settle. Hijack 1985 rides, buy criminal fronts, and take Palm Mirage from Ocean Strip to Gator Mist Bayou.</p>
+          <p class="start-description">Cruise 1985 Palm Mirage from Ocean Strip to Gator Mist Bayou — hijack rides, run fronts, and own the coast.</p>
           <button id="start-button" class="primary-button" type="button" data-autofocus><span>ENTER PALM MIRAGE</span><b>↗</b></button>
-          <div id="start-footnote" class="start-footnote">PALM MIRAGE 1985 · KEYBOARD + MOUSE / GAMEPAD / TOUCH</div>
+          <div id="start-footnote" class="start-footnote">KEYBOARD · MOUSE · GAMEPAD · TOUCH</div>
         </div>
-        <div id="start-controls" class="start-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE / DRIVE</span><span><kbd data-bind="vehicle">F</kbd> VEHICLE</span><span><kbd data-bind="interact">E</kbd> INTERACT</span><span><kbd data-bind="weapon_swap">Q</kbd> WEAPON WHEEL</span><span><kbd data-bind="phone">N</kbd> PHONE</span><span><kbd data-bind="dodge">L-CTRL</kbd> DODGE</span><span><kbd data-bind="pause">ESC</kbd> PAUSE</span></div>
+        <div id="start-controls" class="start-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span><span><kbd data-bind="vehicle">F</kbd> DRIVE</span><span><kbd data-bind="interact">E</kbd> USE</span><span><kbd data-bind="weapon_swap">Q</kbd> WEAPONS</span><span><kbd data-bind="phone">N</kbd> PHONE</span><span><kbd data-bind="map">M</kbd> MAP</span><span><kbd data-bind="pause">ESC</kbd> PAUSE</span></div>
       </section>
 
       <section id="pause-screen" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="Pause Menu">
         <div class="pause-card trapper-card">
           <div class="edition-tag">PALM MIRAGE 1985 / PAUSED</div>
-          <h1>Hold the tape.</h1>
-          <p>Palm Mirage stays hot while the VCR pauses.</p>
+          <h1>Paused.</h1>
+          <p>The city holds its pulse until you return.</p>
           <button id="resume-button" class="primary-button" type="button" data-autofocus><span>RESUME GAME</span><b>↗</b></button>
           <div class="pause-grid">
             <button id="pause-phone-button" class="secondary-button" type="button">PHONE (N)</button>
@@ -694,11 +699,13 @@
             <button id="pause-gallery-button" class="secondary-button" type="button">SNAPSHOTS</button>
             <button id="pause-settings-button" class="secondary-button" type="button">SETTINGS (/)</button>
             <button id="save-button" class="secondary-button" type="button">SAVE</button>
+            <button id="pause-time-button" class="secondary-button" type="button">CYCLE TIME</button>
+            <button id="pause-zen-button" class="secondary-button" type="button">MINIMAL HUD (U)</button>
             <button id="pause-quickload-button" class="secondary-button" type="button">QUICK-LOAD</button>
             <button id="pause-diag-button" class="secondary-button" type="button">DIAGNOSTICS</button>
           </div>
           <div class="pause-controls-ref">
-            <span><kbd>WASD</kbd> MOVE</span><span><kbd>F</kbd> CAR</span><span><kbd>E</kbd> USE</span><span><kbd>N</kbd> PHONE</span><span><kbd>Q</kbd> WHEEL</span><span><kbd>M</kbd> MAP</span>
+            <span><kbd>WASD</kbd> MOVE</span><span><kbd>F</kbd> CAR</span><span><kbd>E</kbd> USE</span><span><kbd>N</kbd> PHONE</span><span><kbd>M</kbd> MAP</span><span><kbd>U</kbd> ZEN</span>
           </div>
           <div id="pause-hint" class="pause-hint">Press ESC to return to the streets.</div>
         </div>
@@ -709,8 +716,13 @@
           <div class="settings-header">
             <div class="settings-title">SIDE ACTIVITIES &amp; CONTRACTS</div>
           </div>
-          <div class="terminal-banner activities-banner">
-            <img src="./assets/images/activities_board_banner.jpg" alt="Palm Mirage coastal strip at dusk with parked sports coupe" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          <div class="activities-banner-row">
+            <div class="terminal-banner activities-banner">
+              <img src="./assets/images/activities_board_banner.jpg" alt="Palm Mirage coastal strip at dusk with parked sports coupe" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            </div>
+            <div class="terminal-banner activities-banner">
+              <img src="./assets/images/sunset_car_wash_banner.jpg" alt="Sunset Foam Car Wash illuminated in neon coral and cyan at twilight" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            </div>
           </div>
           <div class="settings-scroll" id="activities-list"></div>
           <div class="settings-actions">
@@ -747,8 +759,13 @@
             <div class="settings-title">OCEAN MIRAGE LOFT TERMINAL</div>
             <div id="terminal-cash" class="setting-value tabular-nums">$2,450</div>
           </div>
-          <div class="terminal-banner">
-            <img src="./assets/images/loft_terminal_art_1797420114358.jpg" alt="Ocean Mirage Loft Desk Terminal" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          <div class="activities-banner-row">
+            <div class="terminal-banner activities-banner">
+              <img src="./assets/images/loft_terminal_art_1797420114358.jpg" alt="Ocean Mirage Loft Desk Terminal" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            </div>
+            <div class="terminal-banner activities-banner">
+              <img src="./assets/images/ocean_mirage_loft_card.jpg" alt="Ocean Mirage coastal penthouse terrace at golden-hour sunset" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            </div>
           </div>
           <div class="terminal-tabs">
             <button id="terminal-tab-replay" class="shop-btn active" type="button">MISSION REPLAY</button>
@@ -764,6 +781,9 @@
       <section id="mission-brief-screen" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="Mission Offer">
         <div class="pause-card">
           <div class="edition-tag"><span></span> CONTRACT OFFER</div>
+          <div class="brief-banner">
+            <img src="./assets/images/solara_night_cruise_banner.jpg" alt="Retro sports coupe cruising wet neon palm boulevard at twilight" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          </div>
           <h1 id="brief-title">PALM MIRAGE CONTRACT</h1>
           <p id="brief-copy">Run the coastal route through all checkpoints before the clock runs down.</p>
           <ul id="brief-objectives" class="brief-list"></ul>
@@ -776,6 +796,9 @@
       <section id="mission-complete" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="Mission Summary">
         <div class="pause-card completion-card">
           <div class="edition-tag"><span></span> JOB COMPLETE</div>
+          <div class="brief-banner">
+            <img src="./assets/images/sunset_bay_dolphins_banner.jpg" alt="Vintage white yacht anchored in calm twilight bay near headland lighthouse" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          </div>
           <h1 id="completion-title">Clean run.</h1>
           <p id="completion-copy">The city noticed. You made it count.</p>
           <ul id="completion-objectives" class="brief-list"></ul>

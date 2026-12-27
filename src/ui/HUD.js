@@ -67,10 +67,13 @@ export class HUD {
 
   updateWaypoints3D(waypoints = [], camera = null, focusPos = null, width = 1280, height = 720) {
     if (typeof document === 'undefined') return;
-    const layer = document.getElementById('waypoints-3d-layer');
+    if (!this._wpLayerEl) this._wpLayerEl = document.getElementById('waypoints-3d-layer');
+    const layer = this._wpLayerEl;
     if (!layer) return;
     if (!this.waypoints3dEnabled || !camera || !Array.isArray(waypoints) || waypoints.length === 0) {
-      for (const el of this._wpPool) el.classList.add('hidden');
+      for (const el of this._wpPool) {
+        if (!el._wpHidden) { el.classList.add('hidden'); el._wpHidden = true; }
+      }
       return;
     }
     const maxCount = Math.min(4, waypoints.length);
@@ -78,34 +81,43 @@ export class HUD {
       const node = document.createElement('div');
       node.className = 'wp-beacon hidden';
       node.innerHTML = '<span class="wp-diamond">◆</span><span class="wp-label"></span><span class="wp-dist tabular-nums"></span>';
+      node._wpHidden = true;
+      node._wpDm = node.querySelector('.wp-diamond');
+      node._wpLb = node.querySelector('.wp-label');
+      node._wpDt = node.querySelector('.wp-dist');
+      node._wpLastHex = '';
+      node._wpLastLabel = '';
+      node._wpLastDist = '';
+      node._wpLastTransform = '';
       layer.appendChild(node);
       this._wpPool.push(node);
     }
     for (let i = 0; i < this._wpPool.length; i++) {
       const el = this._wpPool[i];
       if (i >= maxCount) {
-        el.classList.add('hidden');
+        if (!el._wpHidden) { el.classList.add('hidden'); el._wpHidden = true; }
         continue;
       }
       const wp = waypoints[i];
       const proj = projectWorldToScreen(wp.position, camera, width, height, this._wpTempVec);
       if (!proj.visible) {
-        el.classList.add('hidden');
+        if (!el._wpHidden) { el.classList.add('hidden'); el._wpHidden = true; }
         continue;
       }
       const dist = focusPos
         ? Math.hypot((wp.position.x || 0) - (focusPos.x || 0), (wp.position.z || 0) - (focusPos.z || 0))
         : 0;
-      el.classList.remove('hidden');
-      el.dataset.clamped = proj.clamped ? 'true' : 'false';
-      el.style.transform = `translate3d(${Math.round(proj.x)}px, ${Math.round(proj.y)}px, 0) translate(-50%, -50%)`;
+      if (el._wpHidden) { el.classList.remove('hidden'); el._wpHidden = false; }
+      const clampedStr = proj.clamped ? 'true' : 'false';
+      if (el.dataset.clamped !== clampedStr) el.dataset.clamped = clampedStr;
+      const tf = `translate3d(${Math.round(proj.x)}px, ${Math.round(proj.y)}px, 0) translate(-50%, -50%)`;
+      if (el._wpLastTransform !== tf) { el.style.transform = tf; el._wpLastTransform = tf; }
       const hex = wp.color !== undefined ? `#${Number(wp.color).toString(16).padStart(6, '0')}` : 'var(--accent)';
-      const dm = el.querySelector('.wp-diamond');
-      const lb = el.querySelector('.wp-label');
-      const dt = el.querySelector('.wp-dist');
-      if (dm) dm.style.color = hex;
-      if (lb) lb.textContent = String(wp.label || '').toUpperCase().slice(0, 18);
-      if (dt) dt.textContent = formatDistance(dist, this.speedUnit);
+      if (el._wpDm && el._wpLastHex !== hex) { el._wpDm.style.color = hex; el._wpLastHex = hex; }
+      const labelText = String(wp.label || '').toUpperCase().slice(0, 18);
+      if (el._wpLb && el._wpLastLabel !== labelText) { el._wpLb.textContent = labelText; el._wpLastLabel = labelText; }
+      const distText = formatDistance(dist, this.speedUnit);
+      if (el._wpDt && el._wpLastDist !== distText) { el._wpDt.textContent = distText; el._wpLastDist = distText; }
     }
   }
 
@@ -271,8 +283,11 @@ export class HUD {
       el.classList.toggle('hidden', !show);
     }
     if (typeof document !== 'undefined') {
-      const eq = document.getElementById('radio-eq');
-      if (eq) eq.classList.toggle('hidden', !show);
+      const eq = this._radioEqEl || document.getElementById('radio-eq');
+      if (eq) {
+        this._radioEqEl = eq;
+        eq.classList.toggle('hidden', !show);
+      }
     }
   }
 
@@ -334,19 +349,29 @@ export class HUD {
 
   updateDriftCombo(state) {
     if (typeof document === 'undefined') return;
-    const box = document.getElementById('drift-combo-gauge');
+    const box = this._driftBox || document.getElementById('drift-combo-gauge');
     if (!box) return;
+    this._driftBox = box;
     if (!state || !state.active || (state.dist || 0) < 4) {
-      box.classList.add('hidden');
+      if (this._cache.driftVis !== false) {
+        this._cache.driftVis = false;
+        box.classList.add('hidden');
+      }
       return;
     }
-    box.classList.remove('hidden');
-    const multEl = document.getElementById('drift-combo-mult');
-    const distEl = document.getElementById('drift-combo-dist');
-    const fillEl = document.getElementById('drift-combo-fill');
-    if (multEl) multEl.textContent = `×${Number(state.mult || 1).toFixed(1)}`;
-    if (distEl) distEl.textContent = `${Math.round(state.dist || 0)}M`;
-    if (fillEl) fillEl.style.width = `${Math.round(clamp(state.holdRatio ?? 1, 0, 1) * 100)}%`;
+    if (this._cache.driftVis !== true) {
+      this._cache.driftVis = true;
+      box.classList.remove('hidden');
+    }
+    const multEl = this._driftMult || document.getElementById('drift-combo-mult');
+    const distEl = this._driftDist || document.getElementById('drift-combo-dist');
+    const fillEl = this._driftFill || document.getElementById('drift-combo-fill');
+    this._driftMult = multEl;
+    this._driftDist = distEl;
+    this._driftFill = fillEl;
+    this._setText('driftMult', multEl, `×${Number(state.mult || 1).toFixed(1)}`);
+    this._setText('driftDist', distEl, `${Math.round(state.dist || 0)}M`);
+    this._setWidth('driftFill', fillEl, `${Math.round(clamp(state.holdRatio ?? 1, 0, 1) * 100)}%`);
   }
 
   setWanted(level) {

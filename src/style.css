@@ -720,7 +720,39 @@ body.photo-mode-active .turf-raid-banner{opacity:0;pointer-events:none}
 .map-filters{gap:5px}
 .map-actions .shop-btn{font-size:9px;padding:7px 10px}
 
+/* ---- Round 18: Twin Activities Showcase & Minimal HUD Calmness ---- */
+.activities-banner-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.activities-banner-row .activities-banner{margin-bottom:0;max-height:118px}
+.activities-banner-row .activities-banner img{height:118px}
+.hud-left #mission-copy{color:rgba(255,255,255,.56);line-height:1.5}
+.district-chip{opacity:.82;letter-spacing:.22em}
+.icon-button,.secondary-button,.shop-btn{transition:background 150ms ease,color 150ms ease,border-color 150ms ease,transform 150ms ease}
+.icon-button:active,.secondary-button:active,.shop-btn:active{transform:scale(.97)}
+#objective-distance,#cash-value,#health-value,#armor-value,#speed-value{font-variant-numeric:tabular-nums}
+@media(max-width:640px){.activities-banner-row{grid-template-columns:1fr}.activities-banner-row .activities-banner:last-child{display:none}}
 
+/* ---- Round 19: Minimal Zen HUD, Clickable Topbar Links, Heading Compass & Brief Banner ---- */
+.hud-link{cursor:pointer;transition:color 150ms ease,opacity 150ms ease}
+.hud-link:hover{color:#fff;text-decoration:underline;text-underline-offset:4px;text-decoration-color:rgba(255,189,145,.55)}
+.hud-link:focus-visible{outline:2px solid #ffd2a4;outline-offset:3px;border-radius:3px}
+.district-chip{gap:6px}
+.hud-heading{color:#5eead4;font-weight:700;letter-spacing:.14em}
+.brief-banner{margin:14px 0 0;border-radius:6px;overflow:hidden;border:1px solid rgba(255,189,145,.2);background:linear-gradient(125deg,#101d30 0%,#1f2338 55%,#2d2433 100%);max-height:126px}
+.brief-banner img{width:100%;height:126px;object-fit:cover;object-position:center 60%;display:block}
+.hud-left,.hud-right,.hud-bottom-left,.hud-bottom-right{transition:opacity 200ms ease}
+body[data-hud-minimal="true"] .hud-left,
+body[data-hud-minimal="true"] .hud-right,
+body[data-hud-minimal="true"] .hud-bottom-left,
+body[data-hud-minimal="true"] .hud-bottom-right{opacity:0;pointer-events:none}
+body[data-hud-minimal="true"] #vignette{opacity:.45}
+.pause-card .brief-banner+h1{margin-top:14px}
 
-
-
+/* ---- Round 20: Calm Interactive HUD, Twin Garage Showcase & Zen Waypoints ---- */
+.radio-badge.hud-link{cursor:pointer}
+.radio-badge.hud-link:hover{border-color:rgba(255,189,145,.5);color:#fff}
+body[data-hud-minimal="true"] #waypoints-3d-layer{opacity:.38;transition:opacity 200ms ease}
+.shop-banner.activities-banner{margin-bottom:0;max-height:118px}
+.shop-banner.activities-banner img{height:118px;width:100%;object-fit:cover;display:block}
+.hud-bottom-left,.hud-bottom-right{row-gap:5px}
+.completion-card .brief-banner{margin-bottom:2px}
+.minimap-legend{transition:opacity 180ms ease,transform 180ms ease}

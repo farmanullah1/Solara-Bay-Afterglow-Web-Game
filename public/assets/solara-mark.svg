@@ -1,6 +1,100 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
- <defs><linearGradient id="g" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse"><stop stop-color="#FFD39A"/><stop offset=".48" stop-color="#FF806D"/><stop offset="1" stop-color="#8B69F4"/></linearGradient></defs>
- <path d="M32 4 58 19v26L32 60 6 45V19L32 4Z" stroke="url(#g)" stroke-width="3"/>
- <path d="M14 38c8-6 18-9 36-8M15 44c11-6 21-8 34-7M20 23c7-5 17-6 25-3" stroke="url(#g)" stroke-width="3" stroke-linecap="round"/>
- <circle cx="32" cy="19" r="5" fill="#FFD39A"/>
+  <defs>
+    <clipPath id="hexClip">
+      <path d="M32 5 55 18.2v27.6L32 59 9 45.8V18.2L32 5Z"/>
+    </clipPath>
+    <linearGradient id="skyGrad" x1="32" y1="5" x2="32" y2="59" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#DDF7FF"/>
+      <stop offset="0.34" stop-color="#FFF2DF"/>
+      <stop offset="0.62" stop-color="#FFCFA8"/>
+      <stop offset="1" stop-color="#9BE7F5"/>
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.45" stop-color="#FFE1A8"/>
+      <stop offset="0.82" stop-color="#7EE8FA"/>
+      <stop offset="1" stop-color="#F7B2D9"/>
+    </linearGradient>
+    <linearGradient id="sunGrad" x1="32" y1="15" x2="32" y2="39" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFDF0"/>
+      <stop offset="0.42" stop-color="#FFD86B"/>
+      <stop offset="0.82" stop-color="#FF9B85"/>
+      <stop offset="1" stop-color="#FF7EB6"/>
+    </linearGradient>
+    <linearGradient id="seaGrad" x1="32" y1="36" x2="32" y2="59" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7CE4F5"/>
+      <stop offset="0.48" stop-color="#38B6D8"/>
+      <stop offset="1" stop-color="#1E8EB5"/>
+    </linearGradient>
+    <linearGradient id="palmGrad" x1="36" y1="19" x2="48" y2="49" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1F7A8C"/>
+      <stop offset="1" stop-color="#0E4A5C"/>
+    </linearGradient>
+    <linearGradient id="glossGrad" x1="18" y1="6" x2="38" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.58"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer soft luminous drop border -->
+  <path d="M32 3 57 17.3v29.4L32 61 7 46.7V17.3L32 3Z" fill="url(#rimGrad)" stroke="#FFFFFF" stroke-width="1"/>
+
+  <!-- Clipped emblem interior -->
+  <g clip-path="url(#hexClip)">
+    <!-- Pastel coastal sky -->
+    <rect x="6" y="4" width="52" height="56" fill="url(#skyGrad)"/>
+
+    <!-- Subtle Art Deco sunburst rays -->
+    <g stroke="#FFFFFF" stroke-opacity="0.48" stroke-width="1.4" stroke-linecap="round">
+      <path d="M32 29 14 14"/>
+      <path d="M32 29 22 10"/>
+      <path d="M32 29 32 7"/>
+      <path d="M32 29 42 10"/>
+      <path d="M32 29 50 14"/>
+    </g>
+
+    <!-- Soft distant clouds -->
+    <path d="M10 21c3-2.5 7-2.2 10-.2 1.8-1.4 4.8-1.3 6.5.2H10Z" fill="#FFFFFF" fill-opacity="0.65"/>
+    <path d="M40 17.5c2.2-1.8 5.2-1.6 7.4-.2 1.5-1 3.6-.8 4.8.2H40Z" fill="#FFFFFF" fill-opacity="0.58"/>
+
+    <!-- Rising retro sunset sun with Venetian horizon slats -->
+    <circle cx="32" cy="29.5" r="12.5" fill="url(#sunGrad)"/>
+    <path d="M19 31h26M19 34.4h26M21 37.6h22" stroke="#FFE3C2" stroke-width="1.5"/>
+
+    <!-- Tiny bright 4-point sparkles -->
+    <path d="M17.5 14v3M16 15.5h3" stroke="#FFFFFF" stroke-width="1.2" stroke-linecap="round"/>
+    <path d="M45 12v2.4M43.8 13.2h2.4" stroke="#FFFFFF" stroke-width="1.1" stroke-linecap="round"/>
+    <circle cx="25.5" cy="12" r="0.9" fill="#FFFFFF" fill-opacity="0.9"/>
+
+    <!-- Distant pastel skyline silhouette -->
+    <path d="M8 38.5v-5.5h3.5v2.2h3v-4.2h4v7.5H8ZM22 38.5v-3.5h3.2v-2.8h3.4v6.3H22Z" fill="#90CADB" fill-opacity="0.65"/>
+
+    <!-- Shimmering coastal ocean -->
+    <rect x="6" y="38.2" width="52" height="22" fill="url(#seaGrad)"/>
+    <path d="M11 40.6h24M24 43.2h18M14 46h22M20 49.4h26M16 52.8h19" stroke="#E0FAFF" stroke-opacity="0.82" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M27 39.2h10M28.5 41.8h7M30 44.5h4" stroke="#FFF4C2" stroke-opacity="0.72" stroke-width="1.5" stroke-linecap="round"/>
+
+    <!-- Twin palm tree curve & fronds (iconic Palm Mirage read) -->
+    <path d="M43.5 55.5c1.6-8.5 1.3-17.2-2.2-26.5" stroke="url(#palmGrad)" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M41.3 29.2c-4.2-3.2-9.5-3.4-13.5-.6 3.9-.2 7.6.9 10.6 3.1" fill="url(#palmGrad)"/>
+    <path d="M41.5 29.2c-2.6-4.5-6.9-7-11.2-6.8 3.6 1.5 6.8 4 8.8 7.5" fill="url(#palmGrad)"/>
+    <path d="M41.4 29c2.5-4.3 6.8-6.7 11.4-6.3-3.7 1.4-6.8 3.9-8.7 7.2" fill="url(#palmGrad)"/>
+    <path d="M41.6 29.4c4.3-1.8 9.2-.7 12.6 2.8-3.6-1-7.4-.9-10.7.3" fill="url(#palmGrad)"/>
+    <path d="M41.2 29.6c-4.4.4-8.4 2.8-10.5 6.6 3.1-2.1 6.6-3.3 10.1-3.3" fill="url(#palmGrad)"/>
+
+    <!-- Smaller secondary headland palm -->
+    <path d="M16.5 44.5c.4-4 1.6-7.6 3.8-10.6" stroke="#16697A" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M20.2 34c-2.4-1.6-5.2-1.4-7.4.4 2.2-.2 4.3.3 6.2 1.4" fill="#16697A"/>
+    <path d="M20.3 33.9c2.1-1.9 4.8-2.4 7.3-1.3-2.2.4-4.2 1.5-5.7 3" fill="#16697A"/>
+
+    <!-- Curved sandy shoreline arc -->
+    <path d="M6 48.2c9-2.8 18-3.2 27.5-1.2 7.5 1.6 16.2 1.8 24.5-.8V59H6V48.2Z" fill="#FFF3DF" fill-opacity="0.28"/>
+
+    <!-- Top jewel sheen -->
+    <path d="M32 5 55 18.2 32 25 9 18.2 32 5Z" fill="url(#glossGrad)"/>
+  </g>
+
+  <!-- Crisp inner Art Deco bevel hairline -->
+  <path d="M32 5.4 54.6 18.5v27L32 58.6 9.4 45.5v-27L32 5.4Z" stroke="#FFFFFF" stroke-opacity="0.82" stroke-width="1.15"/>
+  <path d="M32 7.8 52.4 19.6v24.8L32 56.2 11.6 44.4V19.6L32 7.8Z" stroke="#1E8EB5" stroke-opacity="0.24" stroke-width="0.9"/>
 </svg>

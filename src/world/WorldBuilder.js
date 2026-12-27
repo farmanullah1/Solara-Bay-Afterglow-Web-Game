@@ -24,6 +24,9 @@ import {
 } from './DistrictKit.js';
 import { NightNeonPuddles } from './NightNeonPuddles.js';
 import { CityLandmarksExtras } from './CityLandmarksExtras.js';
+import { StreetDetailKit } from './StreetDetailKit.js';
+import { HarborAndAvenueDetails } from './HarborAndAvenueDetails.js';
+import { BoardwalkAndSkylineDetails } from './BoardwalkAndSkylineDetails.js';
 
 const WORLD_SIZE = 252;
 const ROAD_GAP = 30;
@@ -1520,6 +1523,12 @@ export class WorldBuilder {
     this.worldGroup.userData.nightNeonPuddles = this.nightNeonPuddles;
     this.cityLandmarksExtras = new CityLandmarksExtras(this.worldGroup).build();
     this.worldGroup.userData.cityLandmarksExtras = this.cityLandmarksExtras;
+    this.streetDetailKit = new StreetDetailKit(this.worldGroup).build();
+    this.worldGroup.userData.streetDetailKit = this.streetDetailKit;
+    this.harborAndAvenueDetails = new HarborAndAvenueDetails(this.worldGroup).build();
+    this.worldGroup.userData.harborAndAvenueDetails = this.harborAndAvenueDetails;
+    this.boardwalkAndSkylineDetails = new BoardwalkAndSkylineDetails(this.worldGroup).build();
+    this.worldGroup.userData.boardwalkAndSkylineDetails = this.boardwalkAndSkylineDetails;
 
     // Genuine THREE.LOD hero environment structures (LOD0 detail / LOD1 mid / LOD2 simplified impostor)
     const heroSpecs = [
@@ -1657,6 +1666,9 @@ export class WorldBuilder {
     }
     this.nightNeonPuddles?.setQuality(normalized);
     this.cityLandmarksExtras?.setQuality(normalized);
+    this.streetDetailKit?.setQuality(normalized);
+    this.harborAndAvenueDetails?.setQuality(normalized);
+    this.boardwalkAndSkylineDetails?.setQuality(normalized);
   }
 
   updateAtmosphereVisuals(timeSec = 0, dayFactor = 0.5, wetness = 0, overcast = 0, moodCfg = null) {
@@ -1857,6 +1869,9 @@ export class WorldBuilder {
   getRoadMaterial() { return shared.road; }
   getNightNeonPuddles() { return this.nightNeonPuddles || null; }
   getCityLandmarksExtras() { return this.cityLandmarksExtras || null; }
+  getStreetDetailKit() { return this.streetDetailKit || null; }
+  getHarborAndAvenueDetails() { return this.harborAndAvenueDetails || null; }
+  getBoardwalkAndSkylineDetails() { return this.boardwalkAndSkylineDetails || null; }
   getWaterUniforms() { return this.worldGroup.userData && this.worldGroup.userData.waterUniforms; }
   getStreetlightLights() { return this.worldGroup.userData && this.worldGroup.userData.streetlightLights; }
   getTrafficLights() { return this.worldGroup.userData && this.worldGroup.userData.trafficLights; }
@@ -1888,6 +1903,12 @@ export class WorldBuilder {
     this.nightNeonPuddles = null;
     this.cityLandmarksExtras?.dispose?.();
     this.cityLandmarksExtras = null;
+    this.streetDetailKit?.dispose?.();
+    this.streetDetailKit = null;
+    this.harborAndAvenueDetails?.dispose?.();
+    this.harborAndAvenueDetails = null;
+    this.boardwalkAndSkylineDetails?.dispose?.();
+    this.boardwalkAndSkylineDetails = null;
     disposeObject3DResources(this.worldGroup);
   }
 }
