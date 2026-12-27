@@ -69,8 +69,9 @@ test('Palm Mirage DistrictRegistry maps zones including Gator Mist Bayou while k
   assert.equal(getZoneDisplayName(98, 44), 'GATOR MIST BAYOU');
 });
 
-test('Palm Mirage 1985 radio stations include 4 stations, DJ banter, and satirical commercials', () => {
-  assert.equal(RADIO_STATION_LIST.length, 5);
+test('Palm Mirage 1985 radio stations include 5 stations, DJ banter, and satirical commercials', async () => {
+  assert.equal(RADIO_STATION_LIST.length, 6);
+  assert.ok(RADIO_STATION_LIST.includes('radio.neon-drive'));
   for (const id of RADIO_STATION_LIST) {
     assert.ok(RADIO_STATION_LABELS[id]);
     if (id !== 'none') {
@@ -79,6 +80,11 @@ test('Palm Mirage 1985 radio stations include 4 stations, DJ banter, and satiric
       assert.ok(Array.isArray(station.cues) && station.cues.length >= 2);
     }
   }
+  const { getRadioStationMeta, selectDjNewsFlash } = await import('../src/audio/AudioManager.js');
+  const neonMeta = getRadioStationMeta('radio.neon-drive');
+  assert.equal(neonMeta.frequency, '93.7 FM');
+  assert.match(neonMeta.segmentTitle, /KAI VOLTAGE/);
+  assert.match(selectDjNewsFlash('wanted:changed', { level: 3 }, 'radio.neon-drive').text, /KAI VOLTAGE/);
   assert.ok(SATIRICAL_ADS_1985.length >= 4);
 });
 
@@ -606,7 +612,16 @@ test('Wave 2: SaveStateMapper, EventBus 39 contracts, 5-star chopper spotlight l
   const { computeSpeedTargetZoom } = await import('../src/ui/Minimap.js');
 
   const eventNames = Object.keys(EVENT_CONTRACTS);
-  assert.equal(eventNames.length, 49);
+  assert.equal(eventNames.length, 63);
+  assert.ok(eventNames.includes('gig:completed'));
+  assert.ok(eventNames.includes('race:completed'));
+  assert.ok(eventNames.includes('heist:completed'));
+  assert.ok(eventNames.includes('spray:used'));
+  assert.ok(eventNames.includes('speedTrap:triggered'));
+  assert.ok(eventNames.includes('safehouse:decorated'));
+  assert.ok(eventNames.includes('streetEvent:completed'));
+  assert.ok(eventNames.includes('career:medalUnlocked'));
+  assert.ok(eventNames.includes('pursuit:spikeStrip'));
   assert.ok(eventNames.includes('pursuit:spotlightLock'));
   assert.ok(eventNames.includes('radio:newsFlash'));
   assert.ok(eventNames.includes('vehicle:styled'));
@@ -1079,11 +1094,20 @@ test('PolaroidStore enforces cap, ordering, delete, and caption/filter helpers',
   const {
     MAX_POLAROIDS,
     PHOTO_FILTERS,
+    PHOTO_GRAIN_LEVELS,
+    getPhotoGrainLevel,
     PolaroidStore,
     buildPolaroidCaption,
   } = await import('../src/persistence/PolaroidStore.js');
 
-  assert.equal(PHOTO_FILTERS.length, 5);
+  assert.equal(PHOTO_FILTERS.length, 8);
+  assert.ok(PHOTO_FILTERS.some((f) => f.id === 'ektachrome'));
+  assert.ok(PHOTO_FILTERS.some((f) => f.id === 'polaroid600'));
+  assert.ok(PHOTO_FILTERS.some((f) => f.id === 'super8'));
+  assert.equal(PHOTO_GRAIN_LEVELS.length, 4);
+  assert.equal(getPhotoGrainLevel('off').amount, 0);
+  assert.ok(getPhotoGrainLevel('heavy').amount > getPhotoGrainLevel('classic').amount);
+  assert.equal(getPhotoGrainLevel('missing').id, 'off');
   const cap = buildPolaroidCaption({
     district: 'Coral Keys',
     vehicleName: 'Mirage GT',
@@ -1378,7 +1402,1699 @@ test('Auto Shop body mods and Armory weapon customization apply discounts, free 
   assert.equal(smg.userData.attachmentGroup.children.length, 0);
 });
 
+test('Kodak-85 cinema grade, slanted rain/ripples/lightning, and vehicle night lighting FX work cleanly', async () => {
+  const { KodakGradeShader } = await import('../src/engine/PostProcessor.js');
+  const { DayNightSystem, VISUAL_MOODS } = await import('../src/engine/DayNightSystem.js');
+  const { WeatherSystem } = await import('../src/engine/WeatherSystem.js');
+  const { makeVehicleMesh, VehicleController } = await import('../src/actors/CharacterController.js');
+
+  // 1. Kodak-85 shader uniforms & mood presets
+  assert.equal(KodakGradeShader.name, 'KodakGradeShader');
+  assert.ok(KodakGradeShader.uniforms.uShadowTint && KodakGradeShader.uniforms.uHighlightTint);
+  assert.ok(KodakGradeShader.uniforms.uSunScreenPos && KodakGradeShader.uniforms.uLightningFlash);
+  assert.equal(VISUAL_MOODS.postcard.cinemaGrade.highlightTint, 0xffd1a1);
+  assert.equal(VISUAL_MOODS.postcard.cinemaGrade.shadowTint, 0x14253b);
+
+  let lastGrade = null;
+  let lastFlare = null;
+  let lastFlash = null;
+  const mockPost = {
+    setCinemaGrade(g) { lastGrade = g; },
+    setSunFlare(f) { lastFlare = f; },
+    setLightningFlash(a) { lastFlash = a; },
+  };
+  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 400);
+  cam.position.set(0, 5, 0);
+  cam.lookAt(100, 15, 36);
+  cam.updateMatrixWorld();
+
+  const dn = new DayNightSystem();
+  dn.setVisualMood('postcard');
+  dn.update({
+    gameSeconds: 17 * 3600,
+    totalTime: 10,
+    overcast: 0,
+    wetness: 0,
+    lightningFlash: 0.65,
+    district: 'MARINA CRESCENT',
+    rendererWrapper: { camera: cam, postProcessor: mockPost, hemi: { color: new THREE.Color(), groundColor: new THREE.Color(), intensity: 1 } },
+    waterUniforms: null,
+    worldBuilder: null,
+  });
+  assert.equal(lastGrade.highlightTint, 0xffd1a1);
+  assert.equal(lastFlash, 0.65);
+  assert.ok(lastFlare && lastFlare.visibility >= 0 && lastFlare.visibility <= 1);
+  const expWithFlash = dn.exposure;
+  dn.update({
+    gameSeconds: 17 * 3600,
+    totalTime: 10,
+    overcast: 0,
+    wetness: 0,
+    lightningFlash: 0,
+    district: 'MARINA CRESCENT',
+    rendererWrapper: { camera: cam, postProcessor: mockPost, hemi: { color: new THREE.Color(), groundColor: new THREE.Color(), intensity: 1 } },
+    waterUniforms: null,
+    worldBuilder: null,
+  });
+  assert.ok(expWithFlash > dn.exposure);
+
+  // 2. Tropical storm slanted rain streaks, puddle ripples, quality scaling & lightning pulse
+  const scene = new THREE.Scene();
+  const weather = new WeatherSystem(scene, null, null);
+  assert.equal(weather.rainParticles.isLineSegments, true);
+  assert.ok(weather.rippleMesh && weather.rippleMesh.isInstancedMesh);
+  weather.setQuality('high');
+  assert.equal(weather.activeRainCount, weather.rainCount);
+  assert.equal(weather.activeRippleCount, weather.rippleCount);
+  weather.setQuality('low');
+  assert.equal(weather.activeRippleCount, 0);
+  assert.equal(weather.rippleMesh.visible, false);
+
+  weather.setQuality('medium');
+  weather.setWeather('rain');
+  weather.wetness = 0.9;
+  weather.overcast = 0.9;
+  weather.triggerLightning({ playSound: false });
+  weather.update(0.08, { x: 0, z: 0 });
+  assert.ok(weather.getLightningFlash() > 0.7);
+  assert.equal(weather.rippleMesh.visible, true);
+  weather.update(0.08, { x: 0, z: 0 });
+  weather.dispose();
+  assert.equal(weather.rainParticles, null);
+  assert.equal(weather.rippleMesh, null);
+
+  // 3. Vehicle volumetric headlight cones, brake-light glow halos & exhaust backfire
+  const carMesh = makeVehicleMesh('vehicle.coupe', 0xd54d46, false);
+  assert.ok(carMesh.userData.headlightBeams);
+  assert.ok(carMesh.userData.taillightHalos);
+  assert.ok(carMesh.userData.exhaustFlashes);
+
+  let backfireFired = 0;
+  const vc = new VehicleController(carMesh, null, null, null, null, {
+    onBackfire: () => { backfireFired += 1; },
+  });
+  vc.setEngine(true);
+  vc.setAmbientNightFactor(0.9);
+  vc._syncLightEmissives(true, true);
+  assert.equal(carMesh.userData.headlightBeams.visible, true);
+  assert.ok(carMesh.userData.headlightBeams.userData.beamMaterial.opacity > 0.45);
+  assert.ok(carMesh.userData.taillightHalos.userData.haloMaterial.opacity > 0.7);
+
+  vc.setAmbientNightFactor(0.05);
+  vc._syncLightEmissives(false, true);
+  assert.equal(carMesh.userData.headlightBeams.visible, false);
+
+  vc.triggerBackfire();
+  assert.equal(backfireFired, 1);
+  assert.equal(carMesh.userData.exhaustFlashes.visible, true);
+});
+
+test('Art Deco neon pulse, rooftop aviation beacons, bayou fireflies, and shockwave explosions work cleanly', async () => {
+  const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+  const { ParticleEffects } = await import('../src/engine/ParticleEffects.js');
+  const { CombatSystem } = await import('../src/gameplay/combat/CombatSystem.js');
+
+  // 1. WorldBuilder: aviation beacons on heroLods, bayou fireflies, and staggered neon pulse
+  const worldGroup = new THREE.Group();
+  const wb = new WorldBuilder(worldGroup, new THREE.Scene());
+  const neonA = new THREE.MeshStandardMaterial({ color: 0xff3fa4, emissive: 0xff3fa4, emissiveIntensity: 1.5 });
+  const neonB = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 1.2 });
+
+  // Build full world with minimal canvas mock
+  const origDoc = globalThis.document;
+  const mockCtx = {
+    fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: '',
+    globalAlpha: 1, globalCompositeOperation: 'source-over',
+    fillRect() {}, clearRect() {}, strokeRect() {}, fillText() {},
+    beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {}, fill() {}, stroke() {},
+    save() {}, restore() {}, translate() {}, rotate() {}, scale() {},
+    setLineDash() {}, drawImage() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+    createRadialGradient() { return { addColorStop() {} }; },
+    getImageData() { return { data: new Uint8ClampedArray(16) }; },
+    putImageData() {},
+  };
+  globalThis.document = {
+    createElement() {
+      return { width: 64, height: 64, style: {}, getContext: () => mockCtx };
+    },
+  };
+  try {
+    wb.build();
+  } finally {
+    globalThis.document = origDoc;
+  }
+
+  const ud = worldGroup.userData;
+  const aviationBeacons = (ud.harborBeacons || []).filter((b) => b.isAviationBeacon);
+  assert.equal(aviationBeacons.length, 3);
+  const b0 = aviationBeacons[0];
+  wb.updateBeacons(0.0);
+  const i0 = b0.lightMesh.material.emissiveIntensity;
+  wb.updateBeacons(1.2);
+  const i1 = b0.lightMesh.material.emissiveIntensity;
+  assert.notEqual(i0, i1);
+
+  assert.ok(ud.bayouFireflies && ud.bayouFireflies.mesh.isInstancedMesh);
+  assert.equal(ud.bayouFireflies.seeds.length, 36);
+
+  // Midday hides fireflies
+  wb.setAtmosphereQuality('high');
+  wb.updateAtmosphereVisuals(1.0, 0.92, 0, 0, {});
+  assert.equal(ud.bayouFireflies.mesh.visible, false);
+
+  // Dusk reveals fireflies & fades opacity in
+  wb.updateAtmosphereVisuals(2.0, 0.22, 0, 0, {});
+  assert.equal(ud.bayouFireflies.mesh.visible, true);
+  assert.ok(ud.bayouFireflies.material.opacity > 0.7);
+
+  // Low quality hides fireflies & freezes neon pulse cleanly at base ratio
+  ud.neonMaterials = [neonA, neonB];
+  wb.updateTimeOfDayMaterials(1.65 * 1.4, 1.0);
+  const steadyA = neonA.emissiveIntensity;
+  wb.setAtmosphereQuality('high');
+  wb.updateAtmosphereVisuals(1.1, 0.22, 0, 0, { reducedMotion: false });
+  assert.notEqual(neonA.emissiveIntensity, steadyA);
+  wb.updateAtmosphereVisuals(1.1, 0.22, 0, 0, { reducedMotion: true });
+  assert.ok(Math.abs(neonA.emissiveIntensity - steadyA) < 1e-6);
+  wb.setAtmosphereQuality('low');
+  wb.updateAtmosphereVisuals(1.1, 0.22, 0, 0, { reducedMotion: false });
+  assert.equal(ud.bayouFireflies.mesh.visible, false);
+  assert.ok(Math.abs(neonA.emissiveIntensity - steadyA) < 1e-6);
+
+  // 2. ParticleEffects: shockwave ring, embers, sparks, and blast flash PointLight
+  const fxScene = new THREE.Scene();
+  const fx = new ParticleEffects(fxScene);
+  assert.equal(fx.shockwavePool.length, 6);
+  assert.ok(fx.emberMesh && fx.emberMesh.isInstancedMesh);
+  assert.ok(fx._blastLight && fx._blastLight.isPointLight);
+
+  fx.emitExplosion({ x: 10, y: 0.2, z: -5 }, { radius: 9.0, intensity: 1.0 });
+  const ring = fx.shockwavePool[0];
+  assert.equal(ring.active, true);
+  assert.equal(ring.mesh.visible, true);
+  assert.ok(fx._blastLight.intensity > 5);
+  assert.ok(fx.embers.some((e) => e.active));
+
+  const cam = new THREE.PerspectiveCamera(60, 1, 0.5, 200);
+  for (let i = 0; i < 40; i++) fx.update(0.05, cam);
+  assert.equal(ring.active, false);
+  assert.equal(ring.mesh.visible, false);
+  assert.equal(fx._blastLight.intensity, 0);
+
+  fx.dispose();
+  assert.equal(fx.emberMesh, null);
+  assert.equal(fx.shockwavePool.length, 0);
+  assert.equal(fx._blastLight, null);
+
+  // 3. CombatSystem._detonateExplosion delegates to particles.emitExplosion
+  let calledArgs = null;
+  const mockApp = {
+    particles: {
+      emitExplosion(pos, opts) { calledArgs = { pos, opts }; },
+    },
+    cameraController: { addShake() {} },
+    audioManager: { playGunshot3D() {} },
+  };
+  const combat = new CombatSystem(mockApp);
+  combat._detonateExplosion({ x: 3, y: 1, z: 4 }, { blastRadius: 10, damage: 120 }, [], [], []);
+  assert.ok(calledArgs);
+  assert.equal(calledArgs.pos.x, 3);
+  assert.equal(calledArgs.opts.radius, 10);
+});
 
 
 
 
+
+
+
+test('All-pillar expansion: StreetEventSystem, character/boat styling, HUD config, ambient audio, spike strips, career medals, adaptive scaler, and cloud sanitizers', async () => {
+  const { StreetEventSystem } = await import('../src/gameplay/StreetEventSystem.js');
+  const {
+    sanitizeCharacterStyle,
+    sanitizeBoatStyle,
+    sanitizeTransomText,
+  } = await import('../src/data/economy/customization-catalog.js');
+  const { makeHumanoid, applyCharacterStyle } = await import('../src/actors/CharacterModel.js');
+  const { makeBoat, applyBoatStyle } = await import('../src/actors/BoatController.js');
+  const {
+    HUD_THEME_IDS,
+    getHudTheme,
+    sanitizeCrosshairStyle,
+    formatSpeed,
+    formatDistance,
+    projectWorldToScreen,
+  } = await import('../src/data/hud-config.js');
+  const { computeAmbientMix } = await import('../src/audio/AudioSystem.js');
+  const { PoliceController } = await import('../src/actors/PoliceController.js');
+  const {
+    evaluateCareerMedals,
+    sanitizeCareerStats,
+    sanitizeMedals,
+  } = await import('../src/gameplay/CareerSystem.js');
+  const { AdaptiveQualityScaler } = await import('../src/engine/AdaptiveQualityScaler.js');
+  const {
+    sanitizeDisplayName,
+    sanitizeBoardId,
+    sanitizeCloudSlot,
+    buildCompactCloudPayload,
+  } = await import('../src/persistence/CloudSyncService.js');
+  const { validateSaveData } = await import('../src/persistence/SaveManager.js');
+
+  // 1. StreetEventSystem lifecycle
+  const evScene = new THREE.Scene();
+  const ses = new StreetEventSystem(evScene, { initialCooldownSec: 5 });
+  const spawned = ses.spawnEvent('event.armored-courier', { x: 10, y: 0, z: 20 });
+  assert.equal(spawned.id, 'event.armored-courier');
+  assert.ok(ses.getWaypoint());
+  assert.equal(ses._markerGroup.visible, true);
+  ses.update(0.1, { x: 10, z: 20 }, { paused: true });
+  assert.equal(ses._markerGroup.visible, false);
+  const done = ses.update(0.1, { x: 10, z: 20 }, { paused: false });
+  assert.ok(done && done.completed && done.completed.id === 'event.armored-courier');
+  assert.equal(ses.getActiveEvent(), null);
+  ses.spawnEvent('event.bayou-drop', { x: 90, y: 0, z: 40 });
+  ses.clearEvent('timeout');
+  assert.equal(ses.getActiveEvent(), null);
+  ses.dispose();
+  assert.equal(ses._markerGroup, null);
+
+  // 2. Character & boat styling + SaveManager round-trip
+  const charStyle = sanitizeCharacterStyle({
+    shadesId: 'aviators',
+    hatId: 'fedora',
+    hairId: 'pompadour',
+    hairColorId: 'sunlit',
+    ownedAccessories: ['aviators', 'fedora', 'invalid-id'],
+  });
+  assert.equal(charStyle.shadesId, 'aviators');
+  assert.equal(charStyle.hatId, 'fedora');
+  assert.equal(charStyle.hairId, 'pompadour');
+  assert.equal(charStyle.ownedAccessories.includes('invalid-id'), false);
+  const hum = makeHumanoid('outfit.default', 'face.default', true);
+  applyCharacterStyle(hum, charStyle);
+  const accGroup = hum.userData.rig.headPivot.getObjectByName('character_custom_accessories');
+  assert.ok(accGroup && accGroup.children.length >= 3);
+
+  const boatStyle = sanitizeBoatStyle({
+    hullColorId: 'coral',
+    stripeStyleId: 'chevron',
+    stripeColorId: 'cyan',
+    transomText: 'vice wave!!!',
+    ownedBoatStyles: ['coral', 'chevron'],
+  });
+  assert.equal(boatStyle.transomText, 'VICE WAVE');
+  assert.equal(sanitizeTransomText('***', 'SUN RUNNER'), 'SUN RUNNER');
+  const origDoc = globalThis.document;
+  globalThis.document = {
+    createElement() {
+      return {
+        width: 256,
+        height: 64,
+        getContext() {
+          return {
+            clearRect() {}, fillRect() {}, strokeRect() {}, fillText() {},
+            fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: '', textBaseline: '',
+          };
+        },
+      };
+    },
+  };
+  try {
+    const boat = makeBoat();
+    applyBoatStyle(boat, boatStyle);
+    assert.equal(boat.userData.boatStyle.stripeStyleId, 'chevron');
+    assert.equal(boat.userData.boatStyle.transomText, 'VICE WAVE');
+    assert.equal(boat.userData.chevronStripe.visible, true);
+    assert.equal(boat.userData.twinStripe.visible, false);
+  } finally {
+    globalThis.document = origDoc;
+  }
+
+  const validated = validateSaveData({
+    cash: 1200,
+    characterStyle: charStyle,
+    boatStyle,
+    careerStats: { eventsCompleted: 4, totalDriftMeters: 350.4, topSpeedKmh: 175.2 },
+    medals: { 'medal.street-runner': { tier: 'bronze', unlockedAt: '2026-01-01T00:00:00.000Z' } },
+  });
+  assert.equal(validated.characterStyle.hatId, 'fedora');
+  assert.equal(validated.boatStyle.hullColorId, 'coral');
+  assert.equal(validated.careerStats.eventsCompleted, 4);
+  assert.equal(validated.medals['medal.street-runner'].tier, 'bronze');
+
+  // 3. HUD themes, crosshairs, speed/distance units, and 3D projection clamping
+  assert.equal(HUD_THEME_IDS.length, 4);
+  assert.equal(getHudTheme('cyan').id, 'cyan');
+  assert.equal(getHudTheme('missing').id, 'sunset');
+  assert.equal(sanitizeCrosshairStyle('chevron'), 'chevron');
+  assert.equal(sanitizeCrosshairStyle('bogus'), 'cross');
+  assert.equal(formatSpeed(27.78, 'kmh').value, 100);
+  assert.equal(formatSpeed(26.8224, 'mph').unitLabel, 'MPH');
+  assert.equal(formatSpeed(26.8224, 'mph').value, 60);
+  assert.match(formatDistance(150, 'kmh'), /M$/);
+  assert.match(formatDistance(2000, 'kmh'), /KM$/);
+  assert.match(formatDistance(50, 'mph'), /FT$/);
+  assert.match(formatDistance(1609, 'mph'), /MI$/);
+  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 200);
+  cam.position.set(0, 5, 10);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  const behindProj = projectWorldToScreen({ x: 0, y: 0, z: 50 }, cam, 1280, 720, new THREE.Vector3());
+  assert.equal(behindProj.behind, true);
+  assert.equal(behindProj.clamped, true);
+
+  // 4. Procedural ambient audio mix
+  const coastMix = computeAmbientMix({ district: 'MARINA DISTRICT', wetness: 0.4, dayFactor: 0.9, wantedLevel: 0 });
+  const bayouMix = computeAmbientMix({ district: 'GATOR MIST BAYOU', wetness: 0, dayFactor: 0.1, wantedLevel: 0 });
+  const chaseMix = computeAmbientMix({ district: 'DOWNTOWN', wetness: 0, dayFactor: 0.2, wantedLevel: 4, speedRatio: 0.8 });
+  assert.ok(coastMix.surf > bayouMix.surf);
+  assert.ok(bayouMix.crickets > coastMix.crickets);
+  assert.ok(chaseMix.pursuitPulse > 0.7 && chaseMix.distantSirens > 0.5);
+
+  // 5. Police 3+ star roadblocks, 4+ star spike strips, puncture detection, cleanup
+  const pScene = new THREE.Scene();
+  const mockGameApp = { renderer: { scene: pScene }, difficulty: { policeSpeedMultiplier: 1, policeAggressionMultiplier: 1 } };
+  const pc = new PoliceController(mockGameApp);
+  const unitMesh = new THREE.Group();
+  unitMesh.visible = false;
+  pScene.add(unitMesh);
+  pc.addUnit(unitMesh);
+  pc._spawnRoadblockProps(new THREE.Vector3(0, 0, 0), 0, true);
+  assert.ok(pc.roadblockFlares.length >= 2);
+  assert.ok(pc.spikeStrips.length >= 1);
+  const strip = pc.spikeStrips[0];
+  assert.equal(pc.checkSpikeStripHit({ x: strip.x, z: strip.z }, 1.2), true);
+  assert.equal(pc.checkSpikeStripHit({ x: strip.x + 80, z: strip.z + 80 }, 1.2), false);
+  pc.deactivateAll();
+  assert.equal(pc.spikeStrips.length, 0);
+  assert.equal(pc.roadblockFlares.length, 0);
+
+  // 6. CareerSystem medals & AdaptiveQualityScaler hysteresis/cooldown
+  const stats = sanitizeCareerStats({ eventsCompleted: 6, pursuitsEscaped: 2, totalDriftMeters: 3100, stuntCount: 1, totalEarnings: 25000, topSpeedKmh: 215 });
+  const evalRes = evaluateCareerMedals(stats, sanitizeMedals({}));
+  assert.equal(evalRes.medals['medal.street-runner'].tier, 'silver');
+  assert.equal(evalRes.medals['medal.heat-breaker'].tier, 'bronze');
+  assert.equal(evalRes.medals['medal.drift-artist'].tier, 'gold');
+  assert.equal(evalRes.medals['medal.vice-mogul'].tier, 'silver');
+  assert.equal(evalRes.medals['medal.top-gun'].tier, 'gold');
+  assert.equal(evalRes.unlockedCount, 5);
+
+  const scaler = new AdaptiveQualityScaler({ windowSize: 12, cooldownSec: 3.0 });
+  let steppedDown = false;
+  for (let i = 0; i < 12; i++) {
+    const r = scaler.recordFrame(0.032); // 32ms -> high frame time
+    if (r.changed) steppedDown = true;
+  }
+  assert.equal(steppedDown, true);
+  assert.ok(scaler.scale < 1.0);
+  const cooled = scaler.recordFrame(0.032);
+  assert.equal(cooled.changed, false); // cooldown blocks thrashing
+
+  // 7. CloudSyncService sanitizers
+  assert.equal(sanitizeDisplayName('Mako<script>!'), 'Makoscript');
+  assert.equal(sanitizeBoardId('nonexistent'), 'dyno-quarter-mile');
+  assert.equal(sanitizeCloudSlot('slot99'), 'autosave');
+  const compact = buildCompactCloudPayload({
+    schemaVersion: 3,
+    cash: 5000,
+    completedMissions: ['m1'],
+    extraJunk: 'should-be-dropped',
+  });
+  assert.equal(compact.cash, 5000);
+  assert.ok(Object.keys(compact).length < 64);
+  assert.equal('extraJunk' in compact, false);
+});
+
+test('Next-wave upgrades: CityServicesSystem, upgraded StreetEventSystem combos/props, safehouse decor & trophy wall, speed-demon medal, and speed-traps board', async () => {
+  const { CityServicesSystem, PAY_N_SPRAY_BAYS, SPEED_RADAR_TRAPS, computeSpeedTrapReward } = await import('../src/gameplay/CityServicesSystem.js');
+  const { StreetEventSystem } = await import('../src/gameplay/StreetEventSystem.js');
+  const { sanitizeSafehouseDecor, createDefaultSafehouseDecor } = await import('../src/data/economy/safehouse-decor-catalog.js');
+  const { createInteriorManager } = await import('../src/world/InteriorSystem.js');
+  const { evaluateCareerMedals, sanitizeCareerStats, sanitizeMedals, CAREER_MEDAL_DEFS } = await import('../src/gameplay/CareerSystem.js');
+  const { validateSaveData } = await import('../src/persistence/SaveManager.js');
+  const { sanitizeBoardId, buildCompactCloudPayload } = await import('../src/persistence/CloudSyncService.js');
+
+  // 1. CityServicesSystem: Pay 'n' Spray proximity/cooldown & Speed Radar Traps
+  const svcScene = new THREE.Scene();
+  const svc = new CityServicesSystem(svcScene);
+  assert.equal(svc.bays.length, PAY_N_SPRAY_BAYS.length);
+  assert.equal(svc.traps.length, SPEED_RADAR_TRAPS.length);
+  assert.equal(svc.getWaypoints(0).length, 0);
+  assert.equal(svc.getWaypoints(2).length, 1);
+
+  const bay0 = PAY_N_SPRAY_BAYS[0];
+  const hitBay = svc.getNearestSprayBay({ x: bay0.x, z: bay0.z });
+  assert.ok(hitBay && hitBay.bay.id === bay0.id);
+  svc.markBayUsed(bay0.id);
+  assert.equal(svc.update(0.1, { x: bay0.x, z: bay0.z }, { inVehicle: true }).sprayBay, null);
+
+  const trap0 = SPEED_RADAR_TRAPS[0];
+  assert.equal(computeSpeedTrapReward(trap0, trap0.minKmh - 10), null);
+  assert.equal(computeSpeedTrapReward(trap0, trap0.minKmh + 5).tier, 'bronze');
+  assert.equal(computeSpeedTrapReward(trap0, trap0.silverKmh + 5).tier, 'silver');
+  assert.equal(computeSpeedTrapReward(trap0, trap0.goldKmh + 5).tier, 'gold');
+
+  const trapOut = svc.update(0.05, { x: trap0.x, z: trap0.z }, { inVehicle: true, speedKmh: trap0.goldKmh + 12 });
+  assert.ok(trapOut.triggeredTrap && trapOut.triggeredTrap.tier === 'gold');
+  const trapCooldownOut = svc.update(0.05, { x: trap0.x, z: trap0.z }, { inVehicle: true, speedKmh: trap0.goldKmh + 12 });
+  assert.equal(trapCooldownOut.triggeredTrap, null);
+  svc.dispose();
+  assert.equal(svc._root, null);
+
+  // 2. StreetEventSystem: 3D props, 3-stage sprint combo, heat payout bonus
+  const evScene = new THREE.Scene();
+  const ses = new StreetEventSystem(evScene, { initialCooldownSec: 5 });
+  const sprint = ses.spawnEvent('event.checkpoint-sprint');
+  assert.equal(sprint.totalStages, 3);
+  assert.ok(ses._propGroup && ses._propGroup.children.length > 0);
+  const s1 = ses.update(0.05, sprint.stages[0], { paused: false, wantedLevel: 2 });
+  assert.ok(s1 && s1.stageAdvanced && s1.stage === 2);
+  const s2 = ses.update(0.05, sprint.stages[1], { paused: false, wantedLevel: 2 });
+  assert.ok(s2 && s2.stageAdvanced && s2.stage === 3);
+  const s3 = ses.update(0.05, sprint.stages[2], { paused: false, wantedLevel: 2 });
+  assert.ok(s3 && s3.completed && s3.completed.heatBonusApplied === true);
+  assert.ok(s3.completed.reward > sprint.reward);
+  ses.dispose();
+  assert.equal(ses._propGroup, null);
+
+  // 3. Safehouse decor catalog + SaveManager round-trip + InteriorManager trophy wall
+  const defDecor = createDefaultSafehouseDecor();
+  assert.equal(defDecor.neonId, 'vice-palm');
+  const cleanDecor = sanitizeSafehouseDecor({ neonId: 'invalid', loungeId: 'emerald-velvet', showcaseVehicleId: 'vehicle.sport' });
+  assert.equal(cleanDecor.neonId, 'vice-palm');
+  assert.equal(cleanDecor.loungeId, 'emerald-velvet');
+  assert.equal(cleanDecor.showcaseVehicleId, 'vehicle.sport');
+  const saved = validateSaveData({ cash: 500, safehouseDecor: cleanDecor });
+  assert.equal(saved.safehouseDecor.loungeId, 'emerald-velvet');
+
+  const imScene = new THREE.Scene();
+  const im = createInteriorManager(imScene, null, null);
+  im.enter('interior.safehouse', new THREE.Vector3(0, 0, 0));
+  const trophyEval = evaluateCareerMedals(sanitizeCareerStats({ speedTrapsCleared: 14 }), sanitizeMedals({}));
+  im.applySafehouseDecor(cleanDecor, trophyEval.medals);
+  const wall = im.interiorGroup.getObjectByName('safehouse_trophy_wall');
+  assert.ok(wall && wall.children.length >= 7);
+  im.exit();
+  im.dispose();
+
+  // 4. CareerSystem 9 medals & CloudSyncService speed-traps board
+  assert.equal(CAREER_MEDAL_DEFS.length, 9);
+  assert.equal(trophyEval.medals['medal.speed-demon'].tier, 'gold');
+  assert.equal(sanitizeBoardId('speed-traps'), 'speed-traps');
+  const cloud = buildCompactCloudPayload({ schemaVersion: 3, cash: 900, safehouseDecor: cleanDecor });
+  assert.equal(cloud.safehouseDecor.loungeId, 'emerald-velvet');
+});
+
+test('Heist, Side Gigs, AI Street Races, physical safehouse showroom vehicle, and new cloud boards', async () => {
+  const { SideGigSystem, SIDE_GIG_DEFS } = await import('../src/gameplay/SideGigSystem.js');
+  const { StreetRaceSystem, STREET_RACE_CIRCUITS } = await import('../src/gameplay/StreetRaceSystem.js');
+  const { VaultHeistSystem } = await import('../src/gameplay/VaultHeistSystem.js');
+  const { createInteriorManager } = await import('../src/world/InteriorSystem.js');
+  const { evaluateCareerMedals, sanitizeCareerStats, sanitizeMedals } = await import('../src/gameplay/CareerSystem.js');
+  const { sanitizeBoardId } = await import('../src/persistence/CloudSyncService.js');
+
+  // 1. SideGigSystem lifecycle + streak payout + dispose
+  const gigScene = new THREE.Scene();
+  const gs = new SideGigSystem(gigScene);
+  assert.equal(SIDE_GIG_DEFS.length, 3);
+  const g0 = gs.start('gig.taxi');
+  assert.ok(g0 && gs.isActive());
+  const step1 = gs.update(0.1, g0.target, { wantedLevel: 1 });
+  assert.ok(step1 && step1.stepAdvanced && step1.step === 2);
+  const gDone = gs.update(0.1, gs.activeGig.target, { wantedLevel: 1 });
+  assert.ok(gDone && gDone.completed && gDone.completed.streak === 1);
+  assert.equal(gs.isActive(), false);
+  gs.dispose();
+  assert.equal(gs._marker, null);
+
+  // 2. StreetRaceSystem: 3 AI rivals moving along circuit + lap/finish + dispose
+  const raceScene = new THREE.Scene();
+  const rs = new StreetRaceSystem(raceScene);
+  assert.equal(STREET_RACE_CIRCUITS.length, 3);
+  const race = rs.start('race.strip');
+  assert.equal(race.rivals.length, 3);
+  const initZ = race.rivals[0].mesh.position.z;
+  rs.update(0.1, { x: race.waypoints[0].x, z: race.waypoints[0].z });
+  assert.notEqual(race.rivals[0].mesh.position.z, initZ);
+  let finished = null;
+  for (let i = 0; i < 8; i++) {
+    const out = rs.update(0.05, rs.activeRace.target);
+    if (out?.completed) { finished = out.completed; break; }
+  }
+  assert.ok(finished && finished.place >= 1 && finished.place <= 4 && finished.reward > 0);
+  rs.dispose();
+  assert.equal(rs._gateGroup, null);
+
+  // 3. VaultHeistSystem: 4-stage breach hold timer + 3-star heat trigger + payout + dispose
+  const hScene = new THREE.Scene();
+  const hs = new VaultHeistSystem(hScene);
+  const st1 = hs.start();
+  assert.equal(st1.id, 'keycard');
+  const adv1 = hs.update(0.05, { x: st1.x, z: st1.z });
+  assert.ok(adv1 && adv1.stageAdvanced && adv1.stage === 2);
+  const st2 = hs.getCurrentStage();
+  let crackingSeen = false;
+  let breached = null;
+  for (let i = 0; i < 50; i++) {
+    const o = hs.update(0.1, { x: st2.x, z: st2.z });
+    if (o?.cracking) crackingSeen = true;
+    if (o?.stageAdvanced) { breached = o; break; }
+  }
+  assert.equal(crackingSeen, true);
+  assert.ok(breached && breached.heatLevel === 3 && breached.stage === 3);
+  const st3 = hs.getCurrentStage();
+  const adv3 = hs.update(0.05, { x: st3.x, z: st3.z });
+  assert.ok(adv3 && adv3.stageAdvanced && adv3.stage === 4);
+  const st4 = hs.getCurrentStage();
+  const hDone = hs.update(0.05, { x: st4.x, z: st4.z }, { wantedLevel: 3 });
+  assert.ok(hDone && hDone.completed && hDone.completed.reward >= 5500);
+  hs.dispose();
+  assert.equal(hs._marker, null);
+
+  // 4. Physical rotating safehouse showroom plinth + factory swap
+  let factoryCalls = 0;
+  const imScene = new THREE.Scene();
+  const im = createInteriorManager(imScene, null, null);
+  im.setVehicleMeshFactory((id) => {
+    factoryCalls += 1;
+    const g = new THREE.Group();
+    g.name = `factory_${id}`;
+    return g;
+  });
+  im.enter('interior.safehouse');
+  im.applySafehouseDecor({ neonId: 'cyan-wave', loungeId: 'midnight-chrome', showcaseVehicleId: 'vehicle.sport' }, {});
+  const plinth = im.interiorGroup.getObjectByName('safehouse_showcase_plinth');
+  assert.ok(plinth);
+  const rot0 = plinth.rotation.y;
+  im.update(0.1);
+  assert.ok(plinth.rotation.y > rot0);
+  assert.ok(factoryCalls >= 2);
+  im.exit();
+  im.dispose();
+
+  // 5. CareerSystem Hustler & Mastermind medals + new CloudSync boards
+  const ev = evaluateCareerMedals(sanitizeCareerStats({ gigsCompleted: 6, heistsCompleted: 1 }), sanitizeMedals({}));
+  assert.equal(ev.medals['medal.hustler'].tier, 'silver');
+  assert.equal(ev.medals['medal.mastermind'].tier, 'bronze');
+  assert.equal(sanitizeBoardId('street-races'), 'street-races');
+  assert.equal(sanitizeBoardId('vault-heist'), 'vault-heist');
+});
+
+test('Polish pass: WorldTriggers, AmbientTrafficLife, heist vault guard/crate props, race start lights, and MapSystem pin snap', async () => {
+  const { WorldTriggers, getWorldTriggerDefs } = await import('../src/gameplay/WorldTriggers.js');
+  const { AmbientTrafficLife } = await import('../src/world/AmbientTrafficLife.js');
+  const { VaultHeistSystem } = await import('../src/gameplay/VaultHeistSystem.js');
+  const { StreetRaceSystem } = await import('../src/gameplay/StreetRaceSystem.js');
+  const { MapSystem } = await import('../src/ui/map/MapSystem.js');
+  const { VAULT_HEIST_ANCHOR } = await import('../src/gameplay/VaultHeistSystem.js');
+
+  // 1. WorldTriggers start rings
+  const tScene = new THREE.Scene();
+  const wt = new WorldTriggers(tScene);
+  assert.equal(wt.triggers.length, getWorldTriggerDefs().length);
+  assert.ok(wt.triggers.length >= 7);
+  const foundHeist = wt.findNearbyTrigger({ x: VAULT_HEIST_ANCHOR.x, z: VAULT_HEIST_ANCHOR.z });
+  assert.ok(foundHeist && foundHeist.kind === 'heist');
+  assert.equal(wt.findNearbyTrigger({ x: VAULT_HEIST_ANCHOR.x, z: VAULT_HEIST_ANCHOR.z }, { activeMode: true }), null);
+  wt.update(0.1, { hidden: true });
+  assert.equal(wt._root.visible, false);
+  wt.dispose();
+  assert.equal(wt._root, null);
+
+  // 2. AmbientTrafficLife cruising boats & sunset aircraft
+  const aScene = new THREE.Scene();
+  const amb = new AmbientTrafficLife(aScene);
+  assert.equal(amb.boats.length, 3);
+  assert.equal(amb.planes.length, 2);
+  const b0x = amb.boats[0].mesh.position.x;
+  const p0x = amb.planes[0].mesh.position.x;
+  amb.update(0.1, { paused: false, reducedMotion: false });
+  assert.notEqual(amb.boats[0].mesh.position.x, b0x);
+  assert.notEqual(amb.planes[0].mesh.position.x, p0x);
+  amb.dispose();
+  assert.equal(amb._root, null);
+
+  // 3. VaultHeistSystem 3D vault crate & security guard on breach stage
+  const hScene = new THREE.Scene();
+  const hs = new VaultHeistSystem(hScene);
+  const s1 = hs.start();
+  hs.update(0.05, { x: s1.x, z: s1.z });
+  assert.ok(hs._propGroup && hs._propGroup.getObjectByName('heist_guard'));
+  hs.dispose();
+  assert.equal(hs._propGroup, null);
+
+  // 4. StreetRaceSystem countdown lights & justLaunched signal
+  const rScene = new THREE.Scene();
+  const rs = new StreetRaceSystem(rScene);
+  assert.equal(rs._startLights.length, 3);
+  rs.start('race.strip');
+  let launched = false;
+  for (let i = 0; i < 24; i++) {
+    const out = rs.update(0.1, { x: 0, z: 0 });
+    if (out?.justLaunched) launched = true;
+  }
+  assert.equal(launched, true);
+  rs.dispose();
+
+  // 5. MapSystem click-to-GPS pin snapping
+  const prevDoc = globalThis.document;
+  globalThis.document = { getElementById: () => null, activeElement: null };
+  try {
+    const ms = new MapSystem({
+      width: 640,
+      height: 640,
+      getContext: () => ({ clearRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, clip() {}, fillRect() {}, strokeRect() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, ellipse() {}, translate() {}, rotate() {}, setLineDash() {}, fillText() {}, closePath() {} }),
+      closest: () => null,
+      addEventListener() {},
+      removeEventListener() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 640 }),
+    }, {
+      worldBuilder: { getBuildingCollision: () => [] },
+      economy: { ownsSafehouse: () => false },
+      mission: { getContactPosition: () => null, isActive: () => false },
+      getFocusPosition: () => ({ x: 0, z: 0 }),
+      playerState: { inVehicle: false, yaw: 0 },
+      carState: { yaw: 0 },
+    });
+    const snapped = ms._findNearestPin(VAULT_HEIST_ANCHOR.x + 2, VAULT_HEIST_ANCHOR.z - 2, 11);
+    assert.ok(snapped && snapped.label === VAULT_HEIST_ANCHOR.title);
+    ms.uninstall();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('AirSeaRaceSystem, WorldInteractables, and headless-safe HUD.showCashPopup', async () => {
+  const { AirSeaRaceSystem, AIR_SEA_RACE_DEFS } = await import('../src/gameplay/AirSeaRaceSystem.js');
+  const { WorldInteractables, NITRO_BOOST_PADS, JUICE_KIOSKS } = await import('../src/gameplay/WorldInteractables.js');
+  const { HUD } = await import('../src/ui/HUD.js');
+
+  // 1. AirSeaRaceSystem gate progression, completion + speed bonus, and dispose
+  assert.equal(AIR_SEA_RACE_DEFS.length, 2);
+  const aScene = new THREE.Scene();
+  const asr = new AirSeaRaceSystem(aScene);
+  assert.equal(asr.isActive(), false);
+  const started = asr.start('air.sky-rings');
+  assert.ok(started && asr.isActive());
+  assert.ok(asr.getWaypoint() && asr.getHudState());
+  let completed = null;
+  for (const gate of started.gates) {
+    const out = asr.update(0.1, { x: gate.x, y: gate.y, z: gate.z });
+    assert.equal(out.gateHit, true);
+    if (out.completed) completed = out.completed;
+  }
+  assert.ok(completed);
+  assert.equal(completed.id, 'air.sky-rings');
+  assert.ok(completed.speedBonus > 0);
+  assert.equal(completed.totalPayout, started.reward + completed.speedBonus);
+  assert.equal(asr.isActive(), false);
+  asr.dispose();
+  assert.equal(asr.group, null);
+
+  // 2. WorldInteractables boost pads, juice kiosks, cooldowns, and dispose
+  assert.equal(NITRO_BOOST_PADS.length, 4);
+  assert.equal(JUICE_KIOSKS.length, 3);
+  const wScene = new THREE.Scene();
+  const wi = new WorldInteractables(wScene);
+  const pad0 = NITRO_BOOST_PADS[0];
+  const hit1 = wi.update(0.1, { x: pad0.x, z: pad0.z }, { inVehicle: true });
+  assert.equal(hit1.boostPadHit?.id, pad0.id);
+  const hit2 = wi.update(0.1, { x: pad0.x, z: pad0.z }, { inVehicle: true });
+  assert.equal(hit2.boostPadHit, null);
+
+  const kiosk0 = JUICE_KIOSKS[0];
+  assert.equal(wi.findNearbyKiosk({ x: kiosk0.x, z: kiosk0.z })?.id, kiosk0.id);
+  wi.markKioskUsed(kiosk0.id);
+  assert.equal(wi.findNearbyKiosk({ x: kiosk0.x, z: kiosk0.z }), null);
+  wi.dispose();
+  assert.equal(wi.group, null);
+
+  // 3. HUD.showCashPopup safely no-ops without document
+  const hud = new HUD({});
+  assert.doesNotThrow(() => hud.showCashPopup('+$1,200', 'cash'));
+});
+
+test('Round 5 polish: Air/Sea triggers, night searchlights, drive cam toggle, nitro FOV kick, career PBs, and map snapping', async () => {
+  const { getWorldTriggerDefs } = await import('../src/gameplay/WorldTriggers.js');
+  const { AmbientTrafficLife } = await import('../src/world/AmbientTrafficLife.js');
+  const { CameraController } = await import('../src/engine/CameraController.js');
+  const { sanitizeCareerStats } = await import('../src/gameplay/CareerSystem.js');
+  const { HUD } = await import('../src/ui/HUD.js');
+  const { MapSystem } = await import('../src/ui/map/MapSystem.js');
+  const { NITRO_BOOST_PADS, JUICE_KIOSKS } = await import('../src/gameplay/WorldInteractables.js');
+
+  // 1. WorldTriggers includes both Air & Sea race start rings
+  const trigs = getWorldTriggerDefs();
+  const airTrig = trigs.find((t) => t.id === 'air.sky-rings');
+  const seaTrig = trigs.find((t) => t.id === 'sea.regatta');
+  assert.ok(airTrig && airTrig.kind === 'airsea');
+  assert.ok(seaTrig && seaTrig.kind === 'airsea');
+
+  // 2. AmbientTrafficLife sweeping night searchlights fade by dayFactor & dispose cleanly
+  const sScene = new THREE.Scene();
+  const atl = new AmbientTrafficLife(sScene);
+  assert.equal(atl.searchlights.length, 3);
+  atl.update(0.2, { paused: false, reducedMotion: false, dayFactor: 0.95 });
+  assert.equal(atl.searchlights[0].pivot.visible, false);
+  atl.update(0.2, { paused: false, reducedMotion: false, dayFactor: 0.1 });
+  assert.equal(atl.searchlights[0].pivot.visible, true);
+  assert.ok(atl.searchlights[0].beamMat.opacity > 0.1);
+  atl.dispose();
+  assert.equal(atl.searchlights.length, 0);
+
+  // 3. CameraController cycles drive camera modes & kicks FOV when boosting
+  const cam = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 400);
+  const cc = new CameraController(cam, null, null, null);
+  cc.inVehicle = true;
+  assert.equal(cc.driveCameraMode, 'chase');
+  assert.equal(cc.cycleDriveCameraMode(), 'hood');
+  assert.equal(cc.cycleDriveCameraMode(), 'cinematic');
+  assert.equal(cc.cycleDriveCameraMode(), 'chase');
+  const fovBefore = cam.fov;
+  cc.update(0.05, new THREE.Vector3(0, 0, 0), 0, 20, { boosting: true });
+  assert.ok(cam.fov > fovBefore);
+
+  // 4. CareerSystem sanitizes new Air/Sea, drift combo PB, and boost pad stats
+  const stats = sanitizeCareerStats({
+    bestSkyRingSec: 34.567,
+    bestRegattaSec: 29.1,
+    bestDriftComboCash: 480.4,
+    boostPadsHit: 7.9,
+    airSeaCompleted: 3,
+  });
+  assert.equal(stats.bestSkyRingSec, 34.57);
+  assert.equal(stats.bestRegattaSec, 29.1);
+  assert.equal(stats.bestDriftComboCash, 480);
+  assert.equal(stats.boostPadsHit, 7);
+  assert.equal(stats.airSeaCompleted, 3);
+
+  // 5. HUD.updateDriftCombo safely no-ops without document
+  const hud = new HUD({});
+  assert.doesNotThrow(() => hud.updateDriftCombo({ active: true, mult: 2.5, dist: 64, holdRatio: 0.8 }));
+  assert.doesNotThrow(() => hud.updateDriftCombo(null));
+
+  // 6. MapSystem snaps click-to-GPS onto Boost Pads, Juice Kiosks, and Air/Sea starts
+  const prevDoc = globalThis.document;
+  globalThis.document = { getElementById: () => null, activeElement: null };
+  try {
+    const ms = new MapSystem({
+      width: 640,
+      height: 640,
+      getContext: () => ({ clearRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, clip() {}, fillRect() {}, strokeRect() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, ellipse() {}, translate() {}, rotate() {}, setLineDash() {}, fillText() {}, closePath() {} }),
+      closest: () => null,
+      addEventListener() {},
+      removeEventListener() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 640 }),
+    }, {
+      worldBuilder: { getBuildingCollision: () => [] },
+      economy: { ownsSafehouse: () => false },
+      mission: { getContactPosition: () => null, isActive: () => false },
+      getFocusPosition: () => ({ x: 0, z: 0 }),
+      playerState: { inVehicle: false, yaw: 0 },
+      carState: { yaw: 0 },
+    });
+    assert.ok(ms._findNearestPin(NITRO_BOOST_PADS[0].x + 1, NITRO_BOOST_PADS[0].z, 11)?.label.includes('Boost Pad'));
+    assert.equal(ms._findNearestPin(JUICE_KIOSKS[0].x, JUICE_KIOSKS[0].z + 1, 11)?.label, JUICE_KIOSKS[0].label);
+    assert.equal(ms._findNearestPin(96, 92, 11)?.label, 'Sunfield Sky Ring Race');
+    ms.uninstall();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('Creative & FX wave: TrailEffects skids/contrails, Polaroid frames/captions, and Photo Mode time/weather preview restore', async () => {
+  const { TrailEffects } = await import('../src/engine/TrailEffects.js');
+  const {
+    PHOTO_FRAME_STYLES,
+    getPhotoFrameStyle,
+    sanitizeCaption,
+  } = await import('../src/persistence/PolaroidStore.js');
+  const { PhotoModeController } = await import('../src/app/PhotoModeController.js');
+
+  // 1. TrailEffects pooled drift skids and plane contrails
+  const scene = new THREE.Scene();
+  const trails = new TrailEffects(scene, { maxSkids: 12, maxContrails: 8 });
+  assert.equal(trails.emitDriftSkid({ x: 10, y: 0, z: 20 }, 0.4), true);
+  assert.equal(trails.emitWingContrail({ x: 40, y: 24, z: -10 }, 0.2), true);
+  const c1 = trails.getActiveCount();
+  assert.equal(c1.skids, 2);
+  assert.equal(c1.contrails, 2);
+  trails.update(0.05);
+  assert.equal(trails.emitDriftSkid({ x: 11, y: 0, z: 21 }, 0.4), false); // cooldown active
+  trails.dispose();
+  assert.equal(trails.group, null);
+
+  // 2. Polaroid frame styles & caption sanitization
+  assert.equal(PHOTO_FRAME_STYLES.length, 4);
+  assert.equal(getPhotoFrameStyle('vice-pink').id, 'vice-pink');
+  assert.equal(getPhotoFrameStyle('midnight').ink, '#f1f5f9');
+  assert.equal(getPhotoFrameStyle('missing').id, 'cream');
+  assert.equal(sanitizeCaption('  Sunset\nCruising\t1985  '), 'Sunset Cruising 1985');
+  assert.equal(sanitizeCaption('   ', 'Fallback 85'), 'Fallback 85');
+  assert.equal(sanitizeCaption('X'.repeat(90)).length, 64);
+
+  // 3. PhotoModeController saves & restores gameSeconds and weather on exit
+  let currentWeather = 'clear';
+  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 400);
+  const mockApp = {
+    gameSeconds: 15 * 3600,
+    paused: false,
+    renderer: { camera: cam },
+    weather: {
+      getWeather: () => currentWeather,
+      setWeather: (w) => { currentWeather = w; },
+      update() {},
+    },
+    playerState: { inVehicle: false, yaw: 0 },
+    getFocusPosition: () => ({ x: 0, y: 0, z: 0 }),
+    districtFor: () => 'MARINA CRESCENT',
+    updateWorldLighting() {},
+  };
+  const pm = new PhotoModeController(mockApp);
+  assert.equal(pm.enter(), true);
+  pm.setPreviewTime('midnight');
+  assert.equal(mockApp.gameSeconds, 23.5 * 3600);
+  pm.setPreviewWeather('storm');
+  assert.equal(currentWeather, 'storm');
+  pm.setFrameStyle('midnight');
+  assert.equal(pm.frameStyleId, 'midnight');
+  assert.equal(pm.exit(), true);
+  assert.equal(mockApp.gameSeconds, 15 * 3600);
+  assert.equal(currentWeather, 'clear');
+});
+
+
+
+test('Round 7 wave: DestructibleProps, lighthouse/fireworks, Car Wash, HotContractSystem, Photo grid/stamp, and Minimap orientation', async () => {
+  const { DestructibleProps } = await import('../src/gameplay/DestructibleProps.js');
+  const { HotContractSystem, pickDailyContracts } = await import('../src/gameplay/HotContractSystem.js');
+  const { AmbientTrafficLife } = await import('../src/world/AmbientTrafficLife.js');
+  const { WorldInteractables, CAR_WASH_BAYS } = await import('../src/gameplay/WorldInteractables.js');
+  const { PhotoModeController } = await import('../src/app/PhotoModeController.js');
+  const { Minimap } = await import('../src/ui/Minimap.js');
+
+  // 1. DestructibleProps smash, combo multiplier, and cleanup
+  const scene = new THREE.Scene();
+  const dp = new DestructibleProps(scene, {
+    spots: [
+      { id: 't.1', kind: 'cone', x: 0, z: 0 },
+      { id: 't.2', kind: 'crate', x: 1, z: 0 },
+      { id: 't.3', kind: 'stanchion', x: 2, z: 0 },
+    ],
+  });
+  const hits = dp.update(0.05, { x: 1, z: 0 }, { speedMs: 14, inVehicle: true });
+  assert.equal(hits.length, 3);
+  assert.ok(hits[2].multiplier >= 2);
+  assert.equal(dp.getIntactCount(), 0);
+  dp.dispose();
+  assert.equal(dp.group, null);
+
+  // 2. AmbientTrafficLife lighthouse beam & midnight fireworks
+  const atl = new AmbientTrafficLife(scene);
+  assert.ok(atl.lighthouse?.lampPivot);
+  assert.equal(atl.fireworks.length, 6);
+  const startRot = atl.lighthouse.lampPivot.rotation.y;
+  assert.equal(atl.triggerFirework(-150, 42, -8), true);
+  atl.update(0.1, { dayFactor: 0.12 });
+  assert.notEqual(atl.lighthouse.lampPivot.rotation.y, startRot);
+  atl.dispose();
+
+  // 3. WorldInteractables Sunset Car Wash drive-through hit & cooldown
+  const wi = new WorldInteractables(scene);
+  const wash = CAR_WASH_BAYS[0];
+  const w1 = wi.update(0.05, { x: wash.x, z: wash.z }, { inVehicle: true });
+  assert.equal(w1.carWashHit?.id, wash.id);
+  const w2 = wi.update(0.05, { x: wash.x, z: wash.z }, { inVehicle: true });
+  assert.equal(w2.carWashHit, null);
+  wi.dispose();
+
+  // 4. HotContractSystem deterministic picks, progress, claim, streak
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const pickedA = pickDailyContracts('2026-12-25');
+  const pickedB = pickDailyContracts('2026-12-25');
+  assert.equal(pickedA.length, 3);
+  assert.deepEqual(pickedA.map((x) => x.id), pickedB.map((x) => x.id));
+  const hc = new HotContractSystem({ dayStamp: '2026-12-25', storage });
+  const target = hc.contracts[0];
+  const ready = hc.recordEvent(target.eventKey, target.target);
+  assert.ok(ready.some((c) => c.id === target.id));
+  const claimed = hc.claim(target.id);
+  assert.equal(claimed.ok, true);
+  assert.equal(hc.streak, 1);
+  assert.equal(hc.claim(target.id).ok, false);
+
+  // 5. PhotoModeController gridMode + postcardStamp + Minimap orientationMode
+  const pm = new PhotoModeController({});
+  pm.setGridMode('golden');
+  assert.equal(pm.gridMode, 'golden');
+  pm.setGridMode('invalid');
+  assert.equal(pm.gridMode, 'off');
+  const fakeCanvas = {
+    width: 220,
+    height: 220,
+    getContext: () => ({
+      clearRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, clip() {},
+      fillRect() {}, strokeRect() {}, translate() {}, rotate() {}, moveTo() {}, lineTo() {},
+      stroke() {}, fill() {}, ellipse() {}, fillText() {}, closePath() {}, setLineDash() {},
+    }),
+  };
+  const mm = new Minimap(fakeCanvas, 260, 42);
+  assert.equal(mm.orientationMode, 'heading');
+  assert.equal(mm.toggleOrientationMode(), 'north');
+  assert.equal(mm.toggleOrientationMode(), 'heading');
+});
+
+test('Round 8 wave: CassetteHuntSystem, BountyConvoySystem, safehouse spotlights/turntable, MapSystem wash/lighthouse pins, and Photo sort', async () => {
+  const { CassetteHuntSystem, CASSETTE_COMPLETE_BONUS } = await import('../src/gameplay/CassetteHuntSystem.js');
+  const { BountyConvoySystem, CONVOY_REWARD_CASH } = await import('../src/gameplay/BountyConvoySystem.js');
+  const { SAFEHOUSE_SPOTLIGHT_OPTIONS, sanitizeSafehouseDecor } = await import('../src/data/economy/safehouse-decor-catalog.js');
+  const { MapSystem } = await import('../src/ui/map/MapSystem.js');
+  const { PhotoModeController } = await import('../src/app/PhotoModeController.js');
+
+  // 1. CassetteHuntSystem pickup, completion bonus, persistence & cleanup
+  const scene = new THREE.Scene();
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const ch = new CassetteHuntSystem(scene, {
+    storage,
+    tapes: [
+      { id: 'tape.a', title: 'Track A', district: 'Strip', x: 0, y: 1, z: 0, reward: 250 },
+      { id: 'tape.b', title: 'Track B', district: 'Marina', x: 10, y: 1, z: 0, reward: 250 },
+    ],
+  });
+  assert.equal(ch.getRemainingPins().length, 2);
+  const p1 = ch.update(0.05, { x: 0, z: 0 });
+  assert.equal(p1.picked?.id, 'tape.a');
+  assert.equal(p1.completedSet, false);
+  const p2 = ch.update(0.05, { x: 10, z: 0 });
+  assert.equal(p2.picked?.id, 'tape.b');
+  assert.equal(p2.completedSet, true);
+  assert.equal(p2.bonus, CASSETTE_COMPLETE_BONUS);
+  assert.equal(ch.getRemainingPins().length, 0);
+  ch.dispose();
+  assert.equal(ch.group, null);
+
+  // 2. BountyConvoySystem patrol movement, damage, takedown payout & respawn
+  const bc = new BountyConvoySystem(scene);
+  const startZ = bc.z;
+  bc.update(0.5, null, {});
+  assert.notEqual(bc.z, startZ);
+  const d1 = bc.damage(60);
+  assert.equal(d1.hit, true);
+  assert.equal(d1.destroyed, false);
+  const d2 = bc.damage(60);
+  assert.equal(d2.destroyed, true);
+  assert.equal(d2.reward, CONVOY_REWARD_CASH);
+  assert.equal(bc.getWaypoint(), null);
+  bc.respawnNow();
+  assert.equal(bc.active, true);
+  assert.ok(bc.getWaypoint());
+  bc.dispose();
+  assert.equal(bc.group, null);
+
+  // 3. Safehouse spotlight & turntable sanitization
+  assert.equal(SAFEHOUSE_SPOTLIGHT_OPTIONS.length, 4);
+  const cleanDecor = sanitizeSafehouseDecor({ spotlightId: 'vice-pink', turntableSpeed: 'slow' });
+  assert.equal(cleanDecor.spotlightId, 'vice-pink');
+  assert.equal(cleanDecor.turntableSpeed, 'slow');
+  assert.ok(cleanDecor.ownedSpotlights.includes('vice-pink'));
+
+  // 4. MapSystem snaps to Sunset Car Wash & Coral Keys Lighthouse
+  const ms = Object.create(MapSystem.prototype);
+  assert.equal(ms._findNearestPin(-46, -26)?.label, 'Sunset Foam Car Wash');
+  assert.equal(ms._findNearestPin(-158, -56)?.label, 'Coral Keys Lighthouse');
+
+  // 5. PhotoModeController gallery sort toggle
+  const pm = new PhotoModeController({});
+  assert.equal(pm.gallerySortMode, 'newest');
+  assert.equal(pm.cycleGallerySort(), 'district');
+  assert.equal(pm.cycleGallerySort(), 'stock');
+  assert.equal(pm.cycleGallerySort(), 'newest');
+});
+
+test('Round 9 wave: AmbientTrafficLife buoys/lanterns, MapSystem quickPins & nearest tape GPS, and HUD convoy bar safety', async () => {
+  const { AmbientTrafficLife } = await import('../src/world/AmbientTrafficLife.js');
+  const { MapSystem } = await import('../src/ui/map/MapSystem.js');
+  const { HUD } = await import('../src/ui/HUD.js');
+
+  // 1. Harbor regatta buoys & boardwalk lanterns animate & dispose cleanly
+  const scene = new THREE.Scene();
+  const atl = new AmbientTrafficLife(scene);
+  assert.equal(atl.buoys.length, 6);
+  assert.equal(atl.lanterns.length, 8);
+  const y0 = atl.buoys[0].holder.position.y;
+  atl.update(0.2, { dayFactor: 0.15 });
+  assert.notEqual(atl.buoys[0].holder.position.y, y0);
+  atl.dispose();
+  assert.equal(atl.buoys.length, 0);
+  assert.equal(atl.lanterns.length, 0);
+
+  // 2. MapSystem quickPins & gpsNearestTape preserve layerFilters contract
+  let lastGps = null;
+  const ms = Object.create(MapSystem.prototype);
+  ms.layerFilters = { safehouses: true, empire: true, ramps: true, payphones: true, contraband: true, services: true };
+  ms.quickPins = { tapes: true, convoy: true, landmarks: true };
+  ms.isVisible = () => false;
+  ms.setGpsRoute = (x, z, label) => { lastGps = { x, z, label }; };
+  ms.app = {
+    getFocusPosition: () => ({ x: 0, z: 0 }),
+    cassetteHunt: {
+      getRemainingPins: () => [
+        { x: 100, z: 100, title: 'Far Tape' },
+        { x: 12, z: -8, title: 'Close Tape' },
+      ],
+    },
+    hud: { toast() {} },
+  };
+  assert.equal(ms.toggleQuickPin('tapes'), false);
+  assert.equal(ms.toggleQuickPin('tapes'), true);
+  assert.equal(ms.toggleQuickPin('invalid'), false);
+  assert.equal(ms.gpsNearestTape()?.title, 'Close Tape');
+  assert.equal(lastGps?.label, 'Close Tape');
+  assert.deepEqual(Object.keys(ms.layerFilters), ['safehouses', 'empire', 'ramps', 'payphones', 'contraband', 'services']);
+
+  // 3. HUD.updateConvoyBar is headless-safe
+  const hud = Object.create(HUD.prototype);
+  assert.doesNotThrow(() => hud.updateConvoyBar({ hpRatio: 0.6 }, 30));
+});
+
+test('FirebaseClient uses long polling in iframes, auto-detect top-level, and falls back cleanly', async () => {
+  const { createFirestoreDb, ensureFirebase, testConnection } = await import('../src/persistence/FirebaseClient.js');
+
+  const prevWindow = globalThis.window;
+  const calls = [];
+  const fakeFs = {
+    initializeFirestore: (app, settings, dbId) => {
+      calls.push({ kind: 'init', app, settings, dbId });
+      return { initialized: true, settings, dbId };
+    },
+    getFirestore: (app, dbId) => {
+      calls.push({ kind: 'get', app, dbId });
+      return { fallback: true, dbId };
+    },
+  };
+
+  try {
+    // Headless Node check
+    delete globalThis.window;
+    const st = await ensureFirebase();
+    assert.equal(st.available, false);
+    assert.equal(await testConnection(fakeFs), false);
+
+    // Top-level window uses auto-detect long polling
+    const topObj = {};
+    globalThis.window = { self: topObj, top: topObj };
+    const topDb = createFirestoreDb(fakeFs, 'app-1', 'db-1');
+    assert.deepEqual(topDb.settings, { experimentalAutoDetectLongPolling: true });
+    assert.equal(topDb.dbId, 'db-1');
+
+    // Iframe window forces long polling to prevent WebChannel stalls
+    globalThis.window = { self: {}, top: topObj };
+    const iframeDb = createFirestoreDb(fakeFs, 'app-2', 'db-2');
+    assert.deepEqual(iframeDb.settings, { experimentalForceLongPolling: true });
+    assert.equal(iframeDb.dbId, 'db-2');
+
+    // Already-initialized fallback calls getFirestore with explicit dbId
+    const throwingFs = {
+      initializeFirestore: () => { throw new Error('already initialized'); },
+      getFirestore: fakeFs.getFirestore,
+    };
+    const fbDb = createFirestoreDb(throwingFs, 'app-3', 'db-3');
+    assert.equal(fbDb.fallback, true);
+    assert.equal(fbDb.dbId, 'db-3');
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+});
+
+test('Round 10 wave: boat wakes/plane trails, nitro streaks, convoy ram bonus, cassette nearest, sweep bonus, Photo controls, and HUD heading', async () => {
+  const { AmbientTrafficLife } = await import('../src/world/AmbientTrafficLife.js');
+  const { TrailEffects } = await import('../src/engine/TrailEffects.js');
+  const { BountyConvoySystem, CONVOY_REWARD_CASH } = await import('../src/gameplay/BountyConvoySystem.js');
+  const { CassetteHuntSystem } = await import('../src/gameplay/CassetteHuntSystem.js');
+  const { HotContractSystem, DAILY_SWEEP_BONUS } = await import('../src/gameplay/HotContractSystem.js');
+  const { DestructibleProps } = await import('../src/gameplay/DestructibleProps.js');
+  const { PhotoModeController } = await import('../src/app/PhotoModeController.js');
+  const { HUD } = await import('../src/ui/HUD.js');
+
+  // 1. AmbientTrafficLife boat wakes & plane vapor trails
+  const scene = new THREE.Scene();
+  const atl = new AmbientTrafficLife(scene);
+  assert.ok(atl.boats[0].mesh.getObjectByName('boat_wake_l'));
+  assert.ok(atl.boats[0].mesh.getObjectByName('boat_wake_r'));
+  assert.ok(atl.planes[0].mesh.getObjectByName('wing_trail_l'));
+  assert.ok(atl.planes[0].mesh.getObjectByName('wing_trail_r'));
+  atl.update(0.16, { dayFactor: 0.2 });
+  assert.ok(atl.buoys[0].capMat.opacity >= 0.35);
+  atl.dispose();
+
+  // 2. TrailEffects nitro exhaust streaks + tinted skids
+  const fx = new TrailEffects(scene);
+  assert.equal(fx.emitNitroFlame({ x: 0, y: 0, z: 0 }, 0), true);
+  assert.equal(fx.emitDriftSkid({ x: 2, y: 0, z: 0 }, 0.3, 0xff4fa3), true);
+  const counts = fx.getActiveCount();
+  assert.equal(counts.nitro, 2);
+  assert.equal(counts.skids, 2);
+  for (let i = 0; i < 6; i += 1) fx.update(0.1);
+  assert.equal(fx.getActiveCount().nitro, 0);
+  fx.dispose();
+
+  // 3. BountyConvoySystem high-speed ram bonus & status summary
+  const bc = new BountyConvoySystem(scene);
+  const summary = bc.getStatusSummary({ x: bc.x + 10, z: bc.z });
+  assert.equal(summary.active, true);
+  assert.equal(Math.round(summary.distance), 10);
+  const takedown = bc.damage(200, 24);
+  assert.equal(takedown.destroyed, true);
+  assert.equal(takedown.ramBonus, 800);
+  assert.equal(takedown.reward, CONVOY_REWARD_CASH + 800);
+  bc.dispose();
+
+  // 4. CassetteHuntSystem findNearest & locator beam
+  const memTape = new Map();
+  const ch = new CassetteHuntSystem(scene, {
+    storage: { getItem: (k) => memTape.get(k) ?? null, setItem: (k, v) => memTape.set(k, v) },
+    tapes: [
+      { id: 't.far', title: 'Far', district: 'A', x: 100, y: 1, z: 0, reward: 250 },
+      { id: 't.near', title: 'Near', district: 'B', x: 12, y: 1, z: 0, reward: 250 },
+    ],
+  });
+  const nearest = ch.findNearest({ x: 0, z: 0 });
+  assert.equal(nearest?.tape.id, 't.near');
+  assert.equal(Math.round(nearest?.distance || 0), 12);
+  ch.dispose();
+
+  // 5. HotContractSystem daily sweep bonus
+  const memHc = new Map();
+  const hc = new HotContractSystem({
+    dayStamp: '2026-12-26',
+    storage: { getItem: (k) => memHc.get(k) ?? null, setItem: (k, v) => memHc.set(k, v) },
+  });
+  assert.equal(hc.canClaimSweepBonus(), false);
+  for (const c of hc.contracts) {
+    hc.recordEvent(c.eventKey, c.target);
+    assert.equal(hc.claim(c.id).ok, true);
+  }
+  assert.equal(hc.canClaimSweepBonus(), true);
+  const sweep = hc.claimSweepBonus();
+  assert.equal(sweep.ok, true);
+  assert.equal(sweep.cash, DAILY_SWEEP_BONUS.cash);
+  assert.equal(hc.claimSweepBonus().ok, false);
+
+  // 6. DestructibleProps combo state helper
+  const dp = new DestructibleProps(scene, { spots: [{ id: 'p.1', kind: 'cone', x: 0, z: 0 }] });
+  dp.update(0.05, { x: 0, z: 0 }, { speedMs: 12, inVehicle: true });
+  const cState = dp.getComboState();
+  assert.equal(cState.count, 1);
+  assert.equal(cState.totalSmashed, 1);
+  assert.ok(cState.timerRatio > 0);
+  dp.dispose();
+
+  // 7. PhotoModeController resetAdjustments & slideshow stepping/pause
+  const pm = new PhotoModeController({});
+  pm.filterId = 'synthwave85';
+  pm.exposure = 1.35;
+  pm.vignette = 0.5;
+  pm.gridMode = 'thirds';
+  assert.equal(pm.resetAdjustments(), true);
+  assert.equal(pm.filterId, 'natural');
+  assert.equal(pm.exposure, 1.0);
+  assert.equal(pm.vignette, null);
+  assert.equal(pm.gridMode, 'off');
+  pm._slideshowPrints = [{ dataUrl: 'a', caption: 'A' }, { dataUrl: 'b', caption: 'B' }];
+  pm._slideshowIndex = 0;
+  assert.equal(pm.stepSlideshow(1), 1);
+  assert.equal(pm.stepSlideshow(-1), 0);
+  assert.equal(pm.toggleSlideshowPause(), true);
+  assert.equal(pm.toggleSlideshowPause(), false);
+
+  // 8. HUD cardinal heading helper
+  const hud = Object.create(HUD.prototype);
+  assert.equal(hud.formatHeadingCardinal(0), 'N');
+  assert.equal(hud.formatHeadingCardinal(Math.PI / 2), 'E');
+  assert.equal(hud.formatHeadingCardinal(Math.PI), 'S');
+});
+
+test('Round 11 wave: optimized district/banner imagery, soaring coastal seagulls, and Kodak halation shader', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { DISTRICT_ART_CARDS } = await import('../src/ui/map/MapSystem.js');
+  const { AmbientTrafficLife } = await import('../src/world/AmbientTrafficLife.js');
+  const { KodakGradeShader } = await import('../src/engine/PostProcessor.js');
+
+  // 1. All 7 district art cards + Career banner exist and are optimized (< 350KB)
+  assert.equal(DISTRICT_ART_CARDS.length, 7);
+  const pathsToCheck = [
+    ...DISTRICT_ART_CARDS.map((c) => c.img.replace('./', 'public/')),
+    'public/assets/images/career_lounge_banner.jpg',
+    'public/assets/images/garage_showroom_banner_1797420114851.jpg',
+    'public/assets/images/loft_terminal_art_1797420114358.jpg',
+    'public/assets/images/solara_hero_art_1797420111256.jpg',
+  ];
+  for (const rel of pathsToCheck) {
+    const abs = path.resolve(rel);
+    assert.equal(fs.existsSync(abs), true, `Missing image asset: ${rel}`);
+    const stat = fs.statSync(abs);
+    assert.ok(stat.size > 20_000 && stat.size < 350_000, `Unexpected size for ${rel}: ${stat.size}`);
+  }
+
+  // 2. AmbientTrafficLife soaring coastal seagulls animate & dispose cleanly
+  const scene = new THREE.Scene();
+  const atl = new AmbientTrafficLife(scene);
+  assert.equal(atl.gulls.length, 5);
+  const gx0 = atl.gulls[0].holder.position.x;
+  atl.update(0.2, { dayFactor: 0.55 });
+  assert.notEqual(atl.gulls[0].holder.position.x, gx0);
+  atl.dispose();
+  assert.equal(atl.gulls.length, 0);
+
+  // 3. KodakGradeShader includes subtle 1985 film halation
+  assert.ok(KodakGradeShader.fragmentShader.includes('halation'));
+});
+
+test('Round 12 wave: adaptive shadow throttling, weather budget scaling, and minimal Pause menu layout', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { AdaptiveQualityScaler } = await import('../src/engine/AdaptiveQualityScaler.js');
+  const { Renderer } = await import('../src/engine/Renderer.js');
+  const { WeatherSystem } = await import('../src/engine/WeatherSystem.js');
+
+  // 1. AdaptiveQualityScaler exposes getBudget() and enables shadowThrottle=2 once scale <= 0.85
+  const scaler = new AdaptiveQualityScaler({ windowSize: 12, cooldownSec: 0.05 });
+  assert.deepEqual(scaler.getBudget(), {
+    scale: 1.0,
+    entityBudget: 1.0,
+    shadowThrottle: 1,
+    enabled: true,
+  });
+  let throttled = false;
+  for (let i = 0; i < 200; i++) {
+    const res = scaler.recordFrame(0.04);
+    if (res.shadowThrottle === 2) {
+      throttled = true;
+      assert.ok(res.scale <= 0.85);
+      break;
+    }
+  }
+  assert.equal(throttled, true, 'Expected shadowThrottle to step to 2 under sustained slow frames');
+  assert.equal(scaler.getBudget().shadowThrottle, 2);
+  scaler.reset();
+  assert.equal(scaler.getBudget().shadowThrottle, 1);
+  assert.equal(scaler.getBudget().scale, 1.0);
+
+  // 2. Renderer.setShadowThrottleFrames clamps 1..4 and toggles shadowMap.autoUpdate
+  const fakeRenderer = Object.create(Renderer.prototype);
+  fakeRenderer.renderer = { shadowMap: { autoUpdate: true, needsUpdate: false } };
+  fakeRenderer.setShadowThrottleFrames(2);
+  assert.equal(fakeRenderer.shadowThrottleFrames, 2);
+  assert.equal(fakeRenderer.renderer.shadowMap.autoUpdate, false);
+  assert.equal(fakeRenderer.renderer.shadowMap.needsUpdate, true);
+  fakeRenderer.setShadowThrottleFrames(9);
+  assert.equal(fakeRenderer.shadowThrottleFrames, 4);
+  fakeRenderer.setShadowThrottleFrames(0);
+  assert.equal(fakeRenderer.shadowThrottleFrames, 1);
+  assert.equal(fakeRenderer.renderer.shadowMap.autoUpdate, true);
+
+  // 3. WeatherSystem.setBudgetScale scales rain/ripple pools and clamps to [0.45, 1.0]
+  let drawRangeCount = null;
+  const fakeWeather = Object.create(WeatherSystem.prototype);
+  fakeWeather.qualityTier = 'medium';
+  fakeWeather.rainParticles = {
+    geometry: {
+      setDrawRange: (_start, count) => {
+        drawRangeCount = count;
+      },
+    },
+  };
+  assert.equal(fakeWeather.setBudgetScale(0.5), 280);
+  assert.equal(drawRangeCount, 560);
+  assert.equal(fakeWeather.activeRippleCount, 16);
+  assert.equal(fakeWeather.setBudgetScale(0.1), 252);
+  assert.equal(fakeWeather.activeRippleCount, 14);
+  assert.equal(fakeWeather.setBudgetScale(2.0), 560);
+  assert.equal(fakeWeather.activeRippleCount, 32);
+
+  // 4. Minimal Pause menu preserves pause-grid and every existing button ID
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(html.includes('class="pause-grid"'));
+  const requiredPauseIds = [
+    'resume-button',
+    'pause-phone-button',
+    'pause-map-button',
+    'pause-activities-button',
+    'pause-career-button',
+    'pause-photo-button',
+    'pause-gallery-button',
+    'pause-settings-button',
+    'save-button',
+    'pause-quickload-button',
+    'pause-diag-button',
+  ];
+  for (const id of requiredPauseIds) {
+    assert.ok(html.includes(`id="${id}"`), `Missing pause button id: ${id}`);
+  }
+});
+
+test('Round 13 wave: tabbed minimal Photo dock, Palmetto Heights & Activities art, zero-GC DayNight, Venus belt sky, and water SSS', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { DISTRICT_ART_CARDS } = await import('../src/ui/map/MapSystem.js');
+  const { PhotoModeController } = await import('../src/app/PhotoModeController.js');
+  const { DayNightSystem } = await import('../src/engine/DayNightSystem.js');
+
+  // 1. New images exist and are optimized (< 350KB)
+  assert.ok(DISTRICT_ART_CARDS.some((c) => c.id === 'PALMETTO HEIGHTS'));
+  for (const rel of ['public/assets/images/palmetto_heights_card.jpg', 'public/assets/images/activities_board_banner.jpg']) {
+    const stat = fs.statSync(path.resolve(rel));
+    assert.ok(stat.size > 20_000 && stat.size < 350_000, `Unexpected size for ${rel}: ${stat.size}`);
+  }
+
+  // 2. PhotoModeController.setDockTab switches tabs cleanly and preserves all Photo Mode IDs in index.html
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(html.includes('activities_board_banner.jpg'));
+  for (const tab of ['look', 'scene', 'frame']) {
+    assert.ok(html.includes(`data-photo-tab="${tab}"`), `Missing photo tab button: ${tab}`);
+    assert.ok(html.includes(`data-photo-panel="${tab}"`), `Missing photo panel: ${tab}`);
+  }
+  const pm = new PhotoModeController({});
+  assert.equal(pm.dockTab, 'look');
+  assert.equal(pm.setDockTab('scene'), 'scene');
+  assert.equal(pm.setDockTab('frame'), 'frame');
+  assert.equal(pm.setDockTab('invalid'), 'look');
+
+  // 3. No backdrop-filter blur on .photo-dock-body over active WebGL canvas
+  const css = fs.readFileSync(path.resolve('src/style.css'), 'utf8');
+  assert.ok(!/\.photo-dock-body\{[^}]*backdrop-filter/.test(css));
+  assert.ok(css.includes('.photo-dock-tabs'));
+  assert.ok(css.includes('.activities-banner'));
+
+  // 4. DayNightSystem overcast blending has zero .clone() allocations in update()
+  const dayNightSrc = fs.readFileSync(path.resolve('src/engine/DayNightSystem.js'), 'utf8');
+  assert.ok(!dayNightSrc.includes('stormHorizon.clone()'));
+  const dns = new DayNightSystem();
+  dns.update({ gameSeconds: 18.5 * 3600, totalTime: 10, overcast: 0.8 });
+  assert.ok(Number.isFinite(dns.fogDensity) && dns.fogDensity > 0);
+
+  // 5. SkyDome anti-solar Venus belt and coastal water subsurface scatter shaders present
+  const procSrc = fs.readFileSync(path.resolve('src/engine/ProceduralTextures.js'), 'utf8');
+  const worldSrc = fs.readFileSync(path.resolve('src/world/WorldBuilder.js'), 'utf8');
+  assert.ok(procSrc.includes('venusBelt'));
+  assert.ok(worldSrc.includes('float sss = pow'));
+});
+
+test('Round 14 wave: tabbed Settings, collapsible Map legend, Breakwater Docks card, shared buoy/lantern geos, and lighthouse gallery', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { DISTRICT_ART_CARDS, MapSystem } = await import('../src/ui/map/MapSystem.js');
+  const { SettingsSystem } = await import('../src/ui/settings/SettingsSystem.js');
+  const { AmbientTrafficLife } = await import('../src/world/AmbientTrafficLife.js');
+
+  // 1. Breakwater Docks card exists and is optimized (< 350KB)
+  assert.ok(DISTRICT_ART_CARDS.some((c) => c.id === 'BREAKWATER WORKS'));
+  const bwStat = fs.statSync(path.resolve('public/assets/images/breakwater_docks_card.jpg'));
+  assert.ok(bwStat.size > 20_000 && bwStat.size < 350_000, `Unexpected size for breakwater_docks_card.jpg: ${bwStat.size}`);
+
+  // 2. Collapsible Map legend & tabbed Settings DOM contracts in index.html
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(html.includes('id="map-legend-toggle"'));
+  assert.ok(html.includes('id="map-legend" class="map-legend hidden"'));
+  for (const tab of ['graphics', 'audio', 'controls', 'save']) {
+    assert.ok(html.includes(`data-settings-tab-btn="${tab}"`), `Missing settings tab btn: ${tab}`);
+    assert.ok(html.includes(`data-settings-tab="${tab}"`), `Missing settings tab group: ${tab}`);
+  }
+
+  // 3. Headless MapSystem.toggleLegend & SettingsSystem.setActiveTab behavior
+  const fakeMap = Object.create(MapSystem.prototype);
+  fakeMap.legendOpen = false;
+  assert.equal(fakeMap.toggleLegend(), true);
+  assert.equal(fakeMap.toggleLegend(false), false);
+
+  const fakeSettings = Object.create(SettingsSystem.prototype);
+  fakeSettings.panel = null;
+  assert.equal(fakeSettings.setActiveTab('audio'), 'audio');
+  assert.equal(fakeSettings.setActiveTab('controls'), 'controls');
+  assert.equal(fakeSettings.setActiveTab('save'), 'save');
+  assert.equal(fakeSettings.setActiveTab('unknown'), 'graphics');
+
+  // 4. AmbientTrafficLife shares buoy/lantern geometries & adds lighthouse gallery + glass collar
+  const scene = new THREE.Scene();
+  const atl = new AmbientTrafficLife(scene);
+  assert.equal(atl.buoys.length, 6);
+  assert.equal(atl.lanterns.length, 8);
+  assert.equal(atl.buoys[0].holder.children[0].geometry, atl.buoys[1].holder.children[0].geometry);
+  assert.equal(atl.lanterns[0].holder.children[0].geometry, atl.lanterns[1].holder.children[0].geometry);
+  assert.equal(atl.lighthouse.group.children.length, 6);
+  atl.dispose();
+  assert.equal(atl.buoys.length, 0);
+  assert.equal(atl.lanterns.length, 0);
+});
+
+test('Round 15 wave: pulsing neon district signs and interactive headlight-reactive puddles', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { DISTRICT_SIGN_SPECS, PUDDLE_SPOTS, NightNeonPuddles } = await import('../src/world/NightNeonPuddles.js');
+  const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+
+  // 1. Spec counts
+  assert.equal(DISTRICT_SIGN_SPECS.length, 6);
+  assert.equal(PUDDLE_SPOTS.length, 18);
+
+  // 2. Build creates 6 sign groups and 1 InstancedMesh with instanced attributes
+  const scene = new THREE.Scene();
+  const nnp = new NightNeonPuddles(scene).build();
+  assert.equal(nnp.signGroups.length, 6);
+  assert.ok(nnp.puddleMesh instanceof THREE.InstancedMesh);
+  assert.equal(nnp.puddleMesh.name, 'interactive_puddles');
+  assert.equal(nnp.puddleMesh.count, 18);
+  assert.ok(nnp.puddleMesh.geometry.getAttribute('aNeonColor'));
+  assert.ok(nnp.puddleMesh.geometry.getAttribute('aPhase'));
+
+  // 3. Night update drives headlight uniforms, damp coastal sheen, and stronger sign emissive vs midday
+  nnp.update({
+    timeSec: 1.5,
+    dayFactor: 0.95,
+    wetness: 0,
+    headlightIntensity: 0,
+  });
+  const dayEmissive = nnp.signAnimEntries[0].faceMat.emissiveIntensity;
+
+  nnp.update({
+    timeSec: 1.5,
+    dayFactor: 0.1,
+    wetness: 0,
+    headlightPosX: -88,
+    headlightPosY: 0.9,
+    headlightPosZ: -6,
+    headlightDirX: 0,
+    headlightDirZ: -1,
+    headlightIntensity: 1.0,
+    carPosX: -88,
+    carPosZ: -8,
+  });
+  const nightState = nnp.getState();
+  const nightEmissive = nnp.signAnimEntries[0].faceMat.emissiveIntensity;
+  assert.equal(nightState.headlightActive, true);
+  assert.ok(nightState.wetFactor >= 0.5, `Expected night wetFactor >= 0.5, got ${nightState.wetFactor}`);
+  assert.equal(nnp.puddleMesh.visible, true);
+  assert.equal(nnp.puddleUniforms.uHeadlightPos.value.x, -88);
+  assert.equal(nnp.puddleUniforms.uHeadlightPos.value.z, -6);
+  assert.equal(nnp.puddleUniforms.uHeadlightDir.value.z, -1);
+  assert.equal(nnp.puddleUniforms.uHeadlightIntensity.value, 1.0);
+  assert.ok(nightEmissive > dayEmissive, `Expected night emissive (${nightEmissive}) > day emissive (${dayEmissive})`);
+
+  // 4. Rain wetness drives wetFactor to 1.0
+  nnp.update({ timeSec: 2.0, dayFactor: 0.5, wetness: 1.0, headlightIntensity: 0 });
+  assert.equal(nnp.getState().wetFactor, 1.0);
+
+  // 5. Quality tier toggles puddles cleanly
+  nnp.setQuality('low');
+  assert.equal(nnp.puddleMesh.visible, false);
+  nnp.setQuality('medium');
+  nnp.update({ timeSec: 2.2, dayFactor: 0.1, wetness: 0.4, headlightIntensity: 0.8 });
+  assert.equal(nnp.puddleMesh.visible, true);
+
+  // 6. Dispose cleans up groups, mesh, and state counts
+  nnp.dispose();
+  assert.equal(nnp.signGroups.length, 0);
+  assert.equal(nnp.puddleMesh, null);
+  assert.equal(nnp.getState().signCount, 0);
+  assert.equal(nnp.getState().puddleCount, 0);
+
+  // 7. WorldBuilder and GameApp integration hooks present
+  assert.equal(typeof WorldBuilder.prototype.getNightNeonPuddles, 'function');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  assert.ok(gameAppSrc.includes('getNightNeonPuddles'));
+});
+
+test('Round 16 wave: Marina Ferris wheel, sky blimp, rooftop billboards, beach props, radar/runway strobes, shooting stars, and Pier Wheel pin', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { BILLBOARD_SPECS, UMBRELLA_SPOTS, TIKI_SPOTS, CityLandmarksExtras } = await import('../src/world/CityLandmarksExtras.js');
+  const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+  const { DISCOVERABLE_LOCATIONS } = await import('../src/ui/map/MapSystem.js');
+
+  assert.equal(BILLBOARD_SPECS.length, 3);
+  assert.equal(UMBRELLA_SPOTS.length, 6);
+  assert.equal(TIKI_SPOTS.length, 6);
+  assert.ok(DISCOVERABLE_LOCATIONS.some((l) => l.id === 'landmark.pier-wheel' && l.reward === 175 && l.district === 'MARINA CRESCENT'));
+
+  const scene = new THREE.Scene();
+  const extras = new CityLandmarksExtras(scene).build();
+  assert.ok(extras.ferrisWheel);
+  assert.equal(extras.ferrisWheel.gondolas.length, 10);
+  assert.ok(extras.blimp);
+  assert.equal(extras.billboards.length, 3);
+  assert.ok(extras.lifeguardTower);
+  assert.equal(extras.umbrellas.length, 6);
+  assert.equal(extras.tikiTorches.length, 6);
+  assert.ok(extras.radarTower);
+  assert.equal(extras.runwayLights.length, 8);
+  assert.equal(extras.shootingStars.length, 2);
+
+  // Night update rotates wheel, counter-rotates gondolas to stay upright, moves blimp, and boosts billboard glow
+  extras.update({ timeSec: 0.5, dt: 0.05, dayFactor: 0.95 });
+  const dayBb = extras.billboards[0].faceMat.emissiveIntensity;
+  const x0 = extras.getState().blimpX;
+
+  extras.update({ timeSec: 4.5, dt: 0.05, dayFactor: 0.1 });
+  const nightState = extras.getState();
+  const nightBb = extras.billboards[0].faceMat.emissiveIntensity;
+  assert.ok(nightState.wheelAngle > 0);
+  assert.equal(extras.ferrisWheel.gondolas[0].rotation.z, -extras.ferrisWheel.spinner.rotation.z);
+  assert.notEqual(nightState.blimpX, x0);
+  assert.ok(nightBb > dayBb, `Expected night billboard glow (${nightBb}) > day (${dayBb})`);
+
+  // Shooting stars trigger and advance cleanly; low quality hides active streaks
+  assert.equal(extras.triggerShootingStar(0), true);
+  extras.update({ timeSec: 4.6, dt: 0.1, dayFactor: 0.1 });
+  assert.equal(extras.getState().activeStars, 1);
+  extras.setQuality('low');
+  assert.equal(extras.shootingStars[0].mesh.visible, false);
+
+  // Dispose clears all references and counts
+  extras.dispose();
+  assert.equal(extras.ferrisWheel, null);
+  assert.equal(extras.blimp, null);
+  assert.equal(extras.billboards.length, 0);
+  assert.equal(extras.umbrellas.length, 0);
+  assert.equal(extras.tikiTorches.length, 0);
+  assert.equal(extras.runwayLights.length, 0);
+  assert.equal(extras.getState().gondolaCount, 0);
+
+  // WorldBuilder and GameApp wiring present
+  assert.equal(typeof WorldBuilder.prototype.getCityLandmarksExtras, 'function');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  assert.ok(gameAppSrc.includes('getCityLandmarksExtras'));
+});
+
+test('Round 17 wave: puddle underglow and storm lightning reflections, wash rollers, boost chase, pier festoons, and surf foam', async () => {
+  const { NightNeonPuddles } = await import('../src/world/NightNeonPuddles.js');
+  const { WorldInteractables, CAR_WASH_BAYS } = await import('../src/gameplay/WorldInteractables.js');
+  const { CityLandmarksExtras } = await import('../src/world/CityLandmarksExtras.js');
+
+  // 1. Puddles reflect live vehicle underglow color and storm lightning flash
+  const pScene = new THREE.Scene();
+  const nnp = new NightNeonPuddles(pScene).build();
+  nnp.update({
+    timeSec: 1.0,
+    dayFactor: 0.1,
+    wetness: 0.9,
+    carPosX: -90,
+    carPosZ: -12,
+    underglowColor: new THREE.Color(0x00f0ff),
+    underglowIntensity: 0.72,
+    lightningFlash: 0.85,
+  });
+  assert.equal(nnp.getState().underglowActive, true);
+  assert.equal(nnp.getState().lightningActive, true);
+  assert.equal(nnp.puddleUniforms.uUnderglowIntensity.value, 0.72);
+  assert.equal(nnp.puddleUniforms.uLightningFlash.value, 0.85);
+  assert.ok(nnp.puddleUniforms.uUnderglowColor.value.b > 0.8);
+  nnp.dispose();
+
+  // 2. WorldInteractables boost pad chevron chase & spinning Car Wash rollers
+  const wScene = new THREE.Scene();
+  const wi = new WorldInteractables(wScene);
+  assert.equal(wi.padVisuals[0].chevronMats.length, 3);
+  assert.equal(wi.washVisuals[0].rollers.length, 3);
+  const r0Before = wi.washVisuals[0].rollers[0].rotation.y;
+  wi.update(0.1, { x: CAR_WASH_BAYS[0].x, z: CAR_WASH_BAYS[0].z }, { inVehicle: true });
+  assert.ok(wi.washVisuals[0].rollers[0].rotation.y > r0Before);
+  wi.dispose();
+
+  // 3. CityLandmarksExtras Marina Pier festoon garlands & coastal surf foam ribbons
+  const eScene = new THREE.Scene();
+  const extras = new CityLandmarksExtras(eScene).build();
+  assert.equal(extras.festoons.length, 2);
+  assert.equal(extras.surfRibbons.length, 3);
+  const surfX0 = extras.surfRibbons[0].mesh.position.x;
+  extras.update({ timeSec: 1.35, dt: 0.05, dayFactor: 0.15 });
+  assert.notEqual(extras.surfRibbons[0].mesh.position.x, surfX0);
+  extras.dispose();
+  assert.equal(extras.festoons.length, 0);
+  assert.equal(extras.surfRibbons.length, 0);
+  assert.equal(extras.getState().festoonCount, 0);
+  assert.equal(extras.getState().surfRibbonCount, 0);
+});
+
+test('Left/right controls match right-handed camera direction on foot and in vehicles', async () => {
+  const { CharacterController, VehicleController, makeVehicleMesh } = await import('../src/actors/CharacterController.js');
+  const { BoatController } = await import('../src/actors/BoatController.js');
+
+  const wb = {
+    collidesWithBuildings: () => false,
+    groundHeightAt: () => 0,
+    getWaterDepthAt: () => 0,
+  };
+
+  // On-foot facing +Z (cameraYaw = 0): pressing D (right) moves toward -X (screen right)
+  const pMesh = new THREE.Group();
+  const cc = new CharacterController(pMesh, wb, null, null);
+  const rightInput = {
+    moveAxes: (out) => { out.forward = 0; out.right = 1; return out; },
+    walkHeld: () => false,
+    sprintHeld: () => false,
+    brakeHeld: () => false,
+  };
+  for (let i = 0; i < 15; i += 1) cc.update(1 / 60, rightInput, 0);
+  assert.ok(pMesh.position.x < -0.1, `Expected D strafe toward -X (screen right), got x=${pMesh.position.x}`);
+
+  // On-foot pressing A (left) moves toward +X (screen left)
+  const pMeshL = new THREE.Group();
+  const ccL = new CharacterController(pMeshL, wb, null, null);
+  const leftInput = {
+    moveAxes: (out) => { out.forward = 0; out.right = -1; return out; },
+    walkHeld: () => false,
+    sprintHeld: () => false,
+    brakeHeld: () => false,
+  };
+  for (let i = 0; i < 15; i += 1) ccL.update(1 / 60, leftInput, 0);
+  assert.ok(pMeshL.position.x > 0.1, `Expected A strafe toward +X (screen left), got x=${pMeshL.position.x}`);
+
+  // Car steering right (steerInput = +1) decreases yaw (matches BoatController)
+  const carMesh = makeVehicleMesh('vice_coupe', 0xff4fa3, false);
+  carMesh.userData.playerInCar = true;
+  const vc = new VehicleController(carMesh, wb, null, null);
+  vc.setEngine(true);
+  const steerRight = {
+    isPressed: () => false,
+    sprintHeld: () => false,
+    throttleHeld: () => true,
+    reverseHeld: () => false,
+    brakeHeld: () => false,
+    steerInput: () => 1,
+  };
+  for (let i = 0; i < 25; i += 1) vc.update(1 / 60, steerRight, 0);
+  assert.ok(vc.state.yaw < -0.05, `Expected car steering right to decrease yaw, got yaw=${vc.state.yaw}`);
+
+  const boatMesh = new THREE.Group();
+  boatMesh.position.set(-160, 0, 0);
+  const boat = new BoatController(boatMesh, wb);
+  boat.state.active = true;
+  for (let i = 0; i < 25; i += 1) boat.update(1 / 60, steerRight, 0);
+  assert.ok(boat.state.yaw < -0.05, `Expected boat steering right to decrease yaw, got yaw=${boat.state.yaw}`);
+});

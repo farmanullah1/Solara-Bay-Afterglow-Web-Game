@@ -152,6 +152,9 @@ export class TouchControls {
     tapBtn('[data-touch="interact"]', 'onInteract');
     tapBtn('[data-touch="cover"]', 'onCover');
     tapBtn('[data-touch="map"]', 'onMap');
+    tapBtn('[data-touch="phone"]', 'onPhone');
+    tapBtn('[data-touch="career"]', 'onCareer');
+    tapBtn('[data-touch="radio"]', 'onRadio');
   }
 
   _updateStick(clientX, clientY) {

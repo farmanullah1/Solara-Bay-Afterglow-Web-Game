@@ -401,6 +401,16 @@ body[data-retro-filter="full"]:not(.reduced-motion) #game-shell::before{
 .mm-vault{width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:7px solid #ffb347}
 .mm-mission{background:#b8a0ff;border-radius:50%}
 .mm-police{background:#60a5fa}
+.mm-spray{background:#00d8f0}
+.mm-heist{background:#ff3fa4;border-radius:50%}
+.legend-dot.spray{background:#00d8f0;box-shadow:0 0 8px #00d8f0}
+.legend-dot.trap{background:transparent;border:2px solid #f59e0b;box-shadow:0 0 6px #f59e0b}
+.legend-dot.gig{background:#facc15;box-shadow:0 0 8px #facc15}
+.legend-dot.heist{background:#ff3fa4;box-shadow:0 0 10px #ff3fa4}
+.legend-shape.race-dia{background:#00d8f0;transform:rotate(45deg) scale(.82)}
+.speed-lines-overlay{position:fixed;inset:0;pointer-events:none;z-index:12;opacity:0;transition:opacity 180ms ease;background:repeating-conic-gradient(from 0deg,rgba(255,255,255,0) 0deg 6deg,rgba(94,234,212,.14) 6.2deg 6.8deg,rgba(255,255,255,0) 7deg 14deg);-webkit-mask-image:radial-gradient(circle at 50% 50%,transparent 48%,rgba(0,0,0,.9) 92%);mask-image:radial-gradient(circle at 50% 50%,transparent 48%,rgba(0,0,0,.9) 92%)}
+.speed-lines-overlay.active{opacity:.85}
+@media(prefers-reduced-motion:reduce){.speed-lines-overlay{display:none}}
 
 /* ---- Live Controls & Gamepad Reference Card ---- */
 .controls-card-wrap{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.1)}
@@ -438,12 +448,17 @@ body.photo-mode-active .turf-raid-banner{opacity:0;pointer-events:none}
 .photo-dock.collapsed{transform:translate(-50%,calc(100% - 30px))}
 .photo-dock-toggle{padding:5px 14px;border:1px solid rgba(255,255,255,.2);border-bottom:none;border-radius:6px 6px 0 0;background:rgba(17,21,29,.92);color:#e2e8f0;font:700 10px 'DM Mono',monospace;letter-spacing:.06em;cursor:pointer;white-space:nowrap}
 .photo-dock-body{width:100%;padding:12px 16px;border:1px solid rgba(255,255,255,.18);border-radius:8px;background:rgba(17,21,29,.92);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px}
-.photo-filter-row{display:flex;flex-wrap:wrap;gap:6px}
-.photo-filter-btn,.photo-ctrl-btn{padding:7px 12px;border:1px solid rgba(255,255,255,.2);border-radius:5px;background:rgba(255,255,255,.04);color:#e2e8f0;font:700 11px 'DM Mono',monospace;cursor:pointer;white-space:nowrap;transition:background-color 160ms ease,border-color 160ms ease}
-.photo-filter-btn.active,.photo-ctrl-btn.active{border-color:#3ecfb2;background:rgba(62,207,178,.18);color:#ccfbf1}
+.photo-filter-row,.photo-grain-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.photo-grain-label{font:700 10px 'DM Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;margin-right:2px}
+.photo-grain-overlay{position:fixed;inset:0;pointer-events:none;z-index:34;opacity:0;background-image:radial-gradient(rgba(255,248,230,.55) 1px,transparent 1px),radial-gradient(rgba(12,10,14,.55) 1px,transparent 1px);background-size:6px 6px,9px 9px;background-position:0 0,3px 4px;transition:opacity 160ms ease}
+.photo-grain-overlay.active{animation:filmGrainShift .36s steps(4) infinite}
+@keyframes filmGrainShift{0%{background-position:0 0,3px 4px}25%{background-position:2px 3px,6px 1px}50%{background-position:4px 1px,1px 5px}75%{background-position:1px 4px,5px 2px}100%{background-position:0 0,3px 4px}}
+@media(prefers-reduced-motion:reduce){.photo-grain-overlay.active{animation:none}}
+.photo-filter-btn,.photo-grain-btn,.photo-ctrl-btn{padding:7px 12px;border:1px solid rgba(255,255,255,.2);border-radius:5px;background:rgba(255,255,255,.04);color:#e2e8f0;font:700 11px 'DM Mono',monospace;cursor:pointer;white-space:nowrap;transition:background-color 160ms ease,border-color 160ms ease}
+.photo-filter-btn.active,.photo-grain-btn.active,.photo-ctrl-btn.active{border-color:#3ecfb2;background:rgba(62,207,178,.18);color:#ccfbf1}
 .photo-ctrl-btn.primary{border-color:#ff5f8f;background:#ff5f8f;color:#0f172a}
-.photo-ctrl-btn:hover,.photo-filter-btn:hover{border-color:rgba(255,255,255,.45)}
-.photo-filter-btn:focus-visible,.photo-ctrl-btn:focus-visible,.photo-dock-toggle:focus-visible,.polaroid-action-btn:focus-visible{outline:2px solid #3ecfb2;outline-offset:2px}
+.photo-ctrl-btn:hover,.photo-filter-btn:hover,.photo-grain-btn:hover{border-color:rgba(255,255,255,.45)}
+.photo-filter-btn:focus-visible,.photo-grain-btn:focus-visible,.photo-ctrl-btn:focus-visible,.photo-dock-toggle:focus-visible,.polaroid-action-btn:focus-visible{outline:2px solid #3ecfb2;outline-offset:2px}
 .photo-sliders-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .photo-slider{display:flex;align-items:center;gap:6px;font:600 10px 'DM Mono',monospace;color:#cbd5e1;font-variant-numeric:tabular-nums}
 .photo-slider input{width:76px;accent-color:#ff5f8f}
@@ -453,6 +468,10 @@ body.photo-mode-active .turf-raid-banner{opacity:0;pointer-events:none}
 .polaroid-gallery-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .polaroid-gallery-count{margin:2px 0 0;font:600 11px 'DM Mono',monospace;color:#94a3b8;font-variant-numeric:tabular-nums}
 .polaroid-gallery-empty{margin:24px 0;text-align:center;color:#cbd5e1;font:500 13px 'DM Mono',monospace}
+.polaroid-gallery-filters{display:flex;flex-wrap:wrap;gap:6px}
+.photo-caption-row{display:flex;align-items:center;gap:6px}
+.photo-caption-input{padding:6px 10px;border:1px solid rgba(255,255,255,.22);border-radius:5px;background:rgba(10,16,28,.88);color:#f8fafc;font:600 11px 'DM Mono',monospace;width:230px;max-width:65vw}
+.photo-caption-input:focus-visible{outline:2px solid #3ecfb2;outline-offset:1px}
 .polaroid-gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;overflow-y:auto;padding-right:4px}
 .polaroid-card{background:#f5f1e8;color:#25211c;border-radius:3px;padding:10px 10px 12px;display:flex;flex-direction:column;gap:8px}
 .polaroid-card-img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block;border-radius:1px;background:#1e2430}
@@ -476,3 +495,232 @@ body.photo-mode-active .turf-raid-banner{opacity:0;pointer-events:none}
 .weapon-stat-fill{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#3ecfb2,#ff5f8f)}
 .weapon-stat-val{width:46px;text-align:right;color:#f8fafc;flex-shrink:0}
 @media(max-width:640px){.weapon-stat-grid{grid-template-columns:1fr}}
+
+/* ---- HUD Accent Themes, Crosshair Variants, 3D Waypoints & Career/Style/Cloud ---- */
+:root{--accent:#ff6e4a;--accent-alt:#ffb48a;--accent-soft:rgba(255,110,74,.22)}
+.eyebrow-line,.mission-progress>span,#boost-fill{background:var(--accent)}
+.objective-distance,.wp-diamond{color:var(--accent)}
+.crosshair[data-style="dot"] .crosshair-tick{display:none}
+.crosshair[data-style="dot"] .crosshair-dot{width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 6px var(--accent)}
+.crosshair[data-style="bracket"] .crosshair-dot{width:3px;height:3px;background:var(--accent)}
+.crosshair[data-style="bracket"] .tick-top,.crosshair[data-style="bracket"] .tick-bottom{display:none}
+.crosshair[data-style="bracket"] .tick-left,.crosshair[data-style="bracket"] .tick-right{width:5px;height:18px;border:2px solid var(--accent);background:transparent}
+.crosshair[data-style="bracket"] .tick-left{border-right:none}
+.crosshair[data-style="bracket"] .tick-right{border-left:none}
+.crosshair[data-style="chevron"] .crosshair-dot{display:none}
+.crosshair[data-style="chevron"] .tick-top,.crosshair[data-style="chevron"] .tick-bottom{display:none}
+.crosshair[data-style="chevron"] .tick-left,.crosshair[data-style="chevron"] .tick-right{width:10px;height:2px;background:var(--accent)}
+.crosshair[data-style="chevron"] .tick-left{transform:translate(-6px,3px) rotate(35deg)}
+.crosshair[data-style="chevron"] .tick-right{transform:translate(6px,3px) rotate(-35deg)}
+.waypoints-3d-layer{position:fixed;inset:0;pointer-events:none;z-index:12;overflow:hidden}
+.wp-beacon{position:absolute;left:0;top:0;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border:1px solid rgba(255,255,255,.22);border-radius:4px;background:rgba(7,17,30,.86);color:#f1f5f9;font:700 10px 'DM Mono',monospace;letter-spacing:.06em;white-space:nowrap;font-variant-numeric:tabular-nums;will-change:transform}
+.wp-beacon[data-clamped="true"]{border-color:var(--accent);opacity:.92}
+.wp-diamond{font-size:11px;line-height:1}
+.wp-dist{color:var(--accent-alt)}
+.career-card{width:min(760px,94vw);max-height:86vh;display:flex;flex-direction:column}
+.career-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.career-tabs .shop-btn{white-space:nowrap}
+.career-stat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-bottom:16px}
+.career-stat-box{padding:10px 12px;border:1px solid rgba(255,255,255,.12);border-radius:6px;background:rgba(12,18,28,.82);display:flex;flex-direction:column;gap:3px}
+.career-stat-label{font:600 10px 'DM Mono',monospace;color:#94a3b8;letter-spacing:.06em;text-transform:uppercase}
+.career-stat-val{font:700 18px 'DM Mono',monospace;color:#f8fafc;font-variant-numeric:tabular-nums}
+.medal-list{display:flex;flex-direction:column;gap:8px}
+.medal-row{padding:10px 12px;border:1px solid rgba(255,255,255,.12);border-radius:6px;background:rgba(12,18,28,.78);display:flex;flex-direction:column;gap:6px}
+.medal-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font:700 12px 'DM Mono',monospace}
+.medal-title{color:#f8fafc}
+.medal-tier{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
+.medal-tier[data-tier="bronze"]{color:#d99a6c}
+.medal-tier[data-tier="silver"]{color:#cbd5e1}
+.medal-tier[data-tier="gold"]{color:#fbbf24}
+.medal-desc{font:500 11px 'DM Mono',monospace;color:#94a3b8}
+.medal-bar-row{display:flex;align-items:center;gap:10px;font:600 10px 'DM Mono',monospace;color:#cbd5e1;font-variant-numeric:tabular-nums}
+.medal-track{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.medal-fill{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent-alt))}
+.style-section{margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.08)}
+.style-section-title{font:700 11px 'DM Mono',monospace;letter-spacing:.09em;color:var(--accent-alt);margin-bottom:8px;text-transform:uppercase}
+.style-grid{display:flex;flex-wrap:wrap;gap:6px}
+.style-swatch-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.style-text-input{padding:7px 10px;border:1px solid rgba(255,255,255,.2);border-radius:5px;background:rgba(7,17,30,.92);color:#f8fafc;font:700 12px 'DM Mono',monospace;letter-spacing:.08em;width:200px;text-transform:uppercase}
+.cloud-status-bar{padding:10px 12px;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:rgba(12,18,28,.88);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;font:600 11px 'DM Mono',monospace;color:#cbd5e1}
+.cloud-actions-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.lb-table{width:100%;border-collapse:collapse;font:600 11px 'DM Mono',monospace;font-variant-numeric:tabular-nums}
+.lb-table th{text-align:left;padding:7px 8px;color:#94a3b8;border-bottom:1px solid rgba(255,255,255,.12);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.lb-table td{padding:7px 8px;color:#f1f5f9;border-bottom:1px solid rgba(255,255,255,.06)}
+.lb-table td.num,.lb-table th.num{text-align:right}
+@media(max-width:640px){.career-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.style-text-input{width:100%}}
+
+/* ---- Quick Career Header Badge & Live 3D Turntable Style Dock ---- */
+.career-header-btn{position:relative;color:var(--accent-alt)}
+.career-header-btn.has-badge::after{content:"";position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 6px var(--accent)}
+.screen-layer.style-preview-active{justify-content:flex-end;align-items:stretch;padding:18px;background:rgba(4,9,18,.12);pointer-events:none}
+.screen-layer.style-preview-active .career-card{width:min(460px,46vw);max-height:calc(100vh - 36px);margin:0;pointer-events:auto;border-color:rgba(255,255,255,.22)}
+.preview-toggle-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;align-items:center;justify-content:space-between}
+.preview-hint{font:600 10px 'DM Mono',monospace;color:#94a3b8;letter-spacing:.05em}
+@media(max-width:760px){.screen-layer.style-preview-active{justify-content:center;align-items:flex-end}.screen-layer.style-preview-active .career-card{width:100%;max-height:62vh}}
+
+/* ---- Floating Cash, Combo, Nitro & Heal Popups ---- */
+.cash-popup-layer{position:fixed;inset:0;pointer-events:none;z-index:26;overflow:hidden}
+.cash-popup{position:fixed;left:50%;top:42%;transform:translate(-50%,0);font:800 18px 'DM Mono',monospace;letter-spacing:.06em;font-variant-numeric:tabular-nums;white-space:nowrap;text-shadow:0 2px 10px rgba(0,0,0,.78);animation:cashFloatUp 1.35s cubic-bezier(.22,1,.36,1) forwards;will-change:transform,opacity}
+.cash-popup.cash{color:#34d399}
+.cash-popup.combo{color:#fbbf24;font-size:20px}
+.cash-popup.boost{color:#00f0ff;font-size:19px}
+.cash-popup.heal{color:#2dd4bf}
+@keyframes cashFloatUp{0%{opacity:0;transform:translate(-50%,10px) scale(.92)}16%{opacity:1;transform:translate(-50%,0) scale(1.06)}100%{opacity:0;transform:translate(-50%,-72px) scale(.98)}}
+@media(prefers-reduced-motion:reduce){.cash-popup{animation:none;opacity:1;transform:translate(-50%,-24px)}}
+
+/* ---- Live Drift Combo Gauge, Animated Radio Equalizer & New Map Swatches ---- */
+.drift-combo-gauge{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid rgba(251,191,36,.45);border-radius:6px;background:rgba(10,16,28,.88);margin-bottom:4px;font-family:'DM Mono',monospace}
+.drift-combo-label{font:700 9px 'DM Mono',monospace;letter-spacing:.12em;color:#fde68a}
+.drift-combo-mult{font:800 15px 'DM Mono',monospace;color:#fbbf24}
+.drift-combo-dist{font:700 11px 'DM Mono',monospace;color:#f8fafc}
+.drift-combo-track{width:56px;height:4px;border-radius:2px;background:rgba(255,255,255,.15);overflow:hidden}
+.drift-combo-track span{display:block;height:100%;width:100%;background:linear-gradient(90deg,#fbbf24,#ff4fa3);transition:width .08s linear}
+.radio-eq{display:inline-flex;align-items:flex-end;gap:2px;height:12px;margin-right:4px;vertical-align:middle}
+.radio-eq i{display:block;width:2px;height:4px;border-radius:1px;background:var(--accent-alt);animation:eqBounce .72s ease-in-out infinite alternate}
+.radio-eq i:nth-child(2){animation-delay:.12s;background:var(--accent)}
+.radio-eq i:nth-child(3){animation-delay:.24s}
+.radio-eq i:nth-child(4){animation-delay:.36s;background:var(--accent)}
+.radio-eq i:nth-child(5){animation-delay:.48s}
+@keyframes eqBounce{0%{height:3px;opacity:.65}100%{height:12px;opacity:1}}
+@media(prefers-reduced-motion:reduce){.radio-eq i{animation:none;height:7px}}
+.mm-pad{background:#00f0ff;border-radius:2px;transform:rotate(45deg)}
+.mm-juice{background:#34d399;border-radius:50%}
+.legend-dot.pad{background:#00f0ff}
+.legend-dot.juice{background:#34d399}
+.legend-shape.airsea-tri{width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:9px solid #2dd4bf;background:transparent}
+
+
+/* ---- Round 7: Minimap mode, Shift-Light bar, Photo grid/stamp/slideshow & Hot Contracts ---- */
+.minimap-mode-btn{position:absolute;left:8px;top:8px;z-index:4;padding:2px 6px;border:1px solid rgba(94,234,212,.55);border-radius:4px;background:rgba(10,16,28,.9);color:#5eead4;font:700 9px 'DM Mono',monospace;letter-spacing:.08em;cursor:pointer}
+.minimap-mode-btn:hover,.minimap-mode-btn:focus-visible{border-color:#ff4fa3;color:#fff1d7;outline:none}
+.shift-light-bar{display:flex;justify-content:flex-end;gap:4px;margin:2px 0 4px}
+.shift-light-bar i{display:block;width:16px;height:5px;border-radius:2px;background:rgba(255,255,255,.12);transition:background .08s linear,box-shadow .08s linear}
+.shift-light-bar i.on{background:#34d399;box-shadow:0 0 6px rgba(52,211,153,.7)}
+.shift-light-bar i:nth-child(n+4).on{background:#fbbf24;box-shadow:0 0 6px rgba(251,191,36,.75)}
+.shift-light-bar i:nth-child(n+6).on{background:#ff4fa3;box-shadow:0 0 8px rgba(255,79,163,.8)}
+.shift-light-bar.boosting i.on{background:#00f0ff;box-shadow:0 0 10px rgba(0,240,255,.95);animation:shiftPulse .18s ease-in-out infinite alternate}
+.shift-light-bar.redline i:nth-child(n+7).on{animation:shiftPulse .14s ease-in-out infinite alternate}
+@keyframes shiftPulse{from{opacity:.7}to{opacity:1}}
+.photo-grid-overlay{position:absolute;inset:0;pointer-events:none}
+.photo-grid-overlay span{position:absolute;background:rgba(255,241,215,.36)}
+.photo-grid-overlay .g-v1,.photo-grid-overlay .g-v2{top:0;bottom:0;width:1px}
+.photo-grid-overlay .g-h1,.photo-grid-overlay .g-h2{left:0;right:0;height:1px}
+.photo-grid-overlay[data-mode="thirds"] .g-v1{left:33.33%}.photo-grid-overlay[data-mode="thirds"] .g-v2{left:66.66%}
+.photo-grid-overlay[data-mode="thirds"] .g-h1{top:33.33%}.photo-grid-overlay[data-mode="thirds"] .g-h2{top:66.66%}
+.photo-grid-overlay[data-mode="golden"] .g-v1{left:38.2%}.photo-grid-overlay[data-mode="golden"] .g-v2{left:61.8%}
+.photo-grid-overlay[data-mode="golden"] .g-h1{top:38.2%}.photo-grid-overlay[data-mode="golden"] .g-h2{top:61.8%}
+.photo-postcard-preview{position:absolute;top:24px;right:28px;width:86px;height:86px;border:2px solid rgba(255,95,143,.9);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-8deg);pointer-events:none;font-family:'DM Mono',monospace;box-shadow:inset 0 0 0 3px rgba(253,224,71,.3)}
+.photo-postcard-preview strong{font-size:8px;letter-spacing:.08em;color:#fff1d7}
+.photo-postcard-preview span{font-size:15px;font-weight:800;color:#ff5f8f;line-height:1.1}
+.photo-postcard-preview small{font-size:7px;letter-spacing:.12em;color:#fde047}
+.polaroid-head-actions{display:flex;gap:8px;align-items:center}
+.polaroid-slideshow-stage{margin:10px 0 14px;padding:12px;border:1px solid rgba(255,79,163,.35);border-radius:8px;background:rgba(10,16,28,.92);text-align:center}
+.polaroid-slideshow-stage img{max-width:100%;max-height:360px;border-radius:4px;display:block;margin:0 auto}
+.polaroid-slideshow-caption{margin-top:8px;font:600 12px 'DM Mono',monospace;color:#f8fafc}
+.hot-contract-card{border-left:3px solid #fbbf24}
+.hot-contract-progress{font:700 10px 'DM Mono',monospace;color:#5eead4;letter-spacing:.06em}
+@media(prefers-reduced-motion:reduce){.shift-light-bar.boosting i.on,.shift-light-bar.redline i:nth-child(n+7).on{animation:none}}
+
+/* ---- Round 8: Radar Flash, Photo Vignette Overlay & New Minimap Swatches ---- */
+.radar-flash-overlay{position:fixed;inset:0;pointer-events:none;z-index:25;background:rgba(255,250,235,.88);opacity:0;transition:opacity .26s ease-out}
+.radar-flash-overlay.active{opacity:1;transition:none}
+.photo-vignette-overlay{position:fixed;inset:0;pointer-events:none;z-index:2;background:radial-gradient(circle at 50% 50%,rgba(0,0,0,0) 42%,rgba(8,10,16,.95) 100%);opacity:0}
+.mm-wash{background:#38bdf8;border-radius:2px}
+.mm-lighthouse{background:#fde047;border-radius:50%;box-shadow:0 0 4px #fde047}
+.mm-tape{background:#ff4fa3;width:8px;height:5px;border-radius:1px}
+.mm-convoy{background:transparent;border:2px solid #fbbf24;border-radius:50%}
+@media(prefers-reduced-motion:reduce){.radar-flash-overlay{display:none}}
+
+/* ---- Round 9: Convoy HUD Health Bar & Full Map Quick Chips ---- */
+.convoy-hud-bar{display:flex;flex-direction:column;gap:3px;padding:6px 10px;border:1px solid rgba(251,191,36,.6);border-radius:6px;background:rgba(15,20,32,.9);margin-bottom:4px;font-family:'DM Mono',monospace}
+.convoy-hud-text{font:700 10px 'DM Mono',monospace;letter-spacing:.08em;color:#fde047}
+.convoy-hud-track{width:140px;height:5px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
+.convoy-hud-track span{display:block;height:100%;width:100%;background:linear-gradient(90deg,#fbbf24,#ff4fa3);transition:width .12s linear}
+.map-quick-filters{margin-top:6px}
+.filter-chip.tape-gps-btn{border-color:#ff4fa3;color:#ff4fa3}
+.filter-chip.tape-gps-btn:hover{background:#ff4fa3;color:#0f172a}
+
+/* ---- Round 10: Living World, Slideshow Controls & Phone Cassette Progress ---- */
+.convoy-hud-bar[data-low="true"]{border-color:#ff4fa3;box-shadow:0 0 12px rgba(255,79,163,.35)}
+.convoy-hud-bar[data-low="true"] .convoy-hud-text{color:#ff80bd}
+.polaroid-slideshow-controls{display:flex;justify-content:center;gap:8px;margin-top:10px}
+.phone-cassette-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
+.phone-mini-btn{padding:4px 8px;font-size:10px}
+.phone-cassette-bar{width:100%;height:5px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;margin:4px 0 8px}
+.phone-cassette-bar span{display:block;height:100%;background:linear-gradient(90deg,#00f0ff,#ff4fa3);transition:width .2s ease}
+
+/* ---- Round 11: Visual Banners & Smooth Image Framing ---- */
+.career-banner{max-height:140px;overflow:hidden;border-radius:6px;margin-bottom:10px;border:1px solid rgba(255,79,163,.28)}
+.career-banner img{width:100%;height:140px;object-fit:cover;object-position:center 55%;display:block}
+.journal-hero-img{object-position:center 48%}
+
+/* ---- Round 12: Minimal Editorial Polish ---- */
+#vignette{background:radial-gradient(ellipse at 50% 48%,transparent 48%,rgba(2,8,16,.16) 100%),linear-gradient(180deg,rgba(1,7,15,.26),transparent 20%,transparent 72%,rgba(1,7,15,.46))}
+.topbar{height:68px;padding:14px 28px;background:linear-gradient(180deg,rgba(4,9,18,.42),transparent)}
+.icon-button{border-color:rgba(255,255,255,.12);background:rgba(6,12,22,.48)}
+.icon-button:hover{background:rgba(255,255,255,.12)}
+.hud-left{top:96px;width:min(268px,32vw)}
+.hud-left #mission-title{font-size:15px;letter-spacing:.06em;margin-top:8px}
+.hud-left #mission-copy{font-size:10.5px;color:rgba(255,255,255,.6)}
+.mission-progress{height:1.5px;margin-top:12px;background:rgba(255,255,255,.14)}
+.minimap-frame{border-color:rgba(255,255,255,.2);background:rgba(4,10,18,.72);box-shadow:0 10px 32px rgba(0,0,0,.28)}
+.district-chip{color:rgba(255,255,255,.54);letter-spacing:.2em}
+.hud-bottom-left{gap:20px;bottom:22px}
+.health-track{height:3px;background:rgba(255,255,255,.16)}
+.fps-counter{opacity:.26;transition:opacity 180ms ease;font-size:8px;letter-spacing:.12em}
+.fps-counter:hover{opacity:.88}
+.start-backdrop{background:linear-gradient(90deg,rgba(4,8,16,.84) 0%,rgba(4,10,20,.56) 40%,rgba(4,10,20,.05) 100%),linear-gradient(0deg,rgba(2,7,15,.44),transparent 42%),var(--start-image) center/cover}
+.start-description{color:rgba(255,255,255,.62);line-height:1.75}
+.start-footnote{color:rgba(255,255,255,.28)}
+.start-controls{opacity:.58;gap:14px}
+.trapper-card,.pause-card,.settings-card,.map-card{border-color:rgba(255,255,255,.14)}
+.trapper-card::before,.pause-card::before,.settings-card::before,.map-card::before{height:1px;background:linear-gradient(90deg,transparent,rgba(255,189,145,.58),rgba(183,160,255,.45),transparent);opacity:.85}
+.pause-card{width:min(440px,92vw);padding:32px 30px 28px}
+.pause-card h1{font-size:30px;margin:18px 0 4px}
+.pause-card p{margin:0 0 18px}
+.pause-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.pause-grid .secondary-button{margin-top:0;height:38px;border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.035);font-size:8.5px;letter-spacing:.12em}
+.pause-grid .secondary-button:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.24)}
+.pause-controls-ref{margin-top:16px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);display:flex;flex-wrap:wrap;justify-content:center;gap:10px;opacity:.55;font:8px 'DM Mono',monospace}
+.pause-hint{margin-top:12px}
+.photo-dock-body{background:rgba(8,13,22,.92);border-color:rgba(255,255,255,.12);padding:10px 14px;gap:8px 14px}
+.photo-dock-toggle{background:rgba(8,13,22,.92);border-color:rgba(255,255,255,.12)}
+.loading-screen{background:radial-gradient(circle at 50% 48%,rgba(255,156,131,.09),#060d18 54%)}
+
+/* ---- Round 13: Tabbed Minimal Photo Dock, Clean Fallbacks & Editorial Polish ---- */
+.photo-dock-head{display:flex;align-items:flex-end;justify-content:center;gap:4px}
+.photo-dock-tabs{display:flex;align-items:center;gap:2px;padding:3px 6px 0;border:1px solid rgba(255,255,255,.12);border-bottom:none;border-radius:6px 6px 0 0;background:rgba(8,13,22,.92)}
+.photo-dock-tab{padding:5px 12px;border:none;border-bottom:2px solid transparent;background:transparent;color:rgba(226,232,240,.62);font:700 10px 'DM Mono',monospace;letter-spacing:.08em;cursor:pointer;white-space:nowrap;transition:color 150ms ease,border-color 150ms ease}
+.photo-dock-tab:hover{color:#fff}
+.photo-dock-tab.active{color:#ffe0c6;border-bottom-color:#ff9c83}
+.photo-dock-tab:focus-visible{outline:2px solid #3ecfb2;outline-offset:-2px}
+.photo-dock-panel{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;flex:1 1 auto;min-width:0}
+.photo-frame-toggles{display:flex;align-items:center;gap:6px}
+.photo-actions-row{margin-left:auto;align-items:center}
+.photo-dock.collapsed{transform:translate(-50%,calc(100% - 31px))}
+.activities-banner{max-height:132px;overflow:hidden;border-radius:6px;margin-bottom:10px;border:1px solid rgba(255,189,145,.22)}
+.activities-banner img{width:100%;height:132px;object-fit:cover;object-position:center 62%;display:block}
+.shop-banner,.career-banner,.terminal-banner,.activities-banner{background:linear-gradient(125deg,#101d30 0%,#1f2338 55%,#2d2433 100%)}
+.pause-card h1,.settings-title,.map-title,#mission-title{text-wrap:balance}
+.start-controls{gap:10px 14px;white-space:nowrap}
+.hud-bottom-left .stat-value,.hud-bottom-left .stat-small,#speed-value,#clock-readout{font-variant-numeric:tabular-nums}
+.hud-left #mission-copy{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.minimap-frame:focus-visible{outline:2px solid #ffbd91;outline-offset:3px}
+.icon-button,.secondary-button,.shop-btn,.filter-chip,.photo-ctrl-btn,.photo-filter-btn,.photo-grain-btn{white-space:nowrap}
+@media(max-width:760px){.start-controls{white-space:normal}.photo-actions-row{margin-left:0;width:100%;justify-content:flex-end}}
+
+/* ---- Round 14: Tabbed Minimal Settings & Collapsible Map Legend ---- */
+.settings-tabs{display:flex;align-items:center;gap:4px;padding:0 22px;border-bottom:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.018);overflow-x:auto}
+.settings-tab{padding:11px 12px 10px;border:none;border-bottom:2px solid transparent;background:transparent;color:rgba(255,255,255,.55);font:700 9.5px 'DM Mono',monospace;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;white-space:nowrap;transition:color 150ms ease,border-color 150ms ease}
+.settings-tab:hover{color:rgba(255,255,255,.9)}
+.settings-tab.active{color:#ffe0c6;border-bottom-color:#ff9c83}
+.settings-tab:focus-visible{outline:2px solid #ffbd91;outline-offset:-2px}
+#map-legend{max-height:240px;overflow-y:auto;display:grid;grid-template-columns:1fr 1fr;gap:5px 14px;background:rgba(4,11,20,.94);border-color:rgba(255,255,255,.16);padding:10px 12px;border-radius:6px;z-index:4}
+#map-legend-toggle.active{border-color:#ff9c83;background:rgba(255,156,131,.18);color:#fff}
+.map-filters{gap:5px}
+.map-actions .shop-btn{font-size:9px;padding:7px 10px}
+
+
+
+
+

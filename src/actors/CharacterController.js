@@ -46,6 +46,57 @@ function getUnderglowTexture() {
   return tex;
 }
 
+let _headlightBeamTex = null;
+function getHeadlightBeamTexture() {
+  if (_headlightBeamTex || typeof document === 'undefined') return _headlightBeamTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || typeof ctx.createLinearGradient !== 'function') return null;
+  const grad = ctx.createLinearGradient(0, 128, 0, 0);
+  grad.addColorStop(0, 'rgba(255,232,189,0.58)');
+  grad.addColorStop(0.42, 'rgba(255,226,175,0.22)');
+  grad.addColorStop(1, 'rgba(255,220,160,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.globalCompositeOperation = 'destination-in';
+  const side = ctx.createLinearGradient(0, 0, 128, 0);
+  side.addColorStop(0, 'rgba(255,255,255,0)');
+  side.addColorStop(0.28, 'rgba(255,255,255,1)');
+  side.addColorStop(0.72, 'rgba(255,255,255,1)');
+  side.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = side;
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.globalCompositeOperation = 'source-over';
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _headlightBeamTex = tex;
+  return tex;
+}
+
+let _tailHaloTex = null;
+function getTailHaloTexture() {
+  if (_tailHaloTex || typeof document === 'undefined') return _tailHaloTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || typeof ctx.createRadialGradient !== 'function') return null;
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255,65,80,0.95)');
+  grad.addColorStop(0.45, 'rgba(255,35,60,0.42)');
+  grad.addColorStop(1, 'rgba(255,20,40,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _tailHaloTex = tex;
+  return tex;
+}
+
 const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 
@@ -440,6 +491,29 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
     light.position.set(x, bodyY + 0.08, bodyL * 0.5 + 0.03);
     group.add(light);
   }
+  // Dual soft additive headlight beam cones projected gently onto the road ahead
+  const beamGroup = new THREE.Group();
+  beamGroup.name = 'headlight_beams';
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffe8bd,
+    map: getHeadlightBeamTexture(),
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  for (const x of [-0.7, 0.7]) {
+    const cone = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 12.5), beamMat);
+    cone.rotation.x = -Math.PI * 0.5;
+    cone.position.set(x * 1.18, 0.09, bodyL * 0.5 + 6.35);
+    cone.renderOrder = 2;
+    beamGroup.add(cone);
+  }
+  beamGroup.visible = false;
+  beamGroup.userData.beamMaterial = beamMat;
+  group.add(beamGroup);
+
   const tailMat = new THREE.MeshStandardMaterial({ color: 0xff655d, emissive: 0xd83232, emissiveIntensity: 0.75 });
   taillightMats.push(tailMat);
   for (const x of [-0.7, 0.7]) {
@@ -447,6 +521,46 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
     light.position.set(x, bodyY + 0.08, -(bodyL * 0.5 + 0.03));
     group.add(light);
   }
+  // Rear brake/reverse glow halo sprites
+  const tailHaloGroup = new THREE.Group();
+  tailHaloGroup.name = 'taillight_halos';
+  const tailHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xff2942,
+    map: getTailHaloTexture(),
+    transparent: true,
+    opacity: 0.18,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  for (const x of [-0.7, 0.7]) {
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.85), tailHaloMat);
+    halo.position.set(x, bodyY + 0.08, -(bodyL * 0.5 + 0.11));
+    halo.renderOrder = 2;
+    tailHaloGroup.add(halo);
+  }
+  tailHaloGroup.userData.haloMaterial = tailHaloMat;
+  group.add(tailHaloGroup);
+
+  // Exhaust backfire pop cones at twin tailpipes
+  const exhaustFlashGroup = new THREE.Group();
+  exhaustFlashGroup.name = 'exhaust_flashes';
+  const flashMat = new THREE.MeshBasicMaterial({
+    color: 0xff9f38,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  for (const x of [-0.52, 0.52]) {
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.52, 7), flashMat);
+    flame.rotation.x = -Math.PI / 2;
+    flame.position.set(x, 0.32, -(bodyL * 0.5 + 0.36));
+    exhaustFlashGroup.add(flame);
+  }
+  exhaustFlashGroup.visible = false;
+  exhaustFlashGroup.userData.flashMaterial = flashMat;
+  group.add(exhaustFlashGroup);
   if (police) {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.28), trimMat);
     bar.position.set(0, roof.position.y + 0.11, -0.15);
@@ -489,6 +603,9 @@ export function makeVehicleMesh(defId = 'vehicle.coupe', color = 0xd54d46, polic
   group.userData.plateMesh = plate;
   group.userData.headlightMats = headlightMats;
   group.userData.taillightMats = taillightMats;
+  group.userData.headlightBeams = beamGroup;
+  group.userData.taillightHalos = tailHaloGroup;
+  group.userData.exhaustFlashes = exhaustFlashGroup;
   group.userData.driverDoorPivot = driverDoorPivot;
   group.userData.passengerDoorPivot = passengerDoorPivot;
   group.userData.doorTargetAngle = 0;
@@ -1322,7 +1439,7 @@ export class CharacterController {
 
     // 1. Camera-relative semantic movement axes with normalized diagonal input
     _forward.set(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
-    _right.set(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
+    _right.set(-Math.cos(cameraYaw), 0, Math.sin(cameraYaw));
     _move.set(0, 0, 0);
     if (typeof input.moveAxes === 'function') {
       input.moveAxes(_moveAxes);
@@ -1692,6 +1809,12 @@ export class VehicleController {
     };
     this.def = { ...this.baseDef };
     this._lastImpact = 0;
+    this._ambientNightFactor = 0.45;
+    this._prevThrottle = false;
+    this._prevBoosting = false;
+    this._backfireTimer = 0;
+    this._backfireCooldown = 0;
+    this.onBackfire = typeof options?.onBackfire === 'function' ? options.onBackfire : null;
     this.velVec = v3();
     this.state = {
       velocity: 0,
@@ -1724,6 +1847,28 @@ export class VehicleController {
     };
     this.raycastVehicle = new RaycastVehicleController(this.def, this.worldBuilder, this.physics);
     if (upgradeBonuses) this.applyUpgrades(upgradeBonuses);
+  }
+
+  setAmbientNightFactor(factor = 0.45) {
+    this._ambientNightFactor = clamp(Number(factor) || 0, 0, 1);
+  }
+
+  triggerBackfire() {
+    this._backfireTimer = 0.13;
+    this._backfireCooldown = 0.85;
+    const flashes = this.mesh?.userData?.exhaustFlashes;
+    if (flashes) {
+      flashes.visible = true;
+      const matRef = flashes.userData?.flashMaterial;
+      if (matRef) {
+        matRef.color.setHex(Math.random() < 0.35 ? 0x7de8ff : 0xff9f38);
+        matRef.opacity = 0.92;
+      }
+      flashes.scale.setScalar(0.9 + Math.random() * 0.45);
+    }
+    if (this.onBackfire && this.mesh?.position) {
+      this.onBackfire(this.mesh.position, this.state.yaw);
+    }
   }
 
   applyUpgrades(bonuses = {}) {
@@ -1886,13 +2031,36 @@ export class VehicleController {
   _syncLightEmissives(brakingLights, headlightsOn) {
     const ud = this.mesh && this.mesh.userData;
     if (!ud) return;
+    const engineActive = Boolean(this.state.engineOn && !this.state.destroyed);
+    const beamOn = Boolean(headlightsOn && engineActive);
     if (Array.isArray(ud.taillightMats)) {
-      const targetTail = brakingLights ? 2.6 : (this.state.engineOn ? 0.7 : 0.15);
+      const targetTail = brakingLights ? 2.85 : (engineActive ? 0.72 : 0.15);
       for (const m of ud.taillightMats) m.emissiveIntensity = targetTail;
     }
     if (Array.isArray(ud.headlightMats)) {
-      const targetHead = (headlightsOn && this.state.engineOn && !this.state.destroyed) ? 1.65 : 0.2;
+      const targetHead = beamOn ? 1.85 : 0.2;
       for (const m of ud.headlightMats) m.emissiveIntensity = targetHead;
+    }
+    if (ud.headlightBeams) {
+      const showCones = beamOn && this._ambientNightFactor > 0.18;
+      ud.headlightBeams.visible = showCones;
+      const bm = ud.headlightBeams.userData?.beamMaterial;
+      if (bm) {
+        bm.opacity = showCones ? clamp(0.16 + this._ambientNightFactor * 0.42, 0.12, 0.56) : 0;
+      }
+    }
+    if (ud.taillightHalos) {
+      ud.taillightHalos.visible = engineActive;
+      const hm = ud.taillightHalos.userData?.haloMaterial;
+      if (hm) {
+        const baseTail = 0.08 + this._ambientNightFactor * 0.18;
+        hm.opacity = brakingLights ? clamp(0.58 + this._ambientNightFactor * 0.26, 0.55, 0.88) : (engineActive ? baseTail : 0);
+      }
+      const scale = brakingLights ? 1.28 : 0.88;
+      ud.taillightHalos.scale.set(scale, scale, 1);
+    }
+    if (ud.exhaustFlashes && this._backfireTimer <= 0) {
+      ud.exhaustFlashes.visible = false;
     }
   }
 
@@ -1944,7 +2112,7 @@ export class VehicleController {
 
     const boostMult = wantBoost ? 1.38 : 1.0;
     const forward = v3(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
-    const right = v3(Math.cos(this.state.yaw), 0, -Math.sin(this.state.yaw));
+    const right = v3(-Math.cos(this.state.yaw), 0, Math.sin(this.state.yaw));
 
     let forwardSpeed = this.velVec.dot(forward);
     let lateralSpeed = this.velVec.dot(right);
@@ -1985,11 +2153,11 @@ export class VehicleController {
     const traction = clamp(Math.abs(forwardSpeed) / 8, this.def.tractionMin, this.def.tractionMax);
     const driftTurnMult = (handbrake && Math.abs(forwardSpeed) > 7.5) ? 1.42 : 1.0;
     if (Math.abs(forwardSpeed) > 0.4) {
-      this.state.yaw += this.state.steer * safeDt * this.def.steerMult * driftTurnMult * Math.sign(forwardSpeed) * traction;
+      this.state.yaw -= this.state.steer * safeDt * this.def.steerMult * driftTurnMult * Math.sign(forwardSpeed) * traction;
     }
 
     const newForward = v3(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
-    const newRight = v3(Math.cos(this.state.yaw), 0, -Math.sin(this.state.yaw));
+    const newRight = v3(-Math.cos(this.state.yaw), 0, Math.sin(this.state.yaw));
     this.velVec.copy(newForward).multiplyScalar(forwardSpeed).addScaledVector(newRight, lateralSpeed);
 
     const maxHorizSpeed = (this.def.maxSpeed || 42) * 1.55;
@@ -2062,10 +2230,31 @@ export class VehicleController {
     for (const wheel of wheels) wheel.rotation.x += (this.state.velocity * safeDt) / wheelR;
     const steerPivots = this.mesh.userData.wheelSteerPivots || [];
     for (const pivot of steerPivots) {
-      pivot.rotation.y = this.state.steer * (this.def.class === 'motorcycle' ? 0.36 : 0.45);
+      pivot.rotation.y = -this.state.steer * (this.def.class === 'motorcycle' ? 0.36 : 0.45);
     }
 
     this._syncLightEmissives(this.state.brakingLights, this.state.headlightsOn);
+
+    // Exhaust backfire pop timer & high-RPM throttle/boost lift-off detection
+    if (this._backfireCooldown > 0) this._backfireCooldown = Math.max(0, this._backfireCooldown - safeDt);
+    if (this._backfireTimer > 0) {
+      this._backfireTimer = Math.max(0, this._backfireTimer - safeDt);
+      const flashes = this.mesh?.userData?.exhaustFlashes;
+      if (flashes) {
+        if (this._backfireTimer <= 0) {
+          flashes.visible = false;
+        } else if (flashes.userData?.flashMaterial) {
+          flashes.userData.flashMaterial.opacity = Math.max(0, (this._backfireTimer / 0.13) * 0.92);
+        }
+      }
+    }
+    const liftedThrottle = this._prevThrottle && !throttle && Math.abs(forwardSpeed) > 15 && (this.state.rpm || 0) > 0.56;
+    const droppedBoost = this._prevBoosting && !wantBoost && Math.abs(forwardSpeed) > 12;
+    if ((liftedThrottle || droppedBoost) && this._backfireCooldown <= 0 && !this.state.destroyed) {
+      this.triggerBackfire();
+    }
+    this._prevThrottle = Boolean(throttle);
+    this._prevBoosting = Boolean(wantBoost);
 
     const speedRatio = Math.abs(this.state.velocity) / Math.max(this.state.maxSpeed, 1);
     const gears = [0, 0.18, 0.36, 0.56, 0.78];
@@ -2109,7 +2298,7 @@ export class VehicleController {
     if (this.def.class === 'motorcycle') {
       const leanMax = this.def.leanMaxRad || 0.44;
       const spdFrac = clamp(Math.abs(forwardSpeed) / 18, 0, 1);
-      const targetLean = clamp(-this.state.steer * spdFrac * leanMax, -leanMax, leanMax);
+      const targetLean = clamp(this.state.steer * spdFrac * leanMax, -leanMax, leanMax);
       this.mesh.rotation.z = lerp(this.mesh.rotation.z, targetLean, expBlend(9, safeDt));
     } else {
       this.mesh.rotation.z = lerp(this.mesh.rotation.z, suspOut.targetRoll, expBlend(10, safeDt));

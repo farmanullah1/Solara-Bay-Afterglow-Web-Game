@@ -186,3 +186,147 @@ export function computeEffectiveWeaponStats(baseWeapon, weaponMod = null) {
     },
   };
 }
+
+// --- Character Accessories (Shades, Hats, Hairstyles) ---
+export const CHARACTER_SHADES_OPTIONS = Object.freeze([
+  { id: 'none', label: 'No Shades', cost: 0, color: 0x111827, tint: 0x111827 },
+  { id: 'aviators', label: 'Gold Aviators', cost: 180, color: 0xd9b366, tint: 0x1b2430 },
+  { id: 'wayfarers', label: 'Vice Wayfarers', cost: 220, color: 0x111827, tint: 0x0b1018 },
+  { id: 'shutters', label: 'Neon Shutters', cost: 340, color: 0xec4899, tint: 0xf472b6 },
+]);
+
+export const CHARACTER_HAT_OPTIONS = Object.freeze([
+  { id: 'none', label: 'No Hat', cost: 0, color: 0x000000 },
+  { id: 'fedora', label: 'Linen Fedora', cost: 260, color: 0xebe2d0 },
+  { id: 'visor', label: 'Sunset Visor', cost: 160, color: 0x00d8f0 },
+  { id: 'bucket', label: 'Bayou Bucket', cost: 210, color: 0x4b5c49 },
+  { id: 'captain', label: 'Marina Captain', cost: 420, color: 0xf4f6f9 },
+]);
+
+export const CHARACTER_HAIR_OPTIONS = Object.freeze([
+  { id: 'classic', label: 'Classic Crop', cost: 0 },
+  { id: 'slick-back', label: '85 Slick-Back', cost: 140 },
+  { id: 'pompadour', label: 'Ocean Pomp', cost: 240 },
+  { id: 'waves', label: 'Coastal Waves', cost: 220 },
+  { id: 'fade', label: 'Tight Fade', cost: 180 },
+]);
+
+export const CHARACTER_HAIR_COLOR_OPTIONS = Object.freeze([
+  { id: 'espresso', label: 'Espresso', color: 0x2a2020 },
+  { id: 'midnight', label: 'Midnight', color: 0x14161b },
+  { id: 'chestnut', label: 'Chestnut', color: 0x5c3624 },
+  { id: 'sunlit', label: 'Sunlit Blonde', color: 0xc29b59 },
+  { id: 'silver', label: 'Silver Fox', color: 0xb7c0cc },
+]);
+
+// --- Boat Hull, Racing Stripes & Custom Transom Styling ---
+export const BOAT_HULL_COLOR_OPTIONS = Object.freeze([
+  { id: 'ivory', label: 'Mirage Ivory', cost: 0, color: 0xf2f4f8 },
+  { id: 'ocean', label: 'Key Biscayne', cost: 340, color: 0x1d7ea8 },
+  { id: 'coral', label: 'Flamingo Coral', cost: 420, color: 0xf25c78 },
+  { id: 'obsidian', label: 'Midnight Jet', cost: 520, color: 0x1a2230 },
+  { id: 'gold', label: 'Sunset Gold', cost: 680, color: 0xd9a84e },
+]);
+
+export const BOAT_STRIPE_STYLE_OPTIONS = Object.freeze([
+  { id: 'single', label: 'Classic Band', cost: 0 },
+  { id: 'none', label: 'Clean Hull', cost: 0 },
+  { id: 'twin', label: 'Twin Racing', cost: 260 },
+  { id: 'chevron', label: 'Wave Chevron', cost: 390 },
+]);
+
+export const BOAT_STRIPE_COLOR_OPTIONS = Object.freeze([
+  { id: 'rose', label: 'Vice Rose', color: 0xff4f79 },
+  { id: 'cyan', label: 'Neon Cyan', color: 0x00e0ff },
+  { id: 'gold', label: 'Trophy Gold', color: 0xffc857 },
+  { id: 'emerald', label: 'Bayou Mint', color: 0x34d399 },
+]);
+
+export const VALID_CHARACTER_SHADES_IDS = Object.freeze(CHARACTER_SHADES_OPTIONS.map((o) => o.id));
+export const VALID_CHARACTER_HAT_IDS = Object.freeze(CHARACTER_HAT_OPTIONS.map((o) => o.id));
+export const VALID_CHARACTER_HAIR_IDS = Object.freeze(CHARACTER_HAIR_OPTIONS.map((o) => o.id));
+export const VALID_CHARACTER_HAIR_COLOR_IDS = Object.freeze(CHARACTER_HAIR_COLOR_OPTIONS.map((o) => o.id));
+export const VALID_BOAT_HULL_IDS = Object.freeze(BOAT_HULL_COLOR_OPTIONS.map((o) => o.id));
+export const VALID_BOAT_STRIPE_STYLE_IDS = Object.freeze(BOAT_STRIPE_STYLE_OPTIONS.map((o) => o.id));
+export const VALID_BOAT_STRIPE_COLOR_IDS = Object.freeze(BOAT_STRIPE_COLOR_OPTIONS.map((o) => o.id));
+
+export function createDefaultCharacterStyle() {
+  return {
+    shadesId: 'none',
+    hatId: 'none',
+    hairId: 'classic',
+    hairColorId: 'espresso',
+    ownedAccessories: ['none', 'classic'],
+  };
+}
+
+export function sanitizeCharacterStyle(raw) {
+  const base = createDefaultCharacterStyle();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+  const shadesId = VALID_CHARACTER_SHADES_IDS.includes(raw.shadesId) ? raw.shadesId : 'none';
+  const hatId = VALID_CHARACTER_HAT_IDS.includes(raw.hatId) ? raw.hatId : 'none';
+  const hairId = VALID_CHARACTER_HAIR_IDS.includes(raw.hairId) ? raw.hairId : 'classic';
+  const hairColorId = VALID_CHARACTER_HAIR_COLOR_IDS.includes(raw.hairColorId) ? raw.hairColorId : 'espresso';
+  const allowed = new Set([...VALID_CHARACTER_SHADES_IDS, ...VALID_CHARACTER_HAT_IDS, ...VALID_CHARACTER_HAIR_IDS]);
+  const ownedSet = new Set(['none', 'classic']);
+  if (Array.isArray(raw.ownedAccessories)) {
+    for (const id of raw.ownedAccessories) {
+      if (typeof id === 'string' && allowed.has(id)) ownedSet.add(id);
+    }
+  }
+  ownedSet.add(shadesId);
+  ownedSet.add(hatId);
+  ownedSet.add(hairId);
+  return {
+    shadesId,
+    hatId,
+    hairId,
+    hairColorId,
+    ownedAccessories: Array.from(ownedSet),
+  };
+}
+
+export function sanitizeTransomText(rawText, fallback = 'SUN RUNNER') {
+  if (typeof rawText !== 'string') return fallback;
+  const cleaned = rawText
+    .toUpperCase()
+    .replace(/[^A-Z0-9 .'-]/g, '')
+    .trim()
+    .slice(0, 14);
+  return cleaned || fallback;
+}
+
+export function createDefaultBoatStyle() {
+  return {
+    hullColorId: 'ivory',
+    stripeStyleId: 'single',
+    stripeColorId: 'rose',
+    transomText: 'SUN RUNNER',
+    ownedBoatStyles: ['ivory', 'single', 'none'],
+  };
+}
+
+export function sanitizeBoatStyle(raw) {
+  const base = createDefaultBoatStyle();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+  const hullColorId = VALID_BOAT_HULL_IDS.includes(raw.hullColorId) ? raw.hullColorId : 'ivory';
+  const stripeStyleId = VALID_BOAT_STRIPE_STYLE_IDS.includes(raw.stripeStyleId) ? raw.stripeStyleId : 'single';
+  const stripeColorId = VALID_BOAT_STRIPE_COLOR_IDS.includes(raw.stripeColorId) ? raw.stripeColorId : 'rose';
+  const transomText = sanitizeTransomText(raw.transomText, 'SUN RUNNER');
+  const allowed = new Set([...VALID_BOAT_HULL_IDS, ...VALID_BOAT_STRIPE_STYLE_IDS]);
+  const ownedSet = new Set(['ivory', 'single', 'none']);
+  if (Array.isArray(raw.ownedBoatStyles)) {
+    for (const id of raw.ownedBoatStyles) {
+      if (typeof id === 'string' && allowed.has(id)) ownedSet.add(id);
+    }
+  }
+  ownedSet.add(hullColorId);
+  ownedSet.add(stripeStyleId);
+  return {
+    hullColorId,
+    stripeStyleId,
+    stripeColorId,
+    transomText,
+    ownedBoatStyles: Array.from(ownedSet),
+  };
+}

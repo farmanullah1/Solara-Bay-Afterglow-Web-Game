@@ -23,7 +23,21 @@ export class Minimap {
     this._manualZoomScale = 1.0;
     this.baseScale = (this.w / this.worldSize) * 1.35;
     this.scale = this.baseScale * this.zoom;
+    this.orientationMode = 'heading'; // 'heading' | 'north'
     this.zoomBadge = typeof document !== 'undefined' ? document.getElementById('minimap-zoom-badge') : null;
+  }
+
+  toggleOrientationMode() {
+    return this.setOrientationMode(this.orientationMode === 'heading' ? 'north' : 'heading');
+  }
+
+  setOrientationMode(mode) {
+    this.orientationMode = mode === 'north' ? 'north' : 'heading';
+    if (typeof document !== 'undefined') {
+      const btn = document.getElementById('btn-minimap-mode');
+      if (btn) btn.textContent = this.orientationMode === 'north' ? 'N' : 'HDG';
+    }
+    return this.orientationMode;
   }
 
   cycleZoom() {
@@ -73,14 +87,15 @@ export class Minimap {
     ctx.fillStyle = '#122635';
     ctx.fillRect(0, 0, w, h);
 
-    // Rotate circular minimap around player focus so heading always points up
+    // Rotate circular minimap around player focus in Heading-Up mode, or lock north up
     const px = focusPos?.x || 0;
     const pz = focusPos?.z || 0;
     const yaw = focusYaw || 0;
+    const mapRot = this.orientationMode === 'north' ? 0 : yaw;
 
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(yaw);
+    ctx.rotate(mapRot);
     ctx.translate(-px * s, -pz * s);
 
     // Coastal bay water + Coral Keys sandbars
@@ -204,6 +219,89 @@ export class Minimap {
       ctx.fill();
     }
 
+    // City services (Pay 'n' Spray, Speed Radar Traps, Vault Heist, live Street Event)
+    if (Array.isArray(extra.sprayBays)) {
+      ctx.fillStyle = '#00d8f0';
+      for (const b of extra.sprayBays) {
+        if (!b) continue;
+        ctx.fillRect(b.x * s - 3, b.z * s - 3, 6, 6);
+      }
+    }
+    if (Array.isArray(extra.speedTraps)) {
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 1.5;
+      for (const t of extra.speedTraps) {
+        if (!t) continue;
+        ctx.beginPath();
+        ctx.arc(t.x * s, t.z * s, 2.8, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    if (extra.eventPos) {
+      ctx.fillStyle = '#ffc857';
+      ctx.beginPath();
+      ctx.arc(extra.eventPos.x * s, extra.eventPos.z * s, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (extra.heistPos) {
+      ctx.fillStyle = '#ff3fa4';
+      ctx.beginPath();
+      ctx.arc(extra.heistPos.x * s, extra.heistPos.z * s, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (Array.isArray(extra.boostPads)) {
+      ctx.fillStyle = '#00f0ff';
+      for (const p of extra.boostPads) {
+        if (!p) continue;
+        ctx.fillRect(p.x * s - 2, p.z * s - 2, 4, 4);
+      }
+    }
+    if (Array.isArray(extra.juiceKiosks)) {
+      ctx.fillStyle = '#34d399';
+      for (const k of extra.juiceKiosks) {
+        if (!k) continue;
+        ctx.beginPath();
+        ctx.arc(k.x * s, k.z * s, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (Array.isArray(extra.airSeaStarts)) {
+      ctx.fillStyle = '#2dd4bf';
+      for (const a of extra.airSeaStarts) {
+        if (!a) continue;
+        ctx.beginPath();
+        ctx.arc(a.x * s, a.z * s, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (Array.isArray(extra.carWashBays)) {
+      ctx.fillStyle = '#38bdf8';
+      for (const w of extra.carWashBays) {
+        if (!w) continue;
+        ctx.fillRect(w.x * s - 2.6, w.z * s - 2.6, 5.2, 5.2);
+      }
+    }
+    if (extra.lighthousePos) {
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(extra.lighthousePos.x * s, extra.lighthousePos.z * s, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (Array.isArray(extra.cassettes)) {
+      ctx.fillStyle = '#ff4fa3';
+      for (const c of extra.cassettes) {
+        if (!c) continue;
+        ctx.fillRect(c.x * s - 2, c.z * s - 1.5, 4, 3);
+      }
+    }
+    if (extra.convoyPos) {
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(extra.convoyPos.x * s, extra.convoyPos.z * s, 4.8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // Police units
     if (Array.isArray(extra.policeUnits) && extra.policeUnits.length > 0) {
       ctx.fillStyle = '#60a5fa';
@@ -219,8 +317,8 @@ export class Minimap {
 
     // Fixed north indicator rotated along minimap rim
     const northDist = w * 0.5 - 11;
-    const nx = cx + Math.sin(yaw) * northDist;
-    const ny = cy - Math.cos(yaw) * northDist;
+    const nx = cx + Math.sin(mapRot) * northDist;
+    const ny = cy - Math.cos(mapRot) * northDist;
     ctx.fillStyle = '#ffcba5';
     ctx.font = "700 9px 'DM Mono',monospace";
     ctx.textAlign = 'center';
@@ -244,11 +342,11 @@ export class Minimap {
         }
       }
       if (!best) return;
-      // Rotate world delta into screen space matching canvas rotation by yaw
+      // Rotate world delta into screen space matching canvas rotation by mapRot
       const wx = (best.x - px) * s;
       const wz = (best.z - pz) * s;
-      const cosY = Math.cos(yaw);
-      const sinY = Math.sin(yaw);
+      const cosY = Math.cos(mapRot);
+      const sinY = Math.sin(mapRot);
       let rx = wx * cosY - wz * sinY;
       let ry = wx * sinY + wz * cosY;
       const dist = Math.hypot(rx, ry);
@@ -282,9 +380,10 @@ export class Minimap {
       drawRimPip(extra.turfAlerts, hasRaid ? '#ff5f8f' : '#f59e0b', 'diamond');
     }
 
-    // Player arrow centered pointing forward (up)
+    // Player arrow centered; rotates relative to north in North-Up mode
     ctx.save();
     ctx.translate(cx, cy);
+    if (this.orientationMode === 'north') ctx.rotate(-yaw);
     ctx.beginPath();
     ctx.moveTo(0, -7);
     ctx.lineTo(4.5, 5);

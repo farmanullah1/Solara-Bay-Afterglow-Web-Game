@@ -7,6 +7,10 @@ import { MINIGAME_DEFS } from '../gameplay/MiniGameSystem.js';
 import { REMOTE_IMPOUND_TOW_FEE } from '../gameplay/economy/EconomySystem.js';
 import { wantedSystem } from '../gameplay/WantedSystem.js';
 import { audio } from '../audio/AudioSystem.js';
+import { SIDE_GIG_DEFS } from '../gameplay/SideGigSystem.js';
+import { STREET_RACE_CIRCUITS } from '../gameplay/StreetRaceSystem.js';
+import { AIR_SEA_RACE_DEFS } from '../gameplay/AirSeaRaceSystem.js';
+import { VAULT_HEIST_ANCHOR } from '../gameplay/VaultHeistSystem.js';
 
 export const BRIBE_COOLDOWN_MS = 90000;
 
@@ -256,6 +260,63 @@ export class PhoneController {
         container.appendChild(towRow);
       }
 
+      // Boat & Plane Valet Delivery
+      const valetHeader = document.createElement('div');
+      valetHeader.className = 'group-title';
+      valetHeader.style.marginTop = '10px';
+      valetHeader.textContent = 'Marina & Airfield Valet';
+      container.appendChild(valetHeader);
+
+      const boatRow = document.createElement('div');
+      boatRow.className = 'shop-item';
+      boatRow.innerHTML = '<div class="shop-item-info"><span class="shop-item-name">Coral Dock Speedboat</span><span class="shop-item-desc">Deliver your custom speedboat to the Coral Keys slip</span></div>';
+      const boatBtn = document.createElement('button');
+      boatBtn.type = 'button';
+      boatBtn.className = 'shop-btn';
+      boatBtn.textContent = 'SUMMON';
+      boatBtn.addEventListener('click', () => {
+        if (app.boatMesh && !app.playerState?.inBoat) {
+          app.boatMesh.position.set(-148, 0.2, 22);
+          app.boatMesh.rotation.set(0, Math.PI * 0.5, 0);
+          if (app.boat?.state) {
+            app.boat.state.velocity = 0;
+            app.boat.state.yaw = Math.PI * 0.5;
+          }
+          app.mapSystem?.setGpsRoute?.(-148, 22, 'Speedboat · Coral Dock');
+          app.hud?.toast?.('SPEEDBOAT DELIVERED TO CORAL DOCK');
+        } else {
+          app.hud?.toast?.('BOAT ALREADY UNDERWAY');
+        }
+        this.close();
+      });
+      boatRow.appendChild(boatBtn);
+      container.appendChild(boatRow);
+
+      const planeRow = document.createElement('div');
+      planeRow.className = 'shop-item';
+      planeRow.innerHTML = '<div class="shop-item-info"><span class="shop-item-name">Sunfield Sunbird Plane</span><span class="shop-item-desc">Stage the Sunbird seaplane on Sunfield Runway</span></div>';
+      const planeBtn = document.createElement('button');
+      planeBtn.type = 'button';
+      planeBtn.className = 'shop-btn';
+      planeBtn.textContent = 'SUMMON';
+      planeBtn.addEventListener('click', () => {
+        if (app.planeMesh && !app.playerState?.inPlane) {
+          app.planeMesh.position.set(96, 1.35, 92);
+          app.planeMesh.rotation.set(0, -Math.PI * 0.5, 0);
+          if (app.aircraft?.state) {
+            app.aircraft.state.velocity = 0;
+            app.aircraft.state.yaw = -Math.PI * 0.5;
+          }
+          app.mapSystem?.setGpsRoute?.(96, 92, 'Sunbird · Sunfield Runway');
+          app.hud?.toast?.('SUNBIRD PLANE READY AT SUNFIELD RUNWAY');
+        } else {
+          app.hud?.toast?.('SUNBIRD ALREADY AIRBORNE');
+        }
+        this.close();
+      });
+      planeRow.appendChild(planeBtn);
+      container.appendChild(planeRow);
+
       const jobHeader = document.createElement('div');
       jobHeader.className = 'group-title';
       jobHeader.style.marginTop = '10px';
@@ -449,8 +510,220 @@ export class PhoneController {
 
     if (tab === 'activities') {
       container.innerHTML = '';
+
+      if (app.hotContracts?.getSnapshot) {
+        const snap = app.hotContracts.getSnapshot();
+        const hcTitle = document.createElement('div');
+        hcTitle.className = 'group-title';
+        hcTitle.textContent = `Daily Hot Contracts · Streak ${snap.streak} (${snap.mult.toFixed(2)}×)`;
+        container.appendChild(hcTitle);
+
+        for (const c of snap.contracts) {
+          const row = document.createElement('div');
+          row.className = 'shop-item hot-contract-card';
+          const cashBonus = Math.round(c.cash * snap.mult);
+          const repBonus = Math.round(c.rep * snap.mult);
+          row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${c.title}</span><span class="shop-item-desc">${c.desc} · $${cashBonus} + ${repBonus} REP</span><span class="hot-contract-progress">${c.progress} / ${c.target}${c.claimed ? ' · CLAIMED' : (c.ready ? ' · READY!' : '')}</span></div>`;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'shop-btn';
+          btn.disabled = !c.ready;
+          btn.textContent = c.claimed ? 'DONE' : (c.ready ? 'CLAIM' : `${c.progress}/${c.target}`);
+          if (c.ready) {
+            btn.addEventListener('click', () => {
+              const res = app.hotContracts.claim(c.id);
+              if (res?.ok) {
+                app.economy.addCash(res.cash, 'hot-contract');
+                app.economy.reputation = (app.economy.reputation || 0) + res.rep;
+                app.playerState.cash = app.economy.getCash();
+                app.hud?.showCashPopup?.(`+$${res.cash} HOT CONTRACT`, 'combo');
+                app.hud?.toast?.(`${res.title.toUpperCase()} · +$${res.cash} +${res.rep} REP`);
+                audio.playBeep(880, 'triangle', 0.14);
+                app.updateHUD?.();
+                app.saveGame?.();
+                this.render();
+              }
+            });
+          }
+          row.appendChild(btn);
+          container.appendChild(row);
+        }
+
+        if (snap.sweepBonus) {
+          const sweepRow = document.createElement('div');
+          sweepRow.className = 'shop-item hot-contract-card';
+          const doneCount = snap.contracts.filter((c) => c.claimed).length;
+          sweepRow.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">Daily Sweep Bonus</span><span class="shop-item-desc">Claim all 3 contracts · $${snap.sweepBonus.cash} + ${snap.sweepBonus.rep} REP (${doneCount}/${snap.contracts.length})</span></div>`;
+          const sweepBtn = document.createElement('button');
+          sweepBtn.type = 'button';
+          sweepBtn.className = 'shop-btn';
+          sweepBtn.disabled = !snap.sweepReady;
+          sweepBtn.textContent = snap.sweepClaimed ? 'CLAIMED' : (snap.sweepReady ? 'CLAIM' : `${doneCount}/${snap.contracts.length}`);
+          if (snap.sweepReady) {
+            sweepBtn.addEventListener('click', () => {
+              const sres = app.hotContracts.claimSweepBonus();
+              if (sres?.ok) {
+                app.economy.addCash(sres.cash, 'hot-contract-sweep');
+                app.economy.reputation = (app.economy.reputation || 0) + sres.rep;
+                app.playerState.cash = app.economy.getCash();
+                app.hud?.showCashPopup?.(`SWEEP BONUS +$${sres.cash}`, 'combo');
+                app.hud?.toast?.(`DAILY SWEEP COMPLETE · +$${sres.cash} +${sres.rep} REP`);
+                audio.playBeep(1040, 'triangle', 0.16);
+                app.updateHUD?.();
+                app.saveGame?.();
+                this.render();
+              }
+            });
+          }
+          sweepRow.appendChild(sweepBtn);
+          container.appendChild(sweepRow);
+        }
+      }
+
+      if (app.bountyConvoy) {
+        const cvTitle = document.createElement('div');
+        cvTitle.className = 'group-title';
+        cvTitle.textContent = 'High-Value Highway Target';
+        container.appendChild(cvTitle);
+        const wp = app.bountyConvoy.getWaypoint?.();
+        const cvRow = document.createElement('div');
+        cvRow.className = 'shop-item hot-contract-card';
+        const pct = wp ? Math.round((wp.hpRatio || 1) * 100) : 0;
+        cvRow.innerHTML = wp
+          ? `<div class="shop-item-info"><span class="shop-item-name">Gold Bounty Convoy</span><span class="shop-item-desc">Armor ${pct}% · Ram to crack · $3,200 payout + 2★ heat</span></div>`
+          : `<div class="shop-item-info"><span class="shop-item-name">Gold Bounty Convoy</span><span class="shop-item-desc">Respawning soon on the coastal loop road</span></div>`;
+        const cvBtn = document.createElement('button');
+        cvBtn.type = 'button';
+        cvBtn.className = 'shop-btn';
+        cvBtn.disabled = !wp;
+        cvBtn.textContent = wp ? 'GPS INTERCEPT' : 'COOLDOWN';
+        if (wp) {
+          cvBtn.addEventListener('click', () => {
+            app.mapSystem?.setGpsRoute?.(wp.x, wp.z, 'Gold Bounty Convoy');
+            app.hud?.toast?.('GPS LOCKED · GOLD BOUNTY CONVOY');
+            this.close();
+          });
+        }
+        cvRow.appendChild(cvBtn);
+        container.appendChild(cvRow);
+      }
+
+      const opsTitle = document.createElement('div');
+      opsTitle.className = 'group-title';
+      opsTitle.textContent = 'Heist, Side Gigs & AI Street Races';
+      container.appendChild(opsTitle);
+
+      // Ocean Mirage Vault Heist
+      const heistRow = document.createElement('div');
+      heistRow.className = 'shop-item';
+      const heistActive = Boolean(app.vaultHeistSystem?.isActive?.());
+      heistRow.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${VAULT_HEIST_ANCHOR.title}</span><span class="shop-item-desc">4-stage finale · $5,500+ payout · 3★ breach escalation</span></div>`;
+      const heistBtn = document.createElement('button');
+      heistBtn.type = 'button';
+      heistBtn.className = 'shop-btn';
+      heistBtn.textContent = heistActive ? 'ABORT HEIST' : 'START HEIST';
+      heistBtn.addEventListener('click', () => {
+        if (heistActive) {
+          app.vaultHeistSystem?.cancel?.();
+          app.hud?.toast?.('VAULT HEIST ABORTED');
+        } else {
+          app.sideGigSystem?.cancel?.();
+          app.streetRaceSystem?.cancel?.();
+          app.vaultHeistSystem?.start?.();
+          app.hud?.toast?.('VAULT HEIST STARTED · SNATCH THE KEYCARD');
+        }
+        this.close();
+      });
+      heistRow.appendChild(heistBtn);
+      container.appendChild(heistRow);
+
+      // Side Gigs (Taxi, Vigilante, Boat Smuggler)
+      for (const gig of SIDE_GIG_DEFS) {
+        const gRow = document.createElement('div');
+        gRow.className = 'shop-item';
+        const isActive = app.sideGigSystem?.activeGig?.id === gig.id;
+        const streak = app.sideGigSystem?.streaks?.[gig.id] || 0;
+        gRow.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${gig.title}</span><span class="shop-item-desc">Base $${gig.baseReward} · ${gig.vehicleHint.toUpperCase()} · Streak ${streak}</span></div>`;
+        const gBtn = document.createElement('button');
+        gBtn.type = 'button';
+        gBtn.className = 'shop-btn';
+        gBtn.textContent = isActive ? 'STOP' : 'START';
+        gBtn.addEventListener('click', () => {
+          if (isActive) {
+            app.sideGigSystem?.cancel?.();
+            app.hud?.toast?.(`${gig.title.toUpperCase()} CANCELLED`);
+          } else {
+            app.vaultHeistSystem?.cancel?.();
+            app.streetRaceSystem?.cancel?.();
+            app.sideGigSystem?.start?.(gig.id);
+            app.hud?.toast?.(`${gig.title.toUpperCase()} ACTIVE · CHECK WAYPOINT`);
+          }
+          this.close();
+        });
+        gRow.appendChild(gBtn);
+        container.appendChild(gRow);
+      }
+
+      // AI Rival Street Races
+      for (const race of STREET_RACE_CIRCUITS) {
+        const rRow = document.createElement('div');
+        rRow.className = 'shop-item';
+        const isActive = app.streetRaceSystem?.activeRace?.id === race.id;
+        rRow.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${race.title}</span><span class="shop-item-desc">3 AI rivals · ${race.laps} laps · 1st $${race.prizes[0]}</span></div>`;
+        const rBtn = document.createElement('button');
+        rBtn.type = 'button';
+        rBtn.className = 'shop-btn';
+        rBtn.textContent = isActive ? 'LEAVE' : `RACE $${race.entryFee}`;
+        rBtn.disabled = !isActive && cash < race.entryFee;
+        rBtn.addEventListener('click', () => {
+          if (isActive) {
+            app.streetRaceSystem?.cancel?.();
+            app.hud?.toast?.('LEFT STREET RACE');
+          } else {
+            if (!app.economy.spendCash(race.entryFee, `race:${race.id}`)) return;
+            app.playerState.cash = app.economy.getCash();
+            app.vaultHeistSystem?.cancel?.();
+            app.sideGigSystem?.cancel?.();
+            app.airSeaRaceSystem?.cancel?.();
+            app.streetRaceSystem?.start?.(race.id);
+            app.hud?.toast?.(`${race.title.toUpperCase()} · GO!`);
+          }
+          this.close();
+        });
+        rRow.appendChild(rBtn);
+        container.appendChild(rRow);
+      }
+
+      // Air & Sea Challenge Races
+      for (const chal of AIR_SEA_RACE_DEFS) {
+        const cRow = document.createElement('div');
+        cRow.className = 'shop-item';
+        const isActive = app.airSeaRaceSystem?.activeRace?.id === chal.id;
+        cRow.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${chal.title}</span><span class="shop-item-desc">${chal.vehicleHint} · $${chal.reward} + speed bonus</span></div>`;
+        const cBtn = document.createElement('button');
+        cBtn.type = 'button';
+        cBtn.className = 'shop-btn';
+        cBtn.textContent = isActive ? 'LEAVE' : (chal.kind === 'air' ? 'FLY' : 'SAIL');
+        cBtn.addEventListener('click', () => {
+          if (isActive) {
+            app.airSeaRaceSystem?.cancel?.();
+            app.hud?.toast?.('LEFT CHALLENGE');
+          } else {
+            app.vaultHeistSystem?.cancel?.();
+            app.sideGigSystem?.cancel?.();
+            app.streetRaceSystem?.cancel?.();
+            app.airSeaRaceSystem?.start?.(chal.id);
+            app.hud?.toast?.(`${chal.title.toUpperCase()} ACTIVE · CHECK WAYPOINT`);
+          }
+          this.close();
+        });
+        cRow.appendChild(cBtn);
+        container.appendChild(cRow);
+      }
+
       const mgTitle = document.createElement('div');
       mgTitle.className = 'group-title';
+      mgTitle.style.marginTop = '12px';
       mgTitle.textContent = '1985 Arcade & Range Challenges';
       container.appendChild(mgTitle);
 
@@ -528,6 +801,61 @@ export class PhoneController {
       <div class="phone-stat-cell"><span>1/4-MILE BEST</span><strong>${dynoRec ? `${dynoRec.bestQuarterMileSec.toFixed(2)}s` : '--'}</strong></div>
     `;
     container.appendChild(statsGrid);
+
+    if (app.cassetteHunt?.tapes) {
+      const prog = app.cassetteHunt.getProgress();
+      const focusPos = app.getFocusPosition?.() || null;
+      const pct = prog.total > 0 ? Math.round((prog.collected / prog.total) * 100) : 0;
+      const tapeTitle = document.createElement('div');
+      tapeTitle.className = 'group-title phone-cassette-head';
+      tapeTitle.textContent = `1985 Cassette Tape Hunt (${prog.collected}/${prog.total} · ${pct}%)`;
+      if (prog.collected < prog.total) {
+        const nearestBtn = document.createElement('button');
+        nearestBtn.type = 'button';
+        nearestBtn.className = 'shop-btn phone-mini-btn';
+        nearestBtn.textContent = 'GPS NEAREST';
+        nearestBtn.addEventListener('click', () => {
+          const routed = app.mapSystem?.gpsNearestTape?.();
+          if (!routed) {
+            const nearest = app.cassetteHunt.findNearest?.(focusPos)?.tape;
+            if (nearest) {
+              app.mapSystem?.setGpsRoute?.(nearest.x, nearest.z, nearest.title);
+              app.hud?.toast?.(`GPS SET · ${nearest.title.toUpperCase()}`);
+            }
+          }
+          this.close();
+        });
+        tapeTitle.appendChild(nearestBtn);
+      }
+      container.appendChild(tapeTitle);
+      const bar = document.createElement('div');
+      bar.className = 'phone-cassette-bar';
+      bar.innerHTML = `<span style="width:${pct}%"></span>`;
+      container.appendChild(bar);
+      for (const tape of app.cassetteHunt.tapes) {
+        const found = app.cassetteHunt.collected?.has?.(tape.id);
+        const distLabel = !found && focusPos
+          ? ` · ${Math.round(Math.hypot(focusPos.x - tape.x, focusPos.z - tape.z))}m`
+          : '';
+        const row = document.createElement('div');
+        row.className = 'shop-item';
+        row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${found ? '✓ ' : ''}${tape.title}</span><span class="shop-item-desc">${tape.district} · $${tape.reward}${distLabel}</span></div>`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'shop-btn';
+        btn.disabled = Boolean(found);
+        btn.textContent = found ? 'FOUND' : 'GPS';
+        if (!found) {
+          btn.addEventListener('click', () => {
+            app.mapSystem?.setGpsRoute?.(tape.x, tape.z, tape.title);
+            app.hud?.toast?.(`GPS SET · ${tape.title.toUpperCase()}`);
+            this.close();
+          });
+        }
+        row.appendChild(btn);
+        container.appendChild(row);
+      }
+    }
 
     const radioTitle = document.createElement('div');
     radioTitle.className = 'group-title';

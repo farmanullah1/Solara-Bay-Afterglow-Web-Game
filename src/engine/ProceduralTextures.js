@@ -382,8 +382,18 @@ export function createSkyDome() {
           col = mix(uHorizonColor, uHorizonColor * 0.72, clamp(-d.y * 4.0, 0.0, 1.0));
         }
 
-        // Solar disc & atmospheric Mie halo
+        // Subtle warm magenta-coral coastal twilight belt near the horizon
+        float twilightMask = smoothstep(0.0, 0.08, d.y) * smoothstep(0.26, 0.05, d.y) * (1.0 - uOvercast * 0.7);
+        float lowSunBelt = smoothstep(0.72, 0.08, abs(uSunDir.y - 0.14));
+        col += vec3(0.95, 0.34, 0.56) * twilightMask * lowSunBelt * 0.14;
+
+        // Soft anti-solar Venus-belt rose-lavender glow opposite the low sun
         vec3 sunN = normalize(uSunDir);
+        float antiSun = smoothstep(0.05, 0.85, max(0.0, dot(d, -sunN)));
+        float venusBelt = smoothstep(0.0, 0.12, d.y) * smoothstep(0.32, 0.09, d.y) * antiSun * lowSunBelt * (1.0 - uOvercast * 0.8);
+        col += vec3(0.68, 0.42, 0.72) * venusBelt * 0.12;
+
+        // Solar disc & atmospheric Mie halo
         float sunVis = (1.0 - uOvercast * 0.82) * smoothstep(-0.10, 0.12, sunN.y);
         float sunAmt = max(0.0, dot(d, sunN));
         col += uSunColor * pow(sunAmt, 12.0) * (0.38 + uDay * 0.56) * sunVis;

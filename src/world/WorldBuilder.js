@@ -22,6 +22,8 @@ import {
   buildOuterDistrictLandmarks,
   buildAuthoredMovementAffordances,
 } from './DistrictKit.js';
+import { NightNeonPuddles } from './NightNeonPuddles.js';
+import { CityLandmarksExtras } from './CityLandmarksExtras.js';
 
 const WORLD_SIZE = 252;
 const ROAD_GAP = 30;
@@ -372,6 +374,9 @@ function addGroundAndCoast(worldGroup) {
         if (uQuality > 0.5) {
           float specBroad = pow(max(dot(n, halfVec), 0.0), 16.0);
           col += uSunColor * specBroad * 0.08 * (0.3 + uDay * 0.7);
+          // Subtle backlit aqua subsurface scatter through rolling wave crests
+          float sss = pow(max(dot(viewDir, -sunDirN), 0.0), 3.0) * smoothstep(-0.08, 0.42, vWaveHeight);
+          col += vec3(0.14, 0.72, 0.78) * sss * (0.18 + uDay * 0.28);
         }
 
         // Layered shoreline foam + subtle wave-crest highlights
@@ -1021,6 +1026,57 @@ function addCoastalGulls(worldGroup) {
   worldGroup.userData.gullFlock = { mesh: gullMesh, orbits };
 }
 
+function addBayouFireflies(worldGroup) {
+  const count = 36;
+  const fireflyGeo = new THREE.SphereGeometry(0.085, 5, 4);
+  const fireflyMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const mesh = new THREE.InstancedMesh(fireflyGeo, fireflyMat, count);
+  mesh.name = 'bayou_fireflies';
+  mesh.visible = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+  const rand = seededRand(198512);
+  const palette = [0xd8ff66, 0xffe066, 0x9eff7a];
+  const color = new THREE.Color();
+  const seeds = [];
+  for (let i = 0; i < count; i++) {
+    const s = {
+      x: rand(78, 118),
+      y: rand(0.9, 3.6),
+      z: rand(22, 68),
+      orbitR: rand(0.6, 2.2),
+      orbitSpeed: rand(0.35, 0.85) * (i % 2 === 0 ? 1 : -1),
+      bobAmp: rand(0.22, 0.65),
+      bobSpeed: rand(0.9, 1.8),
+      blinkSpeed: rand(1.6, 3.4),
+      phase: rand(0, Math.PI * 2),
+      baseScale: rand(0.75, 1.45),
+    };
+    seeds.push(s);
+    tempObject.position.set(s.x, s.y, s.z);
+    tempObject.rotation.set(0, 0, 0);
+    tempObject.scale.setScalar(s.baseScale);
+    tempObject.updateMatrix();
+    mesh.setMatrixAt(i, tempObject.matrix);
+    color.setHex(palette[i % palette.length]);
+    mesh.setColorAt(i, color);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  worldGroup.add(mesh);
+  worldGroup.userData = worldGroup.userData || {};
+  worldGroup.userData.bayouFireflies = { mesh, material: fireflyMat, seeds };
+}
+
 function addStreetlights(worldGroup) {
   const poleGeo = new THREE.CylinderGeometry(0.09, 0.13, 5.6, 6);
   const poleMat = mat(0x34414a, 0.5, 0.38);
@@ -1457,8 +1513,13 @@ export class WorldBuilder {
     addStreetlights(this.worldGroup);
     addStreetFurniture(this.worldGroup);
     addCoastalGulls(this.worldGroup);
+    addBayouFireflies(this.worldGroup);
     addDistantSkyline(this.worldGroup);
     addMarinaSign(this.worldGroup);
+    this.nightNeonPuddles = new NightNeonPuddles(this.worldGroup).build();
+    this.worldGroup.userData.nightNeonPuddles = this.nightNeonPuddles;
+    this.cityLandmarksExtras = new CityLandmarksExtras(this.worldGroup).build();
+    this.worldGroup.userData.cityLandmarksExtras = this.cityLandmarksExtras;
 
     // Genuine THREE.LOD hero environment structures (LOD0 detail / LOD1 mid / LOD2 simplified impostor)
     const heroSpecs = [
@@ -1466,8 +1527,10 @@ export class WorldBuilder {
       { id: 'lod.sunset-spire', x: -24, z: -64, w: 14, h: 32, d: 14, color: 0x343f54, accent: 0xb7a0ff },
       { id: 'lod.sunfield-hangar', x: 86, z: 96, w: 18, h: 11, d: 14, color: 0x45505c, accent: 0x5eead4 },
     ];
+    const harborBeacons = this.worldGroup.userData.harborBeacons || (this.worldGroup.userData.harborBeacons = []);
     const heroLods = [];
-    for (const spec of heroSpecs) {
+    for (let idx = 0; idx < heroSpecs.length; idx++) {
+      const spec = heroSpecs[idx];
       const lod = new THREE.LOD();
       lod.name = spec.id;
       lod.position.set(spec.x, 0, spec.z);
@@ -1488,7 +1551,38 @@ export class WorldBuilder {
       trim0.position.y = spec.h - 0.6;
       const spire0 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 3.2, 1.4), mat(0x1f2836, 0.6, 0.4));
       spire0.position.y = spec.h + 1.6;
-      g0.add(body0, trim0, spire0);
+      const beaconMat0 = new THREE.MeshStandardMaterial({
+        color: 0xff4455,
+        emissive: 0xff1e33,
+        emissiveIntensity: 2.2,
+        roughness: 0.25,
+      });
+      const beacon0 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), beaconMat0);
+      beacon0.name = `${spec.id}.aviation-beacon`;
+      beacon0.position.y = spec.h + 3.25;
+      const beaconHalo0 = new THREE.Mesh(
+        new THREE.SphereGeometry(0.82, 8, 6),
+        new THREE.MeshBasicMaterial({
+          color: 0xff2233,
+          transparent: true,
+          opacity: 0.24,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      beacon0.add(beaconHalo0);
+      g0.add(body0, trim0, spire0, beacon0);
+      harborBeacons.push({
+        mesh: beacon0,
+        lightMesh: beacon0,
+        baseY: spec.h + 3.25,
+        speed: 2.6 + idx * 0.45,
+        phase: idx * 1.9,
+        baseIntensity: 0.25,
+        ampIntensity: 2.9,
+        bobAmp: 0,
+        isAviationBeacon: true,
+      });
 
       // LOD1: simplified mid-range mesh
       const m1 = new THREE.Mesh(
@@ -1523,12 +1617,15 @@ export class WorldBuilder {
     }
     if (Array.isArray(ud.neonMaterials)) {
       const ratio = neonIntensity / 1.65;
+      ud._neonBaseRatio = ratio;
       for (const m of ud.neonMaterials) {
         if (!m) continue;
         if (!m.userData || m.userData.baseEmissiveIntensity === undefined) {
           m.userData = { ...(m.userData || {}), baseEmissiveIntensity: m.emissiveIntensity || 1.2 };
         }
-        m.emissiveIntensity = m.userData.baseEmissiveIntensity * ratio;
+        if (Number.isFinite(m.emissiveIntensity)) {
+          m.emissiveIntensity = m.userData.baseEmissiveIntensity * ratio;
+        }
       }
     }
   }
@@ -1555,6 +1652,11 @@ export class WorldBuilder {
     if (ud.gullFlock?.mesh) {
       ud.gullFlock.mesh.visible = normalized !== 'low';
     }
+    if (ud.bayouFireflies?.mesh && normalized === 'low') {
+      ud.bayouFireflies.mesh.visible = false;
+    }
+    this.nightNeonPuddles?.setQuality(normalized);
+    this.cityLandmarksExtras?.setQuality(normalized);
   }
 
   updateAtmosphereVisuals(timeSec = 0, dayFactor = 0.5, wetness = 0, overcast = 0, moodCfg = null) {
@@ -1562,6 +1664,8 @@ export class WorldBuilder {
     if (!ud) return;
     const t = Number(timeSec) || 0;
     const tier = this._atmosphereTier || 'medium';
+    const duskWeight = Math.max(0, Math.min(1, (0.62 - dayFactor) / 0.42));
+    const reducedMotion = Boolean(moodCfg?.reducedMotion);
 
     // 1. GPU wind sway on palm fronds (stronger during storms)
     if (ud.palmWindUniforms) {
@@ -1572,7 +1676,6 @@ export class WorldBuilder {
 
     // 2. Volumetric dusk/night street lamp cones (hidden in daytime or Low preset)
     if (ud.lampCones?.mesh && ud.lampCones?.material) {
-      const duskWeight = Math.max(0, Math.min(1, (0.62 - dayFactor) / 0.42));
       const baseOpacity = Number.isFinite(moodCfg?.lampConeOpacity) ? moodCfg.lampConeOpacity : 0.14;
       const showCones = tier !== 'low' && duskWeight > 0.04;
       ud.lampCones.mesh.visible = showCones;
@@ -1600,6 +1703,47 @@ export class WorldBuilder {
         mesh.setMatrixAt(i, tempObject.matrix);
       }
       mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // 4. Staggered pulsing Art Deco neon signs (preserves base ratio, disabled on Low/reduced-motion)
+    if (Array.isArray(ud.neonMaterials) && ud.neonMaterials.length > 0) {
+      const baseRatio = Number.isFinite(ud._neonBaseRatio) ? ud._neonBaseRatio : 1.0;
+      const animateNeon = tier !== 'low' && !reducedMotion;
+      for (let i = 0; i < ud.neonMaterials.length; i++) {
+        const m = ud.neonMaterials[i];
+        if (!m || !Number.isFinite(m.emissiveIntensity)) continue;
+        if (!m.userData || m.userData.baseEmissiveIntensity === undefined) {
+          m.userData = { ...(m.userData || {}), baseEmissiveIntensity: m.emissiveIntensity || 1.2 };
+        }
+        const pulse = animateNeon
+          ? (1.0 + 0.14 * Math.sin(t * (1.35 + (i % 5) * 0.32) + i * 1.17))
+          : 1.0;
+        m.emissiveIntensity = m.userData.baseEmissiveIntensity * baseRatio * pulse;
+      }
+    }
+
+    // 5. Gator Mist Bayou fireflies (visible at dusk/night, hidden in midday or Low tier)
+    if (ud.bayouFireflies?.mesh && ud.bayouFireflies?.material) {
+      const showFireflies = tier !== 'low' && duskWeight > 0.08;
+      ud.bayouFireflies.mesh.visible = showFireflies;
+      if (showFireflies) {
+        ud.bayouFireflies.material.opacity = 0.88 * duskWeight;
+        const { mesh, seeds } = ud.bayouFireflies;
+        for (let i = 0; i < seeds.length; i++) {
+          const s = seeds[i];
+          const a = reducedMotion ? s.phase : (t * s.orbitSpeed + s.phase);
+          const x = s.x + Math.cos(a) * s.orbitR;
+          const z = s.z + Math.sin(a) * s.orbitR;
+          const y = s.y + (reducedMotion ? 0 : Math.sin(t * s.bobSpeed + s.phase) * s.bobAmp);
+          const blink = reducedMotion ? 0.85 : (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * s.blinkSpeed + s.phase)));
+          tempObject.position.set(x, y, z);
+          tempObject.rotation.set(0, 0, 0);
+          tempObject.scale.setScalar(s.baseScale * blink);
+          tempObject.updateMatrix();
+          mesh.setMatrixAt(i, tempObject.matrix);
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+      }
     }
   }
 
@@ -1711,6 +1855,8 @@ export class WorldBuilder {
   getBuildingCollision() { return buildingCollision; }
   getStuntRamps() { return stuntRamps; }
   getRoadMaterial() { return shared.road; }
+  getNightNeonPuddles() { return this.nightNeonPuddles || null; }
+  getCityLandmarksExtras() { return this.cityLandmarksExtras || null; }
   getWaterUniforms() { return this.worldGroup.userData && this.worldGroup.userData.waterUniforms; }
   getStreetlightLights() { return this.worldGroup.userData && this.worldGroup.userData.streetlightLights; }
   getTrafficLights() { return this.worldGroup.userData && this.worldGroup.userData.trafficLights; }
@@ -1738,6 +1884,10 @@ export class WorldBuilder {
   }
 
   dispose() {
+    this.nightNeonPuddles?.dispose?.();
+    this.nightNeonPuddles = null;
+    this.cityLandmarksExtras?.dispose?.();
+    this.cityLandmarksExtras = null;
     disposeObject3DResources(this.worldGroup);
   }
 }

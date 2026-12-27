@@ -68,7 +68,129 @@ export function makeBoat(color = 0xf2f4f8, accentColor = 0xff4f79) {
   navLight.position.set(0, 1.18, 1.05);
   group.add(navLight);
 
+  // Twin & chevron racing stripe overlays (toggled by applyBoatStyle)
+  const twinGroup = new THREE.Group();
+  twinGroup.name = 'boat_stripe_twin';
+  for (const offset of [-0.09, 0.09]) {
+    const s = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.06, 4.9), accentMat);
+    s.position.set(0, 0.48 + offset, 0.1);
+    twinGroup.add(s);
+  }
+  twinGroup.visible = false;
+  group.add(twinGroup);
+
+  const chevronGroup = new THREE.Group();
+  chevronGroup.name = 'boat_stripe_chevron';
+  const chLeft = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.18, 1.9), accentMat);
+  chLeft.position.set(0, 0.46, 0.85);
+  chLeft.rotation.x = 0.22;
+  const chRight = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.12, 1.3), accentMat);
+  chRight.position.set(0, 0.34, -0.7);
+  chRight.rotation.x = -0.18;
+  chevronGroup.add(chLeft, chRight);
+  chevronGroup.visible = false;
+  group.add(chevronGroup);
+
+  // Custom transom name decal (rear face)
+  const transomMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96 });
+  const transomPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 0.32), transomMat);
+  transomPlane.name = 'boat_transom_decal';
+  transomPlane.position.set(0, 0.42, -2.72);
+  transomPlane.rotation.y = Math.PI;
+  group.add(transomPlane);
+
+  group.userData = {
+    ...(group.userData || {}),
+    hullMat,
+    accentMat,
+    singleStripe: stripe,
+    twinStripe: twinGroup,
+    chevronStripe: chevronGroup,
+    transomPlane,
+    boatStyle: { hullColorId: 'ivory', stripeStyleId: 'single', stripeColorId: 'rose', transomText: 'SUN RUNNER' },
+  };
+  updateBoatTransomDecal(transomPlane, 'SUN RUNNER', accentColor);
+
   return group;
+}
+
+const _transomTexCache = new Map();
+
+function updateBoatTransomDecal(plane, text = 'SUN RUNNER', accentHex = 0xff4f79) {
+  if (!plane || !plane.material || typeof document === 'undefined') return null;
+  const cleanText = String(text || 'SUN RUNNER').toUpperCase().slice(0, 14) || 'SUN RUNNER';
+  const cacheKey = `${cleanText}|${accentHex}`;
+  if (_transomTexCache.has(cacheKey)) {
+    plane.material.map = _transomTexCache.get(cacheKey);
+    plane.material.needsUpdate = true;
+    return plane.material.map;
+  }
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 48;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 256, 48);
+  const accentStr = `#${Number(accentHex || 0xff4f79).toString(16).padStart(6, '0')}`;
+  ctx.fillStyle = 'rgba(10, 16, 26, 0.72)';
+  ctx.fillRect(4, 4, 248, 40);
+  if (typeof ctx.strokeRect === 'function') {
+    ctx.strokeStyle = accentStr;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(5, 5, 246, 38);
+  }
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 22px Arial';
+  ctx.textAlign = 'center';
+  if (typeof ctx.fillText === 'function') {
+    ctx.fillText(cleanText, 128, 32);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  if (_transomTexCache.size > 24) {
+    const firstKey = _transomTexCache.keys().next().value;
+    const oldTex = _transomTexCache.get(firstKey);
+    if (oldTex?.dispose) oldTex.dispose();
+    _transomTexCache.delete(firstKey);
+  }
+  _transomTexCache.set(cacheKey, tex);
+  plane.material.map = tex;
+  plane.material.needsUpdate = true;
+  return tex;
+}
+
+const BOAT_HULL_HEX = {
+  ivory: 0xf2f4f8,
+  ocean: 0x1d7ea8,
+  coral: 0xf25c78,
+  obsidian: 0x1a2230,
+  gold: 0xd9a84e,
+};
+
+const BOAT_STRIPE_HEX = {
+  rose: 0xff4f79,
+  cyan: 0x00e0ff,
+  gold: 0xffc857,
+  emerald: 0x34d399,
+};
+
+export function applyBoatStyle(mesh, style = {}) {
+  if (!mesh || !mesh.userData) return false;
+  const ud = mesh.userData;
+  const hullColorId = BOAT_HULL_HEX[style.hullColorId] !== undefined ? style.hullColorId : 'ivory';
+  const stripeColorId = BOAT_STRIPE_HEX[style.stripeColorId] !== undefined ? style.stripeColorId : 'rose';
+  const stripeStyleId = ['none', 'single', 'twin', 'chevron'].includes(style.stripeStyleId) ? style.stripeStyleId : 'single';
+  const transomText = String(style.transomText || 'SUN RUNNER').toUpperCase().replace(/[^A-Z0-9 .'-]/g, '').trim().slice(0, 14) || 'SUN RUNNER';
+
+  if (ud.hullMat?.color) ud.hullMat.color.setHex(BOAT_HULL_HEX[hullColorId]);
+  if (ud.accentMat?.color) ud.accentMat.color.setHex(BOAT_STRIPE_HEX[stripeColorId]);
+  if (ud.singleStripe) ud.singleStripe.visible = stripeStyleId === 'single';
+  if (ud.twinStripe) ud.twinStripe.visible = stripeStyleId === 'twin';
+  if (ud.chevronStripe) ud.chevronStripe.visible = stripeStyleId === 'chevron';
+  if (ud.transomPlane) updateBoatTransomDecal(ud.transomPlane, transomText, BOAT_STRIPE_HEX[stripeColorId]);
+
+  ud.boatStyle = { hullColorId, stripeStyleId, stripeColorId, transomText };
+  return true;
 }
 
 export class BoatController {

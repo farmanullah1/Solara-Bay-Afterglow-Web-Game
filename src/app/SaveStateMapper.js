@@ -3,6 +3,11 @@ import { clamp } from '../engine/Time.js';
 import { clampSavePosition } from '../persistence/save-bounds.js';
 import { getPaintColor } from '../data/economy/shop-catalog.js';
 import { RADIO_STATION_LIST, RADIO_STATION_LABELS } from '../data/audio/audio-catalog.js';
+import { sanitizeCharacterStyle, sanitizeBoatStyle } from '../data/economy/customization-catalog.js';
+import { sanitizeCareerStats, sanitizeMedals } from '../gameplay/CareerSystem.js';
+import { applyCharacterStyle } from '../actors/CharacterModel.js';
+import { applyBoatStyle } from '../actors/BoatController.js';
+import { sanitizeSafehouseDecor } from '../data/economy/safehouse-decor-catalog.js';
 
 const LEGACY_RADIO_MAP = Object.freeze({
   'radio.solara-fm': 'radio.wave-85',
@@ -46,6 +51,11 @@ export function buildSavePayloadFromApp(app) {
       deadzone: app.focusManager?.gamepadDeadzone ?? 0.16,
       sensitivity: app.focusManager?.gamepadSensitivity ?? 1.0,
     },
+    characterStyle: sanitizeCharacterStyle(app.characterStyle),
+    boatStyle: sanitizeBoatStyle(app.boatStyle),
+    careerStats: sanitizeCareerStats(app.careerStats),
+    medals: sanitizeMedals(app.medals),
+    safehouseDecor: sanitizeSafehouseDecor(app.safehouseDecor),
     ...app.economy.toSaveData(),
   };
 }
@@ -116,6 +126,15 @@ export function applySaveDataToApp(app, data) {
     : (typeof data.outfitId === 'string' ? data.outfitId : app.economy.getActiveOutfit());
   app.playerOutfit = savedOutfit || 'outfit.default';
   app._applyOutfit?.(app.playerOutfit);
+
+  app.characterStyle = sanitizeCharacterStyle(data.characterStyle);
+  app.boatStyle = sanitizeBoatStyle(data.boatStyle);
+  app.careerStats = sanitizeCareerStats(data.careerStats);
+  app.medals = sanitizeMedals(data.medals);
+  app.safehouseDecor = sanitizeSafehouseDecor(data.safehouseDecor);
+  if (app.player) applyCharacterStyle(app.player, app.characterStyle);
+  if (app.boatMesh) applyBoatStyle(app.boatMesh, app.boatStyle);
+  app.interiorManager?.applySafehouseDecor?.(app.safehouseDecor, app.medals);
 
   const activeVehId = app.economy.getActiveVehicleId();
   if (activeVehId && app.playerCar && app.playerCar.userData.defId !== activeVehId) {

@@ -27,6 +27,7 @@ export class CameraController {
     this.shoulderOffset = 0.65;
     this.aiming = false;
     this.inVehicle = false;
+    this.driveCameraMode = 'chase'; // 'chase' | 'hood' | 'cinematic'
 
     this.footDistance = 7.8;
     this.vehicleDistance = 10.5;
@@ -50,6 +51,13 @@ export class CameraController {
     this._raycaster = new THREE.Raycaster();
     this._collisionMeshes = [];
     this._vehicleMeshes = [];
+  }
+
+  cycleDriveCameraMode() {
+    const order = ['chase', 'hood', 'cinematic'];
+    const idx = order.indexOf(this.driveCameraMode);
+    this.driveCameraMode = order[(idx + 1) % order.length];
+    return this.driveCameraMode;
   }
 
   setCollisionMeshes(meshes) {
@@ -219,29 +227,36 @@ export class CameraController {
     this.shoulderOffset = lerp(this.shoulderOffset, goalShoulder, springRate);
 
     const speedRatio = clamp(absSpeed / 45, 0, 1);
-    const vehicleDist = lerp(9.2, 13.2, speedRatio) * this._vehicleDistanceScale();
+    const mode = this.inVehicle ? this.driveCameraMode : 'chase';
+    const baseVehDist = lerp(9.2, 13.2, speedRatio) * this._vehicleDistanceScale();
+    const vehicleDist = mode === 'hood' ? 0.6 : (mode === 'cinematic' ? baseVehDist * 1.18 : baseVehDist);
     const goalDist = this.inVehicle ? vehicleDist : (this.aiming ? this.aimDistance : this.footDistance);
-    const goalHeight = this.inVehicle ? lerp(4.1, 4.75, speedRatio) : (this.aiming ? 1.48 : 3.15);
+    const baseVehHeight = lerp(4.1, 4.75, speedRatio);
+    const goalHeight = this.inVehicle
+      ? (mode === 'hood' ? 1.05 : (mode === 'cinematic' ? 2.1 : baseVehHeight))
+      : (this.aiming ? 1.48 : 3.15);
     this.distance = lerp(this.distance, goalDist, springRate);
     this.height = lerp(this.height, goalHeight, springRate);
 
     const desiredTargetY = this.inVehicle
-      ? 1.25
+      ? (mode === 'hood' ? 1.15 : (mode === 'cinematic' ? 1.0 : 1.25))
       : (typeof opts.cameraHeight === 'number' ? opts.cameraHeight : 1.52);
     this.targetHeight = lerp(this.targetHeight, desiredTargetY, springRate);
 
     const reducedMotion = typeof document !== 'undefined' && document.body && document.body.classList.contains('reduced-motion');
     if (!reducedMotion && this.camera && typeof this.camera.updateProjectionMatrix === 'function') {
+      const nitroKick = this.inVehicle && opts.boosting ? 7 : 0;
+      const modeFovOffset = mode === 'hood' ? 6 : (mode === 'cinematic' ? -4 : 0);
       const targetFov = this.aiming
         ? this.aimFov
-        : this.baseFov + clamp((absSpeed - 10) * 0.36, 0, 12);
+        : this.baseFov + modeFovOffset + clamp((absSpeed - 10) * 0.36, 0, 12) + nitroKick;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = lerp(this.camera.fov, targetFov, 1 - Math.exp(-8 * safeDt));
         this.camera.updateProjectionMatrix();
       }
     }
 
-    _shoulderVec.set(Math.cos(this.yaw) * this.shoulderOffset, 0, -Math.sin(this.yaw) * this.shoulderOffset);
+    _shoulderVec.set(-Math.cos(this.yaw) * this.shoulderOffset, 0, Math.sin(this.yaw) * this.shoulderOffset);
     _camTarget.copy(targetPos).add(_shoulderVec);
     _camTarget.y += this.targetHeight;
 
@@ -275,10 +290,11 @@ export class CameraController {
       this.camera.position.y = minCamY;
     }
 
+    const lookAheadDist = this.inVehicle && this.driveCameraMode === 'hood' ? 18 : (this.aiming ? 6 : 2.5);
     _lookTarget.set(
-      _camTarget.x + Math.sin(this.yaw) * (this.aiming ? 6 : 2.5),
+      _camTarget.x + Math.sin(this.yaw) * lookAheadDist,
       _camTarget.y + (this.aiming ? 0.06 : 0.2),
-      _camTarget.z + Math.cos(this.yaw) * (this.aiming ? 6 : 2.5),
+      _camTarget.z + Math.cos(this.yaw) * lookAheadDist,
     );
     this.camera.lookAt(_lookTarget);
 

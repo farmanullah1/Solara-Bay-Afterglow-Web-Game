@@ -2,14 +2,24 @@ import { CITY_LAYOUT } from '../../world/RoadNetwork.js';
 import { EMPIRE_FRONTS } from '../../gameplay/economy/EmpireSystem.js';
 import { getPayphoneBooths } from '../../data/activities/activity-catalog.js';
 import { CONTRABAND_LOCATIONS } from '../../gameplay/CollectiblesSystem.js';
+import { PAY_N_SPRAY_BAYS, SPEED_RADAR_TRAPS } from '../../gameplay/CityServicesSystem.js';
+import { SIDE_GIG_HUBS } from '../../gameplay/SideGigSystem.js';
+import { STREET_RACE_CIRCUITS } from '../../gameplay/StreetRaceSystem.js';
+import { VAULT_HEIST_ANCHOR } from '../../gameplay/VaultHeistSystem.js';
+import { AIR_SEA_RACE_DEFS } from '../../gameplay/AirSeaRaceSystem.js';
+import { NITRO_BOOST_PADS, JUICE_KIOSKS, CAR_WASH_BAYS } from '../../gameplay/WorldInteractables.js';
 
 const MAP_WORLD_SIZE = 320;
 const MAP_HALF = CITY_LAYOUT.halfSize;
 
 export const DISTRICT_ART_CARDS = [
-  { id: 'MARINA CRESCENT', title: 'Marina Crescent & Coral Keys', img: './assets/images/marina_bay_card_1797420111667.jpg' },
+  { id: 'MARINA CRESCENT', title: 'Marina Crescent & Harbor Pier', img: './assets/images/marina_bay_card_1797420111667.jpg' },
   { id: 'OLD LANTERN', title: 'Old Lantern & Breakwater Docks', img: './assets/images/lantern_harbor_card_1797420114478.jpg' },
-  { id: 'GLASSLINE', title: 'Glassline & Palmetto Heights', img: './assets/images/glassline_skyline_card_1797420113041.jpg' },
+  { id: 'GLASSLINE', title: 'Glassline & Downtown Core', img: './assets/images/glassline_skyline_card_1797420113041.jpg' },
+  { id: 'PALMETTO HEIGHTS', title: 'Palmetto Heights & Estate Villas', img: './assets/images/palmetto_heights_card.jpg' },
+  { id: 'BREAKWATER WORKS', title: 'Breakwater Docks & Container Yard', img: './assets/images/breakwater_docks_card.jpg' },
+  { id: 'SUNFIELD', title: 'Sunfield Airstrip & Gator Mist Bayou', img: './assets/images/sunfield_bayou_card.jpg' },
+  { id: 'CORAL KEYS', title: 'Coral Keys & Headland Lighthouse', img: './assets/images/coral_lighthouse_card.jpg' },
 ];
 
 export const DISCOVERABLE_LOCATIONS = [
@@ -20,6 +30,7 @@ export const DISCOVERABLE_LOCATIONS = [
   { id: 'garage.main', name: "Sal's Auto Works", kind: 'garage', district: 'MARINA CRESCENT', reward: 0, x: -45, z: 2 },
   { id: 'airstrip.sunfield', name: 'Sunfield Airstrip', kind: 'airstrip', district: 'SUNFIELD', reward: 150, x: 90, z: 94 },
   { id: 'landmark.marina-pier', name: 'Marina Pier', kind: 'landmark', district: 'MARINA CRESCENT', reward: 150, x: -128, z: -20 },
+  { id: 'landmark.pier-wheel', name: 'Mirage Pier Wheel', kind: 'landmark', district: 'MARINA CRESCENT', reward: 175, x: -133, z: -24 },
   { id: 'landmark.sunset-club', name: 'Sunset Strip Club', kind: 'landmark', district: 'OLD LANTERN', reward: 150, x: -30, z: -60 },
   { id: 'landmark.tech-hub', name: 'Mirage Tech Hub', kind: 'landmark', district: 'GLASSLINE', reward: 150, x: 92, z: -76 },
   { id: 'landmark.pelican-sandbar', name: 'Pelican Sandbar Beacon', kind: 'landmark', district: 'CORAL KEYS', reward: 200, x: -196, z: 36 },
@@ -45,6 +56,8 @@ export class MapSystem {
       'garage.main',
     ]);
     this.gpsRoute = null; // { x, z, label }
+    this.legendOpen = false;
+    this._boundLegendToggle = () => this.toggleLegend();
     this.cursor = { x: 0, z: 0 };
     this.layerFilters = {
       safehouses: true,
@@ -52,6 +65,12 @@ export class MapSystem {
       ramps: true,
       payphones: true,
       contraband: true,
+      services: true,
+    };
+    this.quickPins = {
+      tapes: true,
+      convoy: true,
+      landmarks: true,
     };
 
     this._boundWheel = this._onWheel.bind(this);
@@ -79,6 +98,35 @@ export class MapSystem {
     return this.setLayerVisible(layer, !this.layerFilters[layer]);
   }
 
+  toggleQuickPin(key) {
+    if (!Object.prototype.hasOwnProperty.call(this.quickPins, key)) return false;
+    this.quickPins[key] = !this.quickPins[key];
+    this.syncFilterButtons();
+    if (this.isVisible()) this.draw();
+    return this.quickPins[key];
+  }
+
+  gpsNearestTape() {
+    const pins = this.app?.cassetteHunt?.getRemainingPins?.() || [];
+    if (!pins.length) {
+      this.app?.hud?.toast?.('ALL 1985 TAPES COLLECTED!');
+      return null;
+    }
+    const focus = this.app?.getFocusPosition?.() || { x: 0, z: 0 };
+    let best = pins[0];
+    let bestD = Infinity;
+    for (const p of pins) {
+      const d = Math.hypot(p.x - focus.x, p.z - focus.z);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    this.setGpsRoute(best.x, best.z, best.title);
+    this.app?.hud?.toast?.(`NEAREST TAPE · ${best.title.toUpperCase()}`);
+    return best;
+  }
+
   syncFilterButtons() {
     if (typeof document === 'undefined') return;
     const container = this.app?.ui?.mapFilters || document.getElementById('map-filters');
@@ -90,6 +138,30 @@ export class MapSystem {
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+    const quickBar = document.getElementById('map-quick-filters');
+    if (quickBar) {
+      for (const btn of quickBar.querySelectorAll('[data-quick-pin]')) {
+        const key = btn.dataset?.quickPin;
+        if (!key || !Object.prototype.hasOwnProperty.call(this.quickPins, key)) continue;
+        const active = Boolean(this.quickPins[key]);
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+  }
+
+  toggleLegend(force = null) {
+    this.legendOpen = typeof force === 'boolean' ? force : !this.legendOpen;
+    if (typeof document !== 'undefined') {
+      const el = document.getElementById('map-legend');
+      const btn = document.getElementById('map-legend-toggle');
+      if (el) el.classList.toggle('hidden', !this.legendOpen);
+      if (btn) {
+        btn.classList.toggle('active', this.legendOpen);
+        btn.setAttribute('aria-expanded', String(this.legendOpen));
+      }
+    }
+    return this.legendOpen;
   }
 
   _install() {
@@ -99,6 +171,9 @@ export class MapSystem {
     this.canvas.addEventListener('mouseup', this._boundMouseUp);
     this.canvas.addEventListener('mouseleave', this._boundMouseUp);
     window.addEventListener('keydown', this._boundKeyDown);
+    if (typeof document !== 'undefined') {
+      document.getElementById('map-legend-toggle')?.addEventListener('click', this._boundLegendToggle);
+    }
   }
 
   uninstall() {
@@ -108,6 +183,9 @@ export class MapSystem {
     this.canvas.removeEventListener('mouseup', this._boundMouseUp);
     this.canvas.removeEventListener('mouseleave', this._boundMouseUp);
     window.removeEventListener('keydown', this._boundKeyDown);
+    if (typeof document !== 'undefined') {
+      document.getElementById('map-legend-toggle')?.removeEventListener('click', this._boundLegendToggle);
+    }
   }
 
   discoverLocation(id) {
@@ -338,6 +416,31 @@ export class MapSystem {
     this.draw();
   }
 
+  _findNearestPin(wx, wz, maxDist = 11) {
+    const candidates = [
+      { x: VAULT_HEIST_ANCHOR.x, z: VAULT_HEIST_ANCHOR.z, label: VAULT_HEIST_ANCHOR.title },
+      ...PAY_N_SPRAY_BAYS.map((b) => ({ x: b.x, z: b.z, label: b.name })),
+      ...SPEED_RADAR_TRAPS.map((t) => ({ x: t.x, z: t.z, label: t.name })),
+      ...SIDE_GIG_HUBS.map((h) => ({ x: h.x, z: h.z, label: h.label })),
+      ...STREET_RACE_CIRCUITS.map((c) => ({ x: c.waypoints[0].x, z: c.waypoints[0].z, label: c.title })),
+      ...AIR_SEA_RACE_DEFS.map((r) => ({ x: r.kind === 'air' ? 96 : -148, z: r.kind === 'air' ? 92 : 22, label: r.title })),
+      ...NITRO_BOOST_PADS.map((p) => ({ x: p.x, z: p.z, label: `${p.label} Boost Pad` })),
+      ...JUICE_KIOSKS.map((k) => ({ x: k.x, z: k.z, label: k.label })),
+      ...CAR_WASH_BAYS.map((w) => ({ x: w.x, z: w.z, label: w.label })),
+      { x: -158, z: -56, label: 'Coral Keys Lighthouse' },
+    ];
+    let best = null;
+    let bestD = maxDist;
+    for (const c of candidates) {
+      const d = Math.hypot(c.x - wx, c.z - wz);
+      if (d <= bestD) {
+        best = c;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
   _onMouseUp(e) {
     if (this.isDragging && !this.dragMoved && e && e.type === 'mouseup') {
       const rect = this.canvas.getBoundingClientRect();
@@ -350,8 +453,14 @@ export class MapSystem {
         this.clearGpsDestination();
         if (this.app?.hud) this.app.hud.toast('GPS WAYPOINT CLEARED');
       } else {
-        this.setGpsDestination(world.x, world.y);
-        if (this.app?.hud) this.app.hud.toast('GPS ROUTE SET');
+        const snapped = this.layerFilters.services ? this._findNearestPin(world.x, world.y, 11) : null;
+        if (snapped) {
+          this.setGpsDestination(snapped.x, snapped.z, snapped.label);
+          if (this.app?.hud) this.app.hud.toast(`GPS ROUTE · ${snapped.label.toUpperCase()}`);
+        } else {
+          this.setGpsDestination(world.x, world.y);
+          if (this.app?.hud) this.app.hud.toast('GPS ROUTE SET');
+        }
       }
     }
     this.isDragging = false;
@@ -632,6 +741,203 @@ export class MapSystem {
         ctx.moveTo(sx - arm, sy); ctx.lineTo(sx + arm, sy);
         ctx.moveTo(sx, sy - arm); ctx.lineTo(sx, sy + arm);
         ctx.stroke();
+      }
+    }
+
+    // Pay 'n' Spray bays, Speed Radar Traps, Side Gigs, Street Races, and Vault Heist
+    if (this.layerFilters.services) {
+      for (const bay of PAY_N_SPRAY_BAYS) {
+        const sx = toScreenX(bay.x);
+        const sy = toScreenY(bay.z);
+        const sz = 5.5 * scale;
+        ctx.fillStyle = '#00d8f0';
+        ctx.fillRect(sx - sz, sy - sz, sz * 2, sz * 2);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2 * scale;
+        ctx.strokeRect(sx - sz, sy - sz, sz * 2, sz * 2);
+        ctx.fillStyle = '#a5f3fc';
+        ctx.font = `9px 'DM Mono',monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText('SPRAY', sx, sy - 9 * scale);
+      }
+
+      for (const trap of SPEED_RADAR_TRAPS) {
+        const sx = toScreenX(trap.x);
+        const sy = toScreenY(trap.z);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2 * scale;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4.5 * scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      for (const hub of SIDE_GIG_HUBS) {
+        const sx = toScreenX(hub.x);
+        const sy = toScreenY(hub.z);
+        ctx.fillStyle = hub.color;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4.5 * scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1 * scale;
+        ctx.stroke();
+      }
+
+      for (const circuit of STREET_RACE_CIRCUITS) {
+        const start = circuit.waypoints[0];
+        if (!start) continue;
+        const sx = toScreenX(start.x);
+        const sy = toScreenY(start.z);
+        const rad = 5.5 * scale;
+        ctx.fillStyle = `#${circuit.color.toString(16).padStart(6, '0')}`;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - rad);
+        ctx.lineTo(sx + rad, sy);
+        ctx.lineTo(sx, sy + rad);
+        ctx.lineTo(sx - rad, sy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1 * scale;
+        ctx.stroke();
+      }
+
+      // Ocean Mirage Vault Heist anchor
+      {
+        const hx = toScreenX(VAULT_HEIST_ANCHOR.x);
+        const hy = toScreenY(VAULT_HEIST_ANCHOR.z);
+        ctx.fillStyle = '#ff3fa4';
+        ctx.beginPath();
+        ctx.arc(hx, hy, 6.5 * scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2 * scale;
+        ctx.stroke();
+        ctx.fillStyle = '#fbcfe8';
+        ctx.font = `10px 'DM Mono',monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText('HEIST', hx, hy - 10 * scale);
+      }
+
+      // Air & Sea Race challenge start triangles
+      for (const r of AIR_SEA_RACE_DEFS) {
+        const ax = toScreenX(r.kind === 'air' ? 96 : -148);
+        const ay = toScreenY(r.kind === 'air' ? 92 : 22);
+        const rad = 5.8 * scale;
+        ctx.fillStyle = r.kind === 'air' ? '#00d8f0' : '#2dd4bf';
+        ctx.beginPath();
+        ctx.moveTo(ax, ay - rad);
+        ctx.lineTo(ax + rad, ay + rad * 0.8);
+        ctx.lineTo(ax - rad, ay + rad * 0.8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1 * scale;
+        ctx.stroke();
+      }
+
+      // Nitro Boost Pads (cyan diamonds)
+      for (const p of NITRO_BOOST_PADS) {
+        const px = toScreenX(p.x);
+        const py = toScreenY(p.z);
+        const rad = 4.0 * scale;
+        ctx.fillStyle = '#00f0ff';
+        ctx.beginPath();
+        ctx.moveTo(px, py - rad);
+        ctx.lineTo(px + rad, py);
+        ctx.lineTo(px, py + rad);
+        ctx.lineTo(px - rad, py);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Beach Juice Kiosks (emerald dots)
+      for (const k of JUICE_KIOSKS) {
+        const kx = toScreenX(k.x);
+        const ky = toScreenY(k.z);
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath();
+        ctx.arc(kx, ky, 4.0 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Sunset Car Wash & Coral Keys Lighthouse (gated by quickPins.landmarks)
+      if (this.quickPins.landmarks !== false) {
+        for (const w of CAR_WASH_BAYS) {
+          const wx = toScreenX(w.x);
+          const wy = toScreenY(w.z);
+          const s = 4.6 * scale;
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(wx - s, wy - s, s * 2, s * 2);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.1 * scale;
+          ctx.strokeRect(wx - s, wy - s, s * 2, s * 2);
+        }
+
+        const lx = toScreenX(-158);
+        const ly = toScreenY(-56);
+        const r = 6.0 * scale;
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.moveTo(lx, ly - r);
+        ctx.lineTo(lx + r, ly);
+        ctx.lineTo(lx, ly + r);
+        ctx.lineTo(lx - r, ly);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.2 * scale;
+        ctx.stroke();
+      }
+
+      // Uncollected 1985 Cassette Tapes (neon pink pips)
+      if (this.quickPins.tapes !== false) {
+        const tapes = this.app?.cassetteHunt?.getRemainingPins?.() || [];
+        for (const t of tapes) {
+          const tx = toScreenX(t.x);
+          const ty = toScreenY(t.z);
+          ctx.fillStyle = '#ff4fa3';
+          ctx.fillRect(tx - 3.2 * scale, ty - 2.2 * scale, 6.4 * scale, 4.4 * scale);
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 0.8 * scale;
+          ctx.strokeRect(tx - 3.2 * scale, ty - 2.2 * scale, 6.4 * scale, 4.4 * scale);
+        }
+      }
+
+      // Roaming Gold Bounty Convoy
+      if (this.quickPins.convoy !== false) {
+        const convoyWp = this.app?.bountyConvoy?.getWaypoint?.();
+        if (convoyWp) {
+          const bx = toScreenX(convoyWp.x);
+          const by = toScreenY(convoyWp.z);
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 2.0 * scale;
+          ctx.beginPath();
+          ctx.arc(bx, by, 7.2 * scale, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.arc(bx, by, 3.6 * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Live dynamic street event pin
+      const evWp = this.app?.streetEventSystem?.getWaypoint?.();
+      if (evWp?.position) {
+        const ex = toScreenX(evWp.position.x);
+        const ey = toScreenY(evWp.position.z);
+        ctx.fillStyle = '#ffc857';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 6 * scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5 * scale;
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.font = `10px 'DM Mono',monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText('EVENT', ex, ey - 10 * scale);
       }
     }
 

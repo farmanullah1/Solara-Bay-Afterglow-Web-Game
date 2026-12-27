@@ -6,7 +6,11 @@ import {
   VALID_WINDOW_TINT_IDS,
   VALID_HORN_TONE_IDS,
   sanitizeWeaponMod,
+  sanitizeCharacterStyle,
+  sanitizeBoatStyle,
 } from '../data/economy/customization-catalog.js';
+import { sanitizeCareerStats, sanitizeMedals } from '../gameplay/CareerSystem.js';
+import { sanitizeSafehouseDecor } from '../data/economy/safehouse-decor-catalog.js';
 
 export const CURRENT_SAVE_SCHEMA_VERSION = 3;
 export const SAVE_SLOTS = Object.freeze(['autosave', 'slot1', 'slot2', 'slot3']);
@@ -468,6 +472,11 @@ export function validateSaveData(raw) {
     vehiclePlates: sanitizeVehiclePlates(migrated.vehiclePlates),
     vehicleStyles: sanitizeVehicleStyles(migrated.vehicleStyles),
     weaponMods: sanitizeWeaponMods(migrated.weaponMods),
+    characterStyle: sanitizeCharacterStyle(migrated.characterStyle),
+    boatStyle: sanitizeBoatStyle(migrated.boatStyle),
+    careerStats: sanitizeCareerStats(migrated.careerStats),
+    medals: sanitizeMedals(migrated.medals),
+    safehouseDecor: sanitizeSafehouseDecor(migrated.safehouseDecor),
     dynoRecords: sanitizeDynoRecords(migrated.dynoRecords),
     onboardingSeen: Boolean(migrated.onboardingSeen),
     bribeCooldownUntil: clampNum(migrated.bribeCooldownUntil, 0, 9999999999999, 0),

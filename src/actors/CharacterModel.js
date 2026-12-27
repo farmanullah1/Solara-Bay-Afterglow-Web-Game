@@ -1068,3 +1068,154 @@ export function outfitSaveRecord(outfitId) {
   return { outfitId: resolved.id };
 }
 
+const HAIR_COLOR_HEX = {
+  espresso: 0x2a2020,
+  midnight: 0x14161b,
+  chestnut: 0x5c3624,
+  sunlit: 0xc29b59,
+  silver: 0xb7c0cc,
+};
+
+const SHADES_HEX = {
+  aviators: { frame: 0xd9b366, lens: 0x16202e },
+  wayfarers: { frame: 0x111827, lens: 0x0a0f18 },
+  shutters: { frame: 0xec4899, lens: 0xf472b6 },
+};
+
+const HAT_HEX = {
+  fedora: 0xebe2d0,
+  visor: 0x00d8f0,
+  bucket: 0x4b5c49,
+  captain: 0xf4f6f9,
+};
+
+/**
+ * Applies 3D shades, hats, hairstyles, and hair colors to a humanoid rig.
+ * Reuses a dedicated accessory anchor on the head bone for zero memory leaks.
+ */
+export function applyCharacterStyle(group, style = {}) {
+  if (!group || !group.userData) return false;
+  const headPivot = group.userData.rig?.headPivot || group.userData.bones?.head;
+  if (!headPivot) return false;
+
+  const shadesId = SHADES_HEX[style.shadesId] ? style.shadesId : 'none';
+  const hatId = HAT_HEX[style.hatId] ? style.hatId : 'none';
+  const hairId = ['classic', 'slick-back', 'pompadour', 'waves', 'fade'].includes(style.hairId) ? style.hairId : 'classic';
+  const hairColorId = HAIR_COLOR_HEX[style.hairColorId] !== undefined ? style.hairColorId : 'espresso';
+
+  let anchor = headPivot.userData?.customAccessoryAnchor || null;
+  if (!anchor) {
+    anchor = new THREE.Group();
+    anchor.name = 'character_custom_accessories';
+    headPivot.add(anchor);
+    headPivot.userData = { ...(headPivot.userData || {}), customAccessoryAnchor: anchor };
+  }
+  while (anchor.children.length > 0) {
+    const child = anchor.children[0];
+    anchor.remove(child);
+    disposeObject3DResources(child);
+  }
+
+  // Hide built-in outfit shades when custom shades are selected or explicitly cleared
+  if (group.userData.outfitMeshes?.shadesGroup) {
+    group.userData.outfitMeshes.shadesGroup.visible = false;
+  }
+
+  // Custom Shades
+  if (shadesId !== 'none') {
+    const cfg = SHADES_HEX[shadesId];
+    const sg = new THREE.Group();
+    sg.name = `shades_${shadesId}`;
+    const frameMat = mat(cfg.frame, 0.25, 0.78);
+    const lensMat = mat(cfg.lens, 0.08, 0.65, { transparent: true, opacity: 0.92 });
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.015, 0.02), frameMat);
+    bridge.position.set(0, 0.145, 0.132);
+    sg.add(bridge);
+    for (const sx of [-0.056, 0.056]) {
+      const lens = new THREE.Mesh(
+        new THREE.BoxGeometry(shadesId === 'aviators' ? 0.072 : 0.066, shadesId === 'shutters' ? 0.044 : 0.04, 0.018),
+        lensMat,
+      );
+      lens.position.set(sx, 0.142, 0.134);
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.01, 0.02), frameMat);
+      rim.position.set(sx, 0.165, 0.134);
+      sg.add(lens, rim);
+    }
+    anchor.add(sg);
+  }
+
+  // Custom Hairstyle layer (sits around scalp crown; slightly compressed under hats)
+  const hairMat = mat(HAIR_COLOR_HEX[hairColorId], 0.84, 0.04);
+  if (hairId !== 'classic') {
+    const hg = new THREE.Group();
+    hg.name = `hair_${hairId}`;
+    if (hairId === 'slick-back') {
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 0.27), hairMat);
+      cap.position.set(0, 0.255, -0.025);
+      hg.add(cap);
+    } else if (hairId === 'pompadour') {
+      const wave = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.11, 0.22), hairMat);
+      wave.position.set(0, 0.285, 0.05);
+      wave.rotation.x = -0.25;
+      hg.add(wave);
+    } else if (hairId === 'waves') {
+      for (const sx of [-0.11, 0.11]) {
+        const side = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.21), hairMat);
+        side.position.set(sx, 0.16, -0.02);
+        hg.add(side);
+      }
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.17, 0.08), hairMat);
+      back.position.set(0, 0.15, -0.12);
+      hg.add(back);
+    } else if (hairId === 'fade') {
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.122, 0.05, 10), hairMat);
+      top.position.set(0, 0.255, 0);
+      hg.add(top);
+    }
+    if (hatId !== 'none') hg.scale.set(0.92, 0.6, 0.92);
+    anchor.add(hg);
+  }
+
+  // Custom Hat
+  if (hatId !== 'none') {
+    const hatColor = HAT_HEX[hatId];
+    const hGroup = new THREE.Group();
+    hGroup.name = `hat_${hatId}`;
+    const hMat = mat(hatColor, 0.68, 0.06);
+    if (hatId === 'fedora') {
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.23, 0.018, 16), hMat);
+      brim.position.set(0, 0.26, 0);
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.11, 14), hMat);
+      crown.position.set(0, 0.315, -0.005);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.132, 0.022, 14), mat(0x1f2937, 0.6, 0.1));
+      band.position.set(0, 0.275, -0.005);
+      hGroup.add(brim, crown, band);
+    } else if (hatId === 'visor') {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.042, 14, 1, true), hMat);
+      band.position.set(0, 0.23, 0);
+      const bill = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.014, 0.14), hMat);
+      bill.position.set(0, 0.215, 0.145);
+      bill.rotation.x = 0.14;
+      hGroup.add(band, bill);
+    } else if (hatId === 'bucket') {
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.22, 0.055, 14), hMat);
+      brim.position.set(0, 0.255, 0);
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.145, 0.09, 14), hMat);
+      top.position.set(0, 0.31, 0);
+      hGroup.add(brim, top);
+    } else if (hatId === 'captain') {
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.13, 0.085, 14), hMat);
+      crown.position.set(0, 0.295, -0.01);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.016, 0.11), mat(0x111827, 0.3, 0.4));
+      visor.position.set(0, 0.245, 0.125);
+      const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.04, 0.018), mat(0xffc857, 0.25, 0.85));
+      emblem.position.set(0, 0.29, 0.135);
+      hGroup.add(crown, visor, emblem);
+    }
+    anchor.add(hGroup);
+  }
+
+  group.userData.characterStyle = { shadesId, hatId, hairId, hairColorId };
+  return true;
+}
+

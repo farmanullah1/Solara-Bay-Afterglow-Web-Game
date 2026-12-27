@@ -1,6 +1,7 @@
 import js from '@eslint/js';
 import globals from 'globals';
 import importPlugin from 'eslint-plugin-import';
+import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
 
 export default [
   {
@@ -27,4 +28,5 @@ export default [
       'import/no-cycle': 'error',
     },
   },
+  firebaseRulesPlugin.configs['flat/recommended'],
 ];

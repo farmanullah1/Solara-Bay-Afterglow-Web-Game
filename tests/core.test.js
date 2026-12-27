@@ -3662,6 +3662,7 @@ test('MapSystem layerFilters toggle, AudioManager radio metadata, and EventBus c
       ramps: true,
       payphones: true,
       contraband: true,
+      services: true,
     });
     assert.equal(ms.toggleLayer('payphones'), false);
     assert.equal(ms.layerFilters.payphones, false);

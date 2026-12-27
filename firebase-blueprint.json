@@ -1,0 +1,113 @@
+{
+  "entities": {
+    "CloudSaveSlot": {
+      "title": "CloudSaveSlot",
+      "description": "Owner-only cloud backup snapshot of a Palm Mirage local save slot (no PII stored).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the parent path userId.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slot": {
+          "type": "string",
+          "description": "Save slot identifier.",
+          "enum": ["autosave", "slot1", "slot2", "slot3"]
+        },
+        "schemaVersion": {
+          "type": "number",
+          "description": "Save schema version number."
+        },
+        "summaryCash": {
+          "type": "number",
+          "description": "Player cash balance snapshot for slot display."
+        },
+        "summaryDistrict": {
+          "type": "string",
+          "description": "Last saved district name.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "summaryMedals": {
+          "type": "number",
+          "description": "Total career medals unlocked."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Compact native map snapshot of sanitized game save fields."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cloud slot was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cloud slot was last updated."
+        }
+      },
+      "required": ["ownerId", "slot", "schemaVersion", "summaryCash", "summaryDistrict", "summaryMedals", "payload", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Publicly readable competitive score record with zero PII, writable only by its authenticated owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "boardId": {
+          "type": "string",
+          "description": "Leaderboard identifier matching parent path boardId.",
+          "enum": ["dyno-quarter-mile", "career-earnings", "stunt-master", "drift-king"]
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Short public gamer handle (no email or phone).",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-\\. ]+$"
+        },
+        "score": {
+          "type": "number",
+          "description": "Validated finite leaderboard metric value."
+        },
+        "vehicleOrStyle": {
+          "type": "string",
+          "description": "Optional ride or style label.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on entry creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on latest personal best update."
+        }
+      },
+      "required": ["ownerId", "boardId", "displayName", "score", "vehicleOrStyle", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/saves/{slotId}": {
+      "schema": { "$ref": "#/entities/CloudSaveSlot" },
+      "description": "Private owner-only cloud backup slots for Palm Mirage save state."
+    },
+    "/leaderboards/{boardId}/entries/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Publicly readable top-25 global leaderboards, writable only by each entry's verified owner."
+    }
+  }
+}

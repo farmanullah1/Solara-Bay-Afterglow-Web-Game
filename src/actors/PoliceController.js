@@ -510,6 +510,9 @@ export class PoliceController {
     this._chopperSpotGoal = new THREE.Vector3();
     this._chopperBeamDir = new THREE.Vector3();
     this._chopperUpAxis = new THREE.Vector3(0, -1, 0);
+    this.spikeStrips = [];
+    this.roadblockFlares = [];
+    this._lastRoadblockEmitCount = 0;
   }
 
   attachChopper(mesh, scene = null) {
@@ -565,12 +568,111 @@ export class PoliceController {
       if (unit.state === 'idle' || unit.state === 'cooldown') {
         unit.spawnNear(aheadPos, negDir, 'roadblock');
         unit.mesh.position.copy(aheadPos);
-        unit.mesh.rotation.y = Math.atan2(pos.x - aheadPos.x, pos.z - aheadPos.z) + Math.PI * 0.5;
+        const roadYaw = Math.atan2(pos.x - aheadPos.x, pos.z - aheadPos.z) + Math.PI * 0.5;
+        unit.mesh.rotation.y = roadYaw;
         this.roadblockUnits++;
+        this._spawnRoadblockProps(aheadPos, roadYaw, Boolean(this._includeSpikeStrips));
+        eventBus.emit('pursuit:roadblock', {
+          active: true,
+          count: this.roadblockUnits,
+        });
         return true;
       }
     }
     return false;
+  }
+
+  _spawnRoadblockProps(centerPos, roadYaw, withSpikeStrip = false) {
+    const scene = this.app?.renderer?.scene || this.units[0]?.mesh?.parent || null;
+    if (!scene) return;
+    // Flashing red barricade flares flanking the cruiser
+    const flareGeo = new THREE.SphereGeometry(0.16, 6, 5);
+    const flareMat = new THREE.MeshBasicMaterial({ color: 0xff2b4a });
+    for (const side of [-3.4, 3.4]) {
+      if (this.roadblockFlares.length >= 12) break;
+      const fx = centerPos.x + Math.cos(roadYaw) * side;
+      const fz = centerPos.z - Math.sin(roadYaw) * side;
+      const flare = new THREE.Mesh(flareGeo, flareMat);
+      flare.name = 'roadblock_flare';
+      flare.position.set(fx, 0.16, fz);
+      scene.add(flare);
+      this.roadblockFlares.push(flare);
+    }
+
+    // Lane-spanning spike strip at heat 4+ (up to 3 active strips)
+    if (withSpikeStrip && this.spikeStrips.length < 3) {
+      const stripGroup = new THREE.Group();
+      stripGroup.name = 'police_spike_strip';
+      const base = new THREE.Mesh(
+        new THREE.BoxGeometry(6.8, 0.08, 0.52),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7, metalness: 0.4 }),
+      );
+      base.position.y = 0.04;
+      stripGroup.add(base);
+      const spikeGeo = new THREE.ConeGeometry(0.06, 0.18, 4);
+      const spikeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.9 });
+      for (let s = -2.8; s <= 2.8; s += 0.7) {
+        const sp = new THREE.Mesh(spikeGeo, spikeMat);
+        sp.position.set(s, 0.14, 0);
+        stripGroup.add(sp);
+      }
+      const offsetX = centerPos.x + Math.cos(roadYaw) * 5.2;
+      const offsetZ = centerPos.z - Math.sin(roadYaw) * 5.2;
+      stripGroup.position.set(offsetX, 0, offsetZ);
+      stripGroup.rotation.y = roadYaw;
+      scene.add(stripGroup);
+      this.spikeStrips.push({
+        mesh: stripGroup,
+        x: offsetX,
+        z: offsetZ,
+        yaw: roadYaw,
+        halfLength: 3.4,
+        halfWidth: 0.6,
+        triggered: false,
+      });
+    }
+  }
+
+  checkSpikeStripHit(pos, radius = 1.2) {
+    if (!pos || this.spikeStrips.length === 0) return false;
+    for (let i = 0; i < this.spikeStrips.length; i++) {
+      const st = this.spikeStrips[i];
+      if (st.triggered) continue;
+      const dx = (pos.x || 0) - st.x;
+      const dz = (pos.z || 0) - st.z;
+      const cos = Math.cos(-st.yaw);
+      const sin = Math.sin(-st.yaw);
+      const lx = dx * cos - dz * sin;
+      const lz = dx * sin + dz * cos;
+      if (Math.abs(lx) <= st.halfLength + radius && Math.abs(lz) <= st.halfWidth + radius * 0.6) {
+        st.triggered = true;
+        if (st.mesh) st.mesh.visible = false;
+        eventBus.emit('pursuit:spikeStrip', { hit: true, durationSec: 12 });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _clearRoadblockProps() {
+    for (let i = 0; i < this.roadblockFlares.length; i++) {
+      const fl = this.roadblockFlares[i];
+      fl.parent?.remove?.(fl);
+      fl.geometry?.dispose?.();
+      fl.material?.dispose?.();
+    }
+    this.roadblockFlares = [];
+    for (let i = 0; i < this.spikeStrips.length; i++) {
+      const st = this.spikeStrips[i];
+      if (st.mesh) {
+        st.mesh.parent?.remove?.(st.mesh);
+        st.mesh.traverse?.((c) => {
+          c.geometry?.dispose?.();
+          c.material?.dispose?.();
+        });
+      }
+    }
+    this.spikeStrips = [];
   }
 
   /**
@@ -668,8 +770,10 @@ export class PoliceController {
       this.backupTimer = 0;
     }
 
-    // Performance-aware roadblocks at Heat 4+
-    if (heatLevel >= 4 && this.roadblockUnits < tierInfo.maxRoadblocks && searchPos) {
+    // Performance-aware roadblocks at Heat 3+ and spike strips at Heat 4+
+    this._includeSpikeStrips = heatLevel >= 4;
+    const minRoadblocks = heatLevel >= 3 ? Math.max(1, tierInfo.maxRoadblocks) : 0;
+    if (heatLevel >= 3 && this.roadblockUnits < minRoadblocks && searchPos) {
       const roadDir = playerVel && playerVel.lengthSq() > 0.5
         ? this._roadDir.copy(playerVel).normalize()
         : this._roadDir.set(0, 0, 1);
@@ -878,6 +982,7 @@ export class PoliceController {
     this.backupTimer = 0;
     this.chopperActive = false;
     this.spotlightLocked = false;
+    this._clearRoadblockProps();
     if (this.chopper) this.chopper.visible = false;
     if (this.chopperPool) this.chopperPool.visible = false;
     if (this._lastSpotlightLocked) {

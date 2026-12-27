@@ -241,7 +241,7 @@ export class RaycastVehicleController {
 
     // Derive chassis roll from lateral load transfer damped by anti-roll stiffness
     const antiRollDamp = 1 / (1 + s.antiRollStiffness * 0.035);
-    const steerRoll = state.steer * (Math.abs(state.velocity) / Math.max(1, this.def.maxSpeed || 40)) * s.maxRollRad * antiRollDamp;
+    const steerRoll = -state.steer * (Math.abs(state.velocity) / Math.max(1, this.def.maxSpeed || 40)) * s.maxRollRad * antiRollDamp;
     const targetRoll = clamp(steerRoll + lateralSpeed * 0.0075 * antiRollDamp, -s.maxRollRad, s.maxRollRad);
 
     return {

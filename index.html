@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#07111e" />
     <meta name="description" content="Palm Mirage · Vice 1985 — an open-world 1985 coastal action-adventure starring Marco 'Mako' Vargas." />
     <title>Palm Mirage · Vice 1985</title>
+    <link rel="preload" as="image" href="./assets/images/solara_hero_art_1797420111256.jpg" />
     <style>:root{--start-image:url("./assets/images/solara_hero_art_1797420111256.jpg")}</style>
     <link rel="icon" type="image/svg+xml" href="./assets/solara-mark.svg" />
   </head>
@@ -13,13 +14,14 @@
     <div id="game-shell">
       <canvas id="game-canvas" aria-label="Palm Mirage 3D game view"></canvas>
       <div id="vignette"></div>
+      <div id="waypoints-3d-layer" class="waypoints-3d-layer" aria-hidden="true"></div>
       <div id="interior-fade" class="interior-fade" aria-hidden="true"></div>
       <header class="topbar">
         <div class="brand-lockup">
           <img src="./assets/solara-mark.svg" alt="Palm Mirage" class="brand-mark" />
           <div><span class="brand-name">PALM MIRAGE</span><span class="brand-sub">VICE / 1985</span></div>
         </div>
-        <div class="top-actions"><span id="clock-readout" class="tabular-nums">19:42</span><span class="meta-sep">·</span><span id="district-label">OCEAN MIRAGE STRIP</span><button id="phone-button" class="icon-button phone-btn" aria-label="Brick Cell Phone" title="Brick Cell Phone (N)">☎</button><button id="pause-button" class="icon-button" aria-label="Pause game" title="Pause (Esc)">Ⅱ</button></div>
+        <div class="top-actions"><span id="clock-readout" class="tabular-nums">19:42</span><span class="meta-sep">·</span><span id="district-label">OCEAN MIRAGE STRIP</span><button id="career-header-button" class="icon-button career-header-btn" aria-label="Career, Style and Cloud" title="Career, Style & Cloud (C)">★</button><button id="phone-button" class="icon-button phone-btn" aria-label="Brick Cell Phone" title="Brick Cell Phone (N)">☎</button><button id="pause-button" class="icon-button" aria-label="Pause game" title="Pause (Esc)">Ⅱ</button></div>
       </header>
 
       <section class="hud-left" aria-live="polite">
@@ -32,13 +34,21 @@
       </section>
 
       <aside class="hud-right">
-        <div class="minimap-frame" id="minimap-frame" role="button" tabindex="0" aria-label="Minimap zoom control. Click or press Numpad Plus to zoom." title="Click or press [Numpad+] to zoom minimap"><canvas id="minimap" width="220" height="220"></canvas><span id="minimap-zoom-badge" class="minimap-zoom-badge">1.0×</span></div>
+        <div class="minimap-frame" id="minimap-frame" role="button" tabindex="0" aria-label="Minimap zoom control. Click or press Numpad Plus to zoom." title="Click or press [Numpad+] to zoom minimap"><canvas id="minimap" width="220" height="220"></canvas><span id="minimap-zoom-badge" class="minimap-zoom-badge">1.0×</span><button id="btn-minimap-mode" class="minimap-mode-btn" type="button" title="Toggle Heading-Up / North-Up minimap" aria-label="Toggle minimap orientation">HDG</button></div>
         <div class="district-chip"><span id="map-district">MARINA DISTRICT</span></div>
         <div id="minimap-legend" class="minimap-legend" role="note" aria-label="Minimap legend">
           <span class="minimap-legend-item"><i class="mm-sym mm-payphone" aria-hidden="true"></i>Payphone</span>
           <span class="minimap-legend-item"><i class="mm-sym mm-vault" aria-hidden="true"></i>Vault</span>
           <span class="minimap-legend-item"><i class="mm-sym mm-mission" aria-hidden="true"></i>Mission</span>
           <span class="minimap-legend-item"><i class="mm-sym mm-police" aria-hidden="true"></i>Police</span>
+          <span class="minimap-legend-item"><i class="mm-sym mm-spray" aria-hidden="true"></i>Spray</span>
+          <span class="minimap-legend-item"><i class="mm-sym mm-heist" aria-hidden="true"></i>Heist</span>
+          <span class="minimap-legend-item"><i class="mm-sym mm-pad" aria-hidden="true"></i>Boost</span>
+          <span class="minimap-legend-item"><i class="mm-sym mm-juice" aria-hidden="true"></i>Juice</span>
+          <span class="minimap-legend-item"><i class="mm-sym mm-wash" aria-hidden="true"></i>Wash</span>
+          <span class="minimap-legend-item"><i class="mm-sym mm-lighthouse" aria-hidden="true"></i>Light</span>
+          <span class="minimap-legend-item"><i class="mm-sym mm-tape" aria-hidden="true"></i>Tape</span>
+          <span class="minimap-legend-item"><i class="mm-sym mm-convoy" aria-hidden="true"></i>Convoy</span>
         </div>
       </aside>
 
@@ -51,10 +61,21 @@
       </div>
 
       <div class="hud-bottom-right">
-        <div class="hud-status-row"><span id="radio-badge" class="radio-badge hidden">RADIO · OFF</span><span id="law-badge" class="law-badge hidden">CLEAR</span></div>
+        <div id="convoy-hud-bar" class="convoy-hud-bar hidden" aria-live="polite">
+          <span id="convoy-hud-text" class="convoy-hud-text">GOLD CONVOY · 100%</span>
+          <div class="convoy-hud-track"><span id="convoy-hud-fill"></span></div>
+        </div>
+        <div id="drift-combo-gauge" class="drift-combo-gauge hidden" aria-live="polite">
+          <span class="drift-combo-label">DRIFT</span>
+          <strong id="drift-combo-mult" class="drift-combo-mult tabular-nums">×1.0</strong>
+          <span id="drift-combo-dist" class="drift-combo-dist tabular-nums">0M</span>
+          <div class="drift-combo-track"><span id="drift-combo-fill"></span></div>
+        </div>
+        <div class="hud-status-row"><span id="radio-eq" class="radio-eq hidden" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="radio-badge" class="radio-badge hidden">RADIO · OFF</span><span id="law-badge" class="law-badge hidden">CLEAR</span></div>
         <div class="wanted-row" id="wanted-row" aria-label="Wanted level"><span class="wanted-label">HEAT</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span><span class="star">☆</span></div>
         <div id="wanted-search-bar" class="wanted-search-bar hidden"><span id="wanted-search-fill"></span></div>
-        <div class="vehicle-readout"><span id="vehicle-state">ON FOOT</span><strong id="speed-value" class="tabular-nums">0</strong><span class="speed-unit">KM/H</span><span id="gear-value" class="gear-value">G1</span><div class="boost-bar"><div id="boost-fill" class="boost-fill"></div></div></div>
+        <div id="shift-light-bar" class="shift-light-bar hidden" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="vehicle-readout"><span id="vehicle-state">ON FOOT</span><strong id="speed-value" class="tabular-nums">0</strong><span id="speed-unit" class="speed-unit">KM/H</span><span id="gear-value" class="gear-value">G1</span><div class="boost-bar"><div id="boost-fill" class="boost-fill"></div></div></div>
       </div>
 
       <div id="interaction-prompt" class="interaction-prompt hidden"><kbd>F</kbd><span>ENTER VEHICLE</span></div>
@@ -98,6 +119,7 @@
       <div id="combat-tip" class="combat-tip hidden" role="status" aria-live="polite"></div>
       <div id="combat-feedback" class="combat-feedback hidden" aria-hidden="true"></div>
       <div id="damage-numbers" class="damage-numbers"></div>
+      <div id="cash-popup-layer" class="cash-popup-layer" aria-hidden="true"></div>
 
       <!-- Radial Weapon & Healing Wheel -->
       <div id="weapon-wheel" class="weapon-wheel hidden" role="dialog" aria-label="Weapon and Gear Wheel">
@@ -137,12 +159,19 @@
               <button class="filter-chip active" data-map-layer="ramps" type="button" aria-pressed="true">STUNT RAMPS</button>
               <button class="filter-chip active" data-map-layer="payphones" type="button" aria-pressed="true">PAYPHONES</button>
               <button class="filter-chip active" data-map-layer="contraband" type="button" aria-pressed="true">CONTRABAND</button>
+              <button class="filter-chip active" data-map-layer="services" type="button" aria-pressed="true">SERVICES &amp; JOBS</button>
+            </div>
+            <div id="map-quick-filters" class="map-filters map-quick-filters" role="group" aria-label="Quick map trackers">
+              <button class="filter-chip active" data-quick-pin="tapes" type="button" aria-pressed="true">TAPES</button>
+              <button class="filter-chip active" data-quick-pin="convoy" type="button" aria-pressed="true">CONVOY</button>
+              <button class="filter-chip active" data-quick-pin="landmarks" type="button" aria-pressed="true">WASH &amp; LIGHT</button>
+              <button id="btn-map-nearest-tape" class="filter-chip tape-gps-btn" type="button">GPS NEAREST TAPE</button>
             </div>
           </div>
           <div class="map-body">
             <div class="map-canvas-wrap">
               <canvas id="map-canvas" width="760" height="540" tabindex="0" aria-label="Interactive city map"></canvas>
-              <div class="map-legend">
+              <div id="map-legend" class="map-legend hidden" role="region" aria-label="Map legend">
                 <div class="legend-item"><span class="legend-dot player"></span><span>You</span></div>
                 <div class="legend-item"><span class="legend-dot gps"></span><span>GPS Route</span></div>
                 <div class="legend-item"><span class="legend-dot checkpoint"></span><span>Objective</span></div>
@@ -153,6 +182,14 @@
                 <div class="legend-item"><span class="legend-shape triangle"></span><span>Stunt Ramp</span></div>
                 <div class="legend-item"><span class="legend-shape diamond"></span><span>Payphone</span></div>
                 <div class="legend-item"><span class="legend-shape star"></span><span>Contraband</span></div>
+                <div class="legend-item"><span class="legend-dot spray"></span><span>Pay 'n' Spray</span></div>
+                <div class="legend-item"><span class="legend-dot trap"></span><span>Speed Trap</span></div>
+                <div class="legend-item"><span class="legend-dot gig"></span><span>Side Gig</span></div>
+                <div class="legend-item"><span class="legend-shape race-dia"></span><span>Street Race</span></div>
+                <div class="legend-item"><span class="legend-dot heist"></span><span>Vault Heist</span></div>
+                <div class="legend-item"><span class="legend-shape airsea-tri"></span><span>Air / Sea Race</span></div>
+                <div class="legend-item"><span class="legend-dot pad"></span><span>Boost Pad</span></div>
+                <div class="legend-item"><span class="legend-dot juice"></span><span>Juice Bar</span></div>
               </div>
             </div>
             <aside id="map-journal-panel" class="map-journal-panel">
@@ -160,11 +197,12 @@
                 <span>DISCOVERY JOURNAL</span>
                 <span id="map-journal-summary" class="tabular-nums">2/9</span>
               </div>
-              <img id="map-journal-banner" class="journal-hero-img" src="./assets/images/marina_bay_card_1797420111667.jpg" alt="Palm Mirage District" referrerpolicy="no-referrer" />
+              <img id="map-journal-banner" class="journal-hero-img" src="./assets/images/marina_bay_card_1797420111667.jpg" alt="Palm Mirage District" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
               <div id="map-journal-list" class="map-journal-list"></div>
             </aside>
           </div>
           <div class="map-actions">
+            <button id="map-legend-toggle" class="shop-btn" type="button" aria-expanded="false">LEGEND</button>
             <button id="map-journal-toggle" class="shop-btn" type="button">JOURNAL (J)</button>
             <button id="map-center-button" class="shop-btn" type="button">CENTER (C)</button>
             <button id="map-clear-gps-button" class="shop-btn" type="button">CLEAR GPS</button>
@@ -182,7 +220,7 @@
             <div id="shop-cash" class="setting-value">$2,450</div>
           </div>
           <div id="shop-banner" class="shop-banner">
-            <img src="./assets/images/garage_showroom_banner_1797420114851.jpg" alt="Sal's Auto Works and Armory Showroom" referrerpolicy="no-referrer" />
+            <img src="./assets/images/garage_showroom_banner_1797420114851.jpg" alt="Sal's Auto Works and Armory Showroom" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
           </div>
           <div id="shop-dyno" class="shop-dyno hidden"></div>
           <div id="shop-turntable-hint" class="shop-turntable-hint">DRAG 3D VIEW TO ORBIT · HOVER ITEMS TO PREVIEW</div>
@@ -199,8 +237,14 @@
           <div class="settings-header">
             <div class="settings-title">SETTINGS</div>
           </div>
+          <div class="settings-tabs" role="tablist" aria-label="Settings categories">
+            <button class="settings-tab active" data-settings-tab-btn="graphics" type="button" role="tab" aria-selected="true">Graphics</button>
+            <button class="settings-tab" data-settings-tab-btn="audio" type="button" role="tab" aria-selected="false">Audio</button>
+            <button class="settings-tab" data-settings-tab-btn="controls" type="button" role="tab" aria-selected="false">Controls</button>
+            <button class="settings-tab" data-settings-tab-btn="save" type="button" role="tab" aria-selected="false">Save &amp; Info</button>
+          </div>
           <div class="settings-scroll">
-            <div class="settings-group">
+            <div class="settings-group" data-settings-tab="graphics">
               <div class="group-title">Graphics &amp; Quality</div>
               <div class="setting-row">
                 <span class="setting-label">Quality Preset</span>
@@ -292,7 +336,7 @@
                 </select>
               </div>
             </div>
-            <div class="settings-group">
+            <div class="settings-group" data-settings-tab="graphics">
               <div class="group-title">Post-Processing Effects</div>
               <div class="setting-row">
                 <span class="setting-label">SSAO</span>
@@ -343,8 +387,44 @@
                   <option value="crisp">Balanced Crisp</option>
                 </select>
               </div>
+              <div class="setting-row">
+                <span class="setting-label">Adaptive Resolution Scaling (Auto)</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-adaptive-scaling" checked /><span class="toggle-slider"></span></label>
+              </div>
             </div>
-            <div class="settings-group">
+            <div class="settings-group" data-settings-tab="graphics">
+              <div class="group-title">HUD &amp; Waypoints</div>
+              <div class="setting-row">
+                <span class="setting-label">HUD Accent Theme</span>
+                <select id="select-hud-theme" class="setting-select">
+                  <option value="sunset" selected>Vice Sunset</option>
+                  <option value="cyan">Ocean Cyan</option>
+                  <option value="mint">Miami Mint</option>
+                  <option value="amber">Amber CRT</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Crosshair Style</span>
+                <select id="select-crosshair-style" class="setting-select">
+                  <option value="cross" selected>Classic Cross</option>
+                  <option value="dot">Precision Dot</option>
+                  <option value="bracket">Tactical Bracket</option>
+                  <option value="chevron">Chevron Sight</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Speed &amp; Distance Units</span>
+                <select id="select-speed-unit" class="setting-select">
+                  <option value="kmh" selected>KM/H · Meters</option>
+                  <option value="mph">MPH · Feet / Miles</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Floating 3D Waypoints</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-waypoints-3d" checked /><span class="toggle-slider"></span></label>
+              </div>
+            </div>
+            <div class="settings-group" data-settings-tab="audio">
               <div class="group-title">Audio Mixer (8 Buses)</div>
             <div class="setting-row">
               <span class="setting-label">Master volume</span>
@@ -404,13 +484,14 @@
               <select id="select-radio-station" class="setting-select">
                 <option value="none">Off</option>
                 <option value="radio.wave-85">Wave 85 FM · Synth-Pop</option>
+                <option value="radio.neon-drive">Neon Drive 93.7 FM · Synthwave / Electro</option>
                 <option value="radio.sunset-shred">Sunset Shred 104 · Glam Metal</option>
                 <option value="radio.mirage-beat">Mirage Beat 98 · Hip-Hop</option>
                 <option value="radio.fuego-107">Fuego 107 FM · Latin Freestyle</option>
               </select>
             </div>
             </div>
-            <div class="settings-group">
+            <div class="settings-group" data-settings-tab="controls">
               <div class="group-title">Accessibility &amp; Subtitles</div>
               <div class="setting-row">
                 <span class="setting-label">Subtitles</span>
@@ -460,7 +541,7 @@
                 </select>
               </div>
             </div>
-            <div class="settings-group">
+            <div class="settings-group" data-settings-tab="controls">
               <div class="group-title">Camera</div>
               <div class="setting-row">
                 <span class="setting-label">Camera sensitivity</span>
@@ -494,7 +575,7 @@
                 </select>
               </div>
             </div>
-            <div class="settings-group">
+            <div class="settings-group" data-settings-tab="controls">
               <div class="group-title">Gamepad Calibration</div>
               <div class="setting-row">
                 <span class="setting-label">Controller Status</span>
@@ -511,7 +592,7 @@
                 <input type="range" id="slider-gamepad-sensitivity" min="25" max="250" step="5" value="100" />
               </div>
             </div>
-            <div class="settings-group">
+            <div class="settings-group" data-settings-tab="controls">
               <div class="group-title">Keyboard Bindings</div>
               <div id="keybindings-list" class="keybindings-list"></div>
               <div class="setting-row">
@@ -523,7 +604,7 @@
                 <div id="controls-cheat-sheet" class="controls-card" role="region" aria-label="Live keyboard and gamepad controls"></div>
               </div>
             </div>
-            <div class="settings-group">
+            <div class="settings-group" data-settings-tab="save">
               <div class="group-title">Difficulty</div>
               <div class="setting-row">
                 <span class="setting-label">Difficulty</span>
@@ -535,7 +616,7 @@
               </div>
               <div id="difficulty-lock-hint" class="micro-copy hidden">Locked during active mission, combat, or police heat.</div>
             </div>
-            <div class="settings-group">
+            <div class="settings-group" data-settings-tab="save">
               <div class="group-title">Save Slots &amp; Telemetry Diagnostics</div>
               <div class="setting-row">
                 <span class="setting-label">Active Save Slot</span>
@@ -604,17 +685,20 @@
           <h1>Hold the tape.</h1>
           <p>Palm Mirage stays hot while the VCR pauses.</p>
           <button id="resume-button" class="primary-button" type="button" data-autofocus><span>RESUME GAME</span><b>↗</b></button>
-          <button id="pause-phone-button" class="secondary-button" type="button">BRICK PHONE (N)</button>
-          <button id="pause-map-button" class="secondary-button" type="button">CITY MAP (M)</button>
-          <button id="pause-activities-button" class="secondary-button" type="button">SIDE ACTIVITIES</button>
-          <button id="pause-photo-button" class="secondary-button" type="button">PHOTO MODE (P)</button>
-          <button id="pause-gallery-button" class="secondary-button" type="button">SNAPSHOTS</button>
-          <button id="pause-settings-button" class="secondary-button" type="button">SETTINGS (/)</button>
-          <button id="save-button" class="secondary-button" type="button">SAVE PROGRESS</button>
-          <button id="pause-quickload-button" class="secondary-button" type="button">QUICK-LOAD LATEST</button>
-          <button id="pause-diag-button" class="secondary-button" type="button">EXPORT DIAGNOSTICS (JSON)</button>
+          <div class="pause-grid">
+            <button id="pause-phone-button" class="secondary-button" type="button">PHONE (N)</button>
+            <button id="pause-map-button" class="secondary-button" type="button">MAP (M)</button>
+            <button id="pause-activities-button" class="secondary-button" type="button">ACTIVITIES</button>
+            <button id="pause-career-button" class="secondary-button" type="button">CAREER (C)</button>
+            <button id="pause-photo-button" class="secondary-button" type="button">PHOTO (P)</button>
+            <button id="pause-gallery-button" class="secondary-button" type="button">SNAPSHOTS</button>
+            <button id="pause-settings-button" class="secondary-button" type="button">SETTINGS (/)</button>
+            <button id="save-button" class="secondary-button" type="button">SAVE</button>
+            <button id="pause-quickload-button" class="secondary-button" type="button">QUICK-LOAD</button>
+            <button id="pause-diag-button" class="secondary-button" type="button">DIAGNOSTICS</button>
+          </div>
           <div class="pause-controls-ref">
-            <span><kbd>WASD</kbd> MOVE</span><span><kbd>F</kbd> CAR</span><span><kbd>E</kbd> USE</span><span><kbd>N</kbd> PHONE</span><span><kbd>Q</kbd> WHEEL</span><span><kbd>CTRL</kbd> DODGE</span><span><kbd>G</kbd> COVER</span><span><kbd>M</kbd> MAP</span>
+            <span><kbd>WASD</kbd> MOVE</span><span><kbd>F</kbd> CAR</span><span><kbd>E</kbd> USE</span><span><kbd>N</kbd> PHONE</span><span><kbd>Q</kbd> WHEEL</span><span><kbd>M</kbd> MAP</span>
           </div>
           <div id="pause-hint" class="pause-hint">Press ESC to return to the streets.</div>
         </div>
@@ -625,9 +709,34 @@
           <div class="settings-header">
             <div class="settings-title">SIDE ACTIVITIES &amp; CONTRACTS</div>
           </div>
+          <div class="terminal-banner activities-banner">
+            <img src="./assets/images/activities_board_banner.jpg" alt="Palm Mirage coastal strip at dusk with parked sports coupe" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          </div>
           <div class="settings-scroll" id="activities-list"></div>
           <div class="settings-actions">
             <button id="activities-close-button" class="primary-button" type="button" data-autofocus><span>CLOSE</span><b>✕</b></button>
+          </div>
+        </div>
+      </section>
+
+      <section id="career-screen" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="Career, Style, and Cloud">
+        <div class="settings-card career-card">
+          <div class="settings-header terminal-header">
+            <div class="settings-title">CAREER, STYLE &amp; CLOUD</div>
+            <div id="career-cash" class="setting-value tabular-nums">$2,450</div>
+          </div>
+          <div class="terminal-banner career-banner">
+            <img src="./assets/images/career_lounge_banner.jpg" alt="Palm Mirage Penthouse Trophy Lounge and Showroom" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          </div>
+          <div class="terminal-tabs career-tabs" role="tablist" aria-label="Career sections">
+            <button id="career-tab-career" class="shop-btn active" type="button" role="tab" aria-selected="true">CAREER &amp; MEDALS</button>
+            <button id="career-tab-style" class="shop-btn" type="button" role="tab" aria-selected="false">AVATAR &amp; BOAT</button>
+            <button id="career-tab-safehouse" class="shop-btn" type="button" role="tab" aria-selected="false">SAFEHOUSE &amp; GARAGE</button>
+            <button id="career-tab-cloud" class="shop-btn" type="button" role="tab" aria-selected="false">CLOUD &amp; BOARDS</button>
+          </div>
+          <div class="settings-scroll" id="career-content"></div>
+          <div class="settings-actions">
+            <button id="career-close-button" class="primary-button" type="button" data-autofocus><span>CLOSE</span><b>✕</b></button>
           </div>
         </div>
       </section>
@@ -639,7 +748,7 @@
             <div id="terminal-cash" class="setting-value tabular-nums">$2,450</div>
           </div>
           <div class="terminal-banner">
-            <img src="./assets/images/loft_terminal_art_1797420114358.jpg" alt="Ocean Mirage Loft Desk Terminal" referrerpolicy="no-referrer" />
+            <img src="./assets/images/loft_terminal_art_1797420114358.jpg" alt="Ocean Mirage Loft Desk Terminal" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
           </div>
           <div class="terminal-tabs">
             <button id="terminal-tab-replay" class="shop-btn active" type="button">MISSION REPLAY</button>
@@ -699,8 +808,13 @@
           <button class="touch-btn" data-touch="cover" type="button">CVR</button>
           <button class="touch-btn" data-touch="sprint" type="button">RUN</button>
           <button class="touch-btn" data-touch="map" type="button">MAP</button>
+          <button class="touch-btn" data-touch="phone" type="button">PHN</button>
+          <button class="touch-btn" data-touch="career" type="button">STY</button>
+          <button class="touch-btn" data-touch="radio" type="button">FM</button>
         </div>
       </div>
+      <div id="speed-lines-overlay" class="speed-lines-overlay" aria-hidden="true"></div>
+      <div id="radar-flash-overlay" class="radar-flash-overlay" aria-hidden="true"></div>
 
       <section id="phone-screen" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="1985 Brick Cell Phone">
         <div class="settings-card trapper-card phone-card">
@@ -736,21 +850,52 @@
     <div id="turf-raid-banner" class="turf-raid-banner hidden" role="status" aria-live="polite"></div>
 
     <div id="photo-mode-overlay" class="photo-mode-overlay hidden" aria-label="1985 Photo Mode">
+      <div id="photo-grain-overlay" class="photo-grain-overlay" aria-hidden="true"></div>
+      <div id="photo-vignette-overlay" class="photo-vignette-overlay" aria-hidden="true"></div>
       <div id="photo-shutter-flash" class="photo-shutter-flash" aria-hidden="true"></div>
       <div id="photo-frame-preview" class="photo-frame-preview" aria-hidden="true">
+        <div id="photo-grid-overlay" class="photo-grid-overlay hidden" data-mode="off" aria-hidden="true"><span class="g-v1"></span><span class="g-v2"></span><span class="g-h1"></span><span class="g-h2"></span></div>
+        <div id="photo-postcard-preview" class="photo-postcard-preview hidden" aria-hidden="true"><strong>PALM MIRAGE</strong><span>1985</span><small>AIR MAIL</small></div>
         <div id="photo-preview-caption" class="photo-preview-caption">Palm Mirage · 1985</div>
       </div>
       <div id="photo-dock" class="photo-dock">
-        <button id="photo-toggle-dock" class="photo-dock-toggle" type="button">Hide Controls</button>
+        <div class="photo-dock-head">
+          <div class="photo-dock-tabs" role="tablist" aria-label="Photo Mode control groups">
+            <button class="photo-dock-tab active" data-photo-tab="look" type="button" role="tab" aria-selected="true">Look</button>
+            <button class="photo-dock-tab" data-photo-tab="scene" type="button" role="tab" aria-selected="false">Scene</button>
+            <button class="photo-dock-tab" data-photo-tab="frame" type="button" role="tab" aria-selected="false">Frame</button>
+          </div>
+          <button id="photo-toggle-dock" class="photo-dock-toggle" type="button">Hide Controls</button>
+        </div>
         <div class="photo-dock-body">
-          <div id="photo-filter-row" class="photo-filter-row" role="group" aria-label="Film stocks"></div>
-          <div class="photo-sliders-row">
-            <label class="photo-slider"><span>FOV</span><input id="photo-fov" type="range" min="24" max="90" value="52" /><strong id="photo-fov-val">52°</strong></label>
-            <label class="photo-slider"><span>Roll</span><input id="photo-roll" type="range" min="-25" max="25" value="0" /><strong id="photo-roll-val">0°</strong></label>
-            <label class="photo-slider"><span>Light</span><input id="photo-exposure" type="range" min="0.65" max="1.45" step="0.05" value="1" /><strong id="photo-exp-val">1.00</strong></label>
+          <div class="photo-dock-panel" data-photo-panel="look">
+            <div id="photo-filter-row" class="photo-filter-row" role="group" aria-label="Film stocks"></div>
+            <div id="photo-grain-row" class="photo-grain-row" role="group" aria-label="Film grain"></div>
+            <div class="photo-sliders-row">
+              <label class="photo-slider"><span>FOV</span><input id="photo-fov" type="range" min="24" max="90" value="52" /><strong id="photo-fov-val">52°</strong></label>
+              <label class="photo-slider"><span>Roll</span><input id="photo-roll" type="range" min="-25" max="25" value="0" /><strong id="photo-roll-val">0°</strong></label>
+              <label class="photo-slider"><span>Light</span><input id="photo-exposure" type="range" min="0.65" max="1.45" step="0.05" value="1" /><strong id="photo-exp-val">1.00</strong></label>
+              <label class="photo-slider"><span>Vig</span><input id="photo-vignette" type="range" min="0" max="0.75" step="0.05" value="0.14" /><strong id="photo-vig-val">14%</strong></label>
+            </div>
+          </div>
+          <div class="photo-dock-panel hidden" data-photo-panel="scene">
+            <div id="photo-time-row" class="photo-grain-row" role="group" aria-label="Time preview"></div>
+            <div id="photo-weather-row" class="photo-grain-row" role="group" aria-label="Weather preview"></div>
+          </div>
+          <div class="photo-dock-panel hidden" data-photo-panel="frame">
+            <div id="photo-frame-row" class="photo-grain-row" role="group" aria-label="Frame color"></div>
+            <div id="photo-grid-row" class="photo-grain-row" role="group" aria-label="Composition grid"></div>
+            <div class="photo-caption-row">
+              <label class="photo-grain-label" for="photo-caption-input">Caption</label>
+              <input id="photo-caption-input" class="photo-caption-input" type="text" maxlength="64" placeholder="Auto district · vehicle · time" />
+            </div>
+            <div class="photo-frame-toggles">
+              <button id="photo-stamp-toggle" class="photo-ctrl-btn active" type="button" aria-pressed="true">Frame: On</button>
+              <button id="photo-postcard-toggle" class="photo-ctrl-btn" type="button" aria-pressed="false">Stamp: Off</button>
+            </div>
           </div>
           <div class="photo-actions-row">
-            <button id="photo-stamp-toggle" class="photo-ctrl-btn active" type="button" aria-pressed="true">Frame: On</button>
+            <button id="photo-reset-btn" class="photo-ctrl-btn" type="button">Reset</button>
             <button id="photo-open-gallery-btn" class="photo-ctrl-btn" type="button">Gallery (0)</button>
             <button id="photo-snap-btn" class="photo-ctrl-btn primary" type="button">Snap Print</button>
             <button id="photo-exit-btn" class="photo-ctrl-btn" type="button">Exit (Esc)</button>
@@ -766,8 +911,22 @@
             <h2 id="polaroid-gallery-title">1985 Snapshots</h2>
             <p id="polaroid-gallery-count" class="polaroid-gallery-count">0 / 18 prints</p>
           </div>
-          <button id="polaroid-gallery-close" class="secondary-button" type="button">Close</button>
+          <div class="polaroid-head-actions">
+            <button id="polaroid-sort-btn" class="secondary-button" type="button">Sort: Newest</button>
+            <button id="polaroid-slideshow-btn" class="secondary-button" type="button">Slideshow</button>
+            <button id="polaroid-gallery-close" class="secondary-button" type="button">Close</button>
+          </div>
         </div>
+        <div id="polaroid-slideshow-stage" class="polaroid-slideshow-stage hidden">
+          <img id="polaroid-slideshow-img" alt="Slideshow snapshot" referrerpolicy="no-referrer" />
+          <div id="polaroid-slideshow-caption" class="polaroid-slideshow-caption"></div>
+          <div class="polaroid-slideshow-controls">
+            <button id="polaroid-prev-btn" class="secondary-button" type="button">Prev</button>
+            <button id="polaroid-pause-btn" class="secondary-button" type="button">Pause</button>
+            <button id="polaroid-next-btn" class="secondary-button" type="button">Next</button>
+          </div>
+        </div>
+        <div id="polaroid-gallery-filters" class="polaroid-gallery-filters" role="group" aria-label="Filter snapshots"></div>
         <p id="polaroid-gallery-empty" class="polaroid-gallery-empty">No prints yet — press P to frame a shot.</p>
         <div id="polaroid-gallery-grid" class="polaroid-gallery-grid"></div>
       </div>

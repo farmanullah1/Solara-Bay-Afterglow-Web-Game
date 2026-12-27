@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import { PostProcessor } from './PostProcessor.js';
-import { createEnvironmentMap, createSkyDome } from './ProceduralTextures.js';
+import { createEnvironmentMap, createSkyDome, setManagedTextureAnisotropy } from './ProceduralTextures.js';
 import { PerformanceTelemetry } from './PerformanceTelemetry.js';
 
 function probeGpuCapabilities() {
@@ -39,6 +39,8 @@ export class Renderer {
     this.shadowMapSize = 1024;
     this.shadowDistance = 165;
     this.shadowsEnabled = true;
+    this.shadowThrottleFrames = 1;
+    this._shadowFrameCounter = 0;
 
     const probe = probeGpuCapabilities();
     this.isSoftwareGl = probe.isSoftwareGl;
@@ -83,6 +85,11 @@ export class Renderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setPixelRatio(this.adaptiveScale);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    const maxAniso = !this.isSoftwareGl && this.renderer.capabilities?.getMaxAnisotropy
+      ? Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
+      : 1;
+    this.maxAnisotropy = maxAniso;
+    setManagedTextureAnisotropy(maxAniso);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xf5a789);
@@ -300,8 +307,8 @@ export class Renderer {
   }
 
   resize() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = Math.max(1, window.innerWidth || 1);
+    const h = Math.max(1, window.innerHeight || 1);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
@@ -333,9 +340,23 @@ export class Renderer {
     return false;
   }
 
+  setShadowThrottleFrames(everyN = 1) {
+    const next = Math.max(1, Math.min(4, Math.floor(Number(everyN) || 1)));
+    this.shadowThrottleFrames = next;
+    if (this.renderer?.shadowMap) {
+      this.renderer.shadowMap.autoUpdate = next === 1;
+      if (next > 1) this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
   render(deltaTime) {
     if (this.contextLost || !this.renderer) return;
-    if (this.csm && this.shadowsEnabled) {
+    this._shadowFrameCounter = (this._shadowFrameCounter + 1) % 1000000;
+    const refreshShadow = this.shadowsEnabled && (this._shadowFrameCounter % this.shadowThrottleFrames === 0);
+    if (this.renderer.shadowMap && this.shadowThrottleFrames > 1) {
+      this.renderer.shadowMap.needsUpdate = refreshShadow;
+    }
+    if (this.csm && refreshShadow) {
       this.csm.update();
     }
     const startMs = performance.now();

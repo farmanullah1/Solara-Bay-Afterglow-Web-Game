@@ -130,6 +130,12 @@ export class InteriorManager {
     this._elapsed = 0;
     this._keyLight = null;
     this._stationRings = [];
+    this._vehicleMeshFactory = null;
+    this._currentShowcaseId = null;
+  }
+
+  setVehicleMeshFactory(fn) {
+    this._vehicleMeshFactory = typeof fn === 'function' ? fn : null;
   }
 
   setPlayerReference(player, camera) {
@@ -139,7 +145,8 @@ export class InteriorManager {
 
   update(dt = 0.016) {
     if (!this.activeId || !this.interiorGroup) return;
-    this._elapsed += Math.max(0, Math.min(0.1, Number(dt) || 0));
+    const safeDt = Math.max(0, Math.min(0.1, Number(dt) || 0));
+    this._elapsed += safeDt;
     const t = this._elapsed;
     const isClub = this.activeId === 'interior.club-afterglow';
     const beat = isClub ? Math.sin(t * 7.8) * 0.5 + 0.5 : Math.sin(t * 1.9) * 0.5 + 0.5;
@@ -153,6 +160,10 @@ export class InteriorManager {
       if (ring.material && Number.isFinite(ring.material.emissiveIntensity)) {
         ring.material.emissiveIntensity = 1.1 + 0.5 * (0.5 + 0.5 * Math.sin(t * 2.4 + i * 1.3));
       }
+    }
+    if (this._decorRefs?.showcasePlinth) {
+      const rate = this._decorRefs.turntableRate ?? 0.42;
+      this._decorRefs.showcasePlinth.rotation.y += safeDt * rate;
     }
   }
 
@@ -333,6 +344,74 @@ export class InteriorManager {
     this._stationRings.push(exitRing);
     group.add(exitRing);
 
+    this._decorRefs = null;
+    if (interiorId === 'interior.safehouse') {
+      const neonMat = new THREE.MeshStandardMaterial({
+        color: 0xff4fa3,
+        emissive: 0xff4fa3,
+        emissiveIntensity: 1.85,
+        roughness: 0.2,
+      });
+      const neonFrame = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.9, 0.14), neonMat);
+      neonFrame.name = 'safehouse_neon_sign';
+      neonFrame.position.set(0, 3.0, -cfg.depth / 2 + 0.22);
+      const neonLight = new THREE.PointLight(0xff6eb8, 1.6, 12, 2);
+      neonLight.position.set(0, 2.8, -cfg.depth / 2 + 1.4);
+      const rugMat = new THREE.MeshStandardMaterial({ color: 0xb85b7a, roughness: 0.92, metalness: 0.02 });
+      const rug = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.04, 3.2), rugMat);
+      rug.name = 'safehouse_lounge_rug';
+      rug.position.set(0, 0.02, -0.5);
+
+      const trophyWall = new THREE.Group();
+      trophyWall.name = 'safehouse_trophy_wall';
+      trophyWall.position.set(-cfg.width / 2 + 0.32, 1.75, -1.6);
+      const shelf = new THREE.Mesh(
+        new THREE.BoxGeometry(0.35, 0.12, 5.4),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.4 }),
+      );
+      trophyWall.add(shelf);
+      const trophies = [];
+      for (let i = 0; i < 9; i++) {
+        const tMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.28, metalness: 0.8 });
+        const tMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.42, 8), tMat);
+        tMesh.position.set(0.06, 0.28, -2.3 + i * 0.57);
+        trophyWall.add(tMesh);
+        trophies.push(tMesh);
+      }
+
+      const showcasePlinth = new THREE.Group();
+      showcasePlinth.name = 'safehouse_showcase_plinth';
+      showcasePlinth.position.set(-3.4, 0.0, 2.2);
+      const pad = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.15, 2.28, 0.14, 24),
+        new THREE.MeshStandardMaterial({ color: 0x1a2234, roughness: 0.35, metalness: 0.7 }),
+      );
+      pad.position.y = 0.07;
+      const padRing = new THREE.Mesh(
+        new THREE.TorusGeometry(2.18, 0.04, 8, 32),
+        new THREE.MeshStandardMaterial({ color: 0x00d8f0, emissive: 0x00d8f0, emissiveIntensity: 1.4 }),
+      );
+      padRing.rotation.x = Math.PI / 2;
+      padRing.position.y = 0.14;
+      showcasePlinth.add(pad, padRing);
+      const showcaseSlot = new THREE.Group();
+      showcaseSlot.name = 'safehouse_showcase_vehicle';
+      showcaseSlot.position.y = 0.14;
+      showcaseSlot.scale.setScalar(0.62);
+      showcasePlinth.add(showcaseSlot);
+      const showcaseLight = new THREE.PointLight(0xffffff, 1.8, 10, 1.8);
+      showcaseLight.position.set(-3.4, 3.0, 2.2);
+
+      group.add(neonFrame, neonLight, rug, trophyWall, showcasePlinth, showcaseLight);
+      this._decorRefs = { neonMat, neonLight, rugMat, trophies, showcasePlinth, showcaseSlot, padRing, showcaseLight, turntableRate: 0.42 };
+      this._currentShowcaseId = null;
+      if (this._pendingDecor) {
+        this.applySafehouseDecor(this._pendingDecor.decor, this._pendingDecor.medals);
+      } else {
+        this.applySafehouseDecor({ neonId: 'vice-palm', loungeId: 'pastel-rose', showcaseVehicleId: 'vehicle.coupe' }, {});
+      }
+    }
+
     this.interiorGroup = group;
     if (this.scene) this.scene.add(group);
 
@@ -343,6 +422,107 @@ export class InteriorManager {
       bounds: this.bounds,
       collisionBoxes: this.collisionBoxes,
     };
+  }
+
+  _rebuildShowcaseVehicle(vehicleId) {
+    if (!this._decorRefs?.showcaseSlot) return;
+    const slot = this._decorRefs.showcaseSlot;
+    while (slot.children.length > 0) {
+      const child = slot.children.pop();
+      disposeObject3DResources(child);
+    }
+    const id = typeof vehicleId === 'string' && vehicleId.startsWith('vehicle.') ? vehicleId : 'vehicle.coupe';
+    let mesh = null;
+    if (this._vehicleMeshFactory) {
+      try {
+        mesh = this._vehicleMeshFactory(id);
+      } catch {
+        mesh = null;
+      }
+    }
+    if (!mesh) {
+      mesh = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(1.9, 0.72, 4.1),
+        new THREE.MeshStandardMaterial({ color: 0xff4fa3, roughness: 0.25, metalness: 0.65 }),
+      );
+      body.position.y = 0.65;
+      const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 0.5, 1.9),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18, metalness: 0.8 }),
+      );
+      roof.position.set(0, 1.18, -0.15);
+      mesh.add(body, roof);
+    }
+    slot.add(mesh);
+    this._currentShowcaseId = id;
+  }
+
+  applySafehouseDecor(decor = null, medals = {}) {
+    this._pendingDecor = { decor, medals };
+    if (!this._decorRefs) return false;
+    const neonColors = {
+      'vice-palm': [0xff4fa3, 0xff6eb8],
+      'cyan-wave': [0x00d8f0, 0x4ceaff],
+      'sunset-club': [0xff7b3a, 0xffa066],
+      'gold-dynasty': [0xfbbf24, 0xfde047],
+    };
+    const rugColors = {
+      'pastel-rose': 0xb85b7a,
+      'emerald-velvet': 0x1d6f5c,
+      'midnight-chrome': 0x26334a,
+      'ivory-luxe': 0xe5dcc8,
+    };
+    const tierHex = { none: 0x334155, bronze: 0xd99a6c, silver: 0xcbd5e1, gold: 0xfbbf24 };
+    const [nc, nl] = neonColors[decor?.neonId] || neonColors['vice-palm'];
+    this._decorRefs.neonMat.color.setHex(nc);
+    this._decorRefs.neonMat.emissive.setHex(nc);
+    this._decorRefs.neonLight.color.setHex(nl);
+    if (this._decorRefs.padRing?.material) {
+      this._decorRefs.padRing.material.color.setHex(nc);
+      this._decorRefs.padRing.material.emissive.setHex(nc);
+    }
+    this._decorRefs.rugMat.color.setHex(rugColors[decor?.loungeId] || rugColors['pastel-rose']);
+
+    const spotThemes = {
+      'white-studio': [0xffffff, 1.8],
+      'vice-pink': [0xff4fa3, 2.3],
+      'cyan-beam': [0x00f0ff, 2.3],
+      'golden-hour': [0xfbbf24, 2.4],
+    };
+    const [spCol, spInt] = spotThemes[decor?.spotlightId] || spotThemes['white-studio'];
+    if (this._decorRefs.showcaseLight) {
+      this._decorRefs.showcaseLight.color.setHex(spCol);
+      this._decorRefs.showcaseLight.intensity = spInt;
+    }
+    const speedMap = { paused: 0, slow: 0.18, showroom: 0.48 };
+    this._decorRefs.turntableRate = decor?.turntableSpeed in speedMap ? speedMap[decor.turntableSpeed] : 0.48;
+
+    const nextVeh = decor?.showcaseVehicleId || 'vehicle.coupe';
+    if (this._currentShowcaseId !== nextVeh) {
+      this._rebuildShowcaseVehicle(nextVeh);
+    }
+
+    const medalIds = [
+      'medal.street-runner',
+      'medal.heat-breaker',
+      'medal.drift-artist',
+      'medal.stunt-ace',
+      'medal.vice-mogul',
+      'medal.top-gun',
+      'medal.speed-demon',
+      'medal.hustler',
+      'medal.mastermind',
+    ];
+    for (let i = 0; i < this._decorRefs.trophies.length; i++) {
+      const mesh = this._decorRefs.trophies[i];
+      const tier = medals?.[medalIds[i]]?.tier || 'none';
+      const hex = tierHex[tier] || tierHex.none;
+      mesh.material.color.setHex(hex);
+      mesh.material.emissive.setHex(tier === 'none' ? 0x000000 : hex);
+      mesh.material.emissiveIntensity = tier === 'none' ? 0 : 0.45;
+    }
+    return true;
   }
 
   exit() {

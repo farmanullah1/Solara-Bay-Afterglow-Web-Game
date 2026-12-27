@@ -61,6 +61,27 @@ import { TouchControls } from '../ui/TouchControls.js';
 import { WorldStreamer } from '../world/WorldStreamer.js';
 import { createInteriorManager } from '../world/InteriorSystem.js';
 import { DayNightSystem } from '../engine/DayNightSystem.js';
+import { AdaptiveQualityScaler } from '../engine/AdaptiveQualityScaler.js';
+import { StreetEventSystem } from '../gameplay/StreetEventSystem.js';
+import { CityServicesSystem, PAY_N_SPRAY_BAYS, SPEED_RADAR_TRAPS } from '../gameplay/CityServicesSystem.js';
+import { SideGigSystem } from '../gameplay/SideGigSystem.js';
+import { StreetRaceSystem } from '../gameplay/StreetRaceSystem.js';
+import { VaultHeistSystem, VAULT_HEIST_ANCHOR } from '../gameplay/VaultHeistSystem.js';
+import { WorldTriggers } from '../gameplay/WorldTriggers.js';
+import { AirSeaRaceSystem, AIR_SEA_RACE_DEFS } from '../gameplay/AirSeaRaceSystem.js';
+import { WorldInteractables, NITRO_BOOST_PADS, JUICE_KIOSKS, CAR_WASH_BAYS } from '../gameplay/WorldInteractables.js';
+import { DestructibleProps } from '../gameplay/DestructibleProps.js';
+import { HotContractSystem } from '../gameplay/HotContractSystem.js';
+import { CassetteHuntSystem } from '../gameplay/CassetteHuntSystem.js';
+import { BountyConvoySystem } from '../gameplay/BountyConvoySystem.js';
+import { TrailEffects } from '../engine/TrailEffects.js';
+import { AmbientTrafficLife } from '../world/AmbientTrafficLife.js';
+import { createDefaultCareerStats, evaluateCareerMedals } from '../gameplay/CareerSystem.js';
+import { createDefaultCharacterStyle, createDefaultBoatStyle } from '../data/economy/customization-catalog.js';
+import { createDefaultSafehouseDecor } from '../data/economy/safehouse-decor-catalog.js';
+import { applyCharacterStyle } from '../actors/CharacterModel.js';
+import { applyBoatStyle } from '../actors/BoatController.js';
+import { CareerCloudController } from './CareerCloudController.js';
 import { BUILD_HASH } from '../engine/PerformanceTelemetry.js';
 
 let app = null;
@@ -202,12 +223,20 @@ export class GameApp {
       }).catch(() => {});
     }
     this.playerOutfit = 'outfit.default';
+    this.characterStyle = createDefaultCharacterStyle();
+    this.boatStyle = createDefaultBoatStyle();
+    this.safehouseDecor = createDefaultSafehouseDecor();
+    this.careerStats = createDefaultCareerStats();
+    this.medals = {};
+    this._ambientSoundTimer = 0;
+    this._careerEvalTimer = 0;
     this._applyOutfit = (outfitId) => {
       if (!this.player) return;
       const targetId = outfitId || 'outfit.default';
       if (this.player.userData && this.player.userData.rig) {
         const applied = applyOutfitToHumanoid(this.player, targetId);
         this.playerOutfit = applied.id;
+        applyCharacterStyle(this.player, this.characterStyle);
         if (this.economy) this.economy.setActiveOutfit(this.playerOutfit);
         if (this.combat?.syncHeldWeapon) this.combat.syncHeldWeapon();
         return;
@@ -264,7 +293,9 @@ export class GameApp {
       defName: coupeDef.name,
     };
     /** @type {VehicleController} Vehicle controller */
-    this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, coupeDef, this.physics);
+    this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, coupeDef, this.physics, null, {
+      onBackfire: (pos, yaw) => this._emitExhaustBackfire(pos, yaw),
+    });
     this.vehicle.state = this.carState;
     this.vehicle.setEngine(true);
 
@@ -331,6 +362,30 @@ export class GameApp {
     this.turfWarController = new TurfWarController(this);
     this.photoModeController = new PhotoModeController(this);
     this.photoModeController.bindUI();
+    this.careerCloudController = new CareerCloudController(this);
+    this.careerCloudController.bindUI();
+    this.adaptiveScaler = new AdaptiveQualityScaler({ enabled: true });
+    this.streetEventSystem = new StreetEventSystem(this.renderer.scene);
+    this.cityServices = new CityServicesSystem(this.renderer.scene);
+    this.sideGigSystem = new SideGigSystem(this.renderer.scene);
+    this.streetRaceSystem = new StreetRaceSystem(this.renderer.scene, {
+      vehicleMeshFactory: (defId, color) => makeVehicleMesh(defId, color, false),
+    });
+    this.vaultHeistSystem = new VaultHeistSystem(this.renderer.scene);
+    this.worldTriggers = new WorldTriggers(this.renderer.scene);
+    this.airSeaRaceSystem = new AirSeaRaceSystem(this.renderer.scene);
+    this.worldInteractables = new WorldInteractables(this.renderer.scene);
+    this.destructibleProps = new DestructibleProps(this.renderer.scene);
+    this.hotContracts = new HotContractSystem();
+    this.cassetteHunt = new CassetteHuntSystem(this.renderer.scene);
+    this.bountyConvoy = new BountyConvoySystem(this.renderer.scene);
+    this.trailEffects = new TrailEffects(this.renderer.scene);
+    this.ambientTrafficLife = new AmbientTrafficLife(this.renderer.scene);
+    this._speedLinesEl = typeof document !== 'undefined' ? document.getElementById('speed-lines-overlay') : null;
+    this._driftComboDist = 0;
+    this._driftComboIdle = 0;
+    this._driftComboMult = 1;
+    this._nitroFlameTimer = 0;
     this.economy.setShopDiscountResolver(() => this.turfWarController.getBestShopDiscountPct());
     this.empireSystem.setVaultMultiplierResolver((frontId) => this.turfWarController.getVaultMultiplier(frontId));
     this._lastClockHours = 19;
@@ -536,6 +591,7 @@ export class GameApp {
         else if (this.ui.missionBriefScreen && !this.ui.missionBriefScreen.classList.contains('hidden')) this.closeMissionBrief();
         else if (this.ui.safehouseTerminalScreen && !this.ui.safehouseTerminalScreen.classList.contains('hidden')) this.closeSafehouseTerminal();
         else if (this.ui.activitiesScreen && !this.ui.activitiesScreen.classList.contains('hidden')) this.closeActivitiesModal();
+        else if (this.careerCloudController?.isOpen?.()) this.careerCloudController.close();
         else if (this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden')) this.closeShop();
         else if (this.mapSystem?.isVisible?.()) this.mapSystem.hide();
         else if (this.settings?.isVisible?.()) this.settings.hide();
@@ -727,6 +783,20 @@ export class GameApp {
         onMap: () => {
           if (this.mapSystem) this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show();
         },
+        onPhone: () => {
+          if (this.running && !this.miniGameSystem?.isActive?.()) {
+            if (this.ui.phoneScreen && !this.ui.phoneScreen.classList.contains('hidden')) this.closePhone();
+            else this.openPhone();
+          }
+        },
+        onCareer: () => {
+          if (this.running && !this.photoModeController?.active) {
+            this.careerCloudController?.toggle?.('style');
+          }
+        },
+        onRadio: () => {
+          if (this.running) this.cycleRadioStation();
+        },
       });
       if (this.focusManager) {
         this.focusManager.onGamepadChange = (ev) => {
@@ -738,6 +808,13 @@ export class GameApp {
       }
       await this.saveManager.init();
       this.loadGame();
+      applyCharacterStyle(this.player, this.characterStyle);
+      applyBoatStyle(this.boatMesh, this.boatStyle);
+      this.interiorManager?.setVehicleMeshFactory?.((defId) => {
+        const vDef = getVehicleDef(defId);
+        return makeVehicleMesh(defId, vDef?.color || 0xff4fa3, false);
+      });
+      this.interiorManager?.applySafehouseDecor?.(this.safehouseDecor, this.medals);
       const initialCarDefId = this.playerCar?.userData?.defId || 'vehicle.coupe';
       this.shopController?.applyPlateVisual?.(initialCarDefId, this.economy.getVehiclePlate(initialCarDefId));
       this.shopController?.applyStyleVisual?.(initialCarDefId, this.economy.getVehicleStyle?.(initialCarDefId));
@@ -1184,7 +1261,9 @@ export class GameApp {
       defName: def.name,
     };
 
-    this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, def, this.physics, upgrades);
+    this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, def, this.physics, upgrades, {
+      onBackfire: (pos, yaw) => this._emitExhaustBackfire(pos, yaw),
+    });
     this.vehicle.state = this.carState;
     this.vehicle.takeDamage(0);
     this.vehicle.setEngine(true);
@@ -1700,11 +1779,126 @@ export class GameApp {
       }
     }
 
+    // Pay 'n' Spray heat-clearing & repair bays (when driving)
+    if (this.playerState.inVehicle && this.cityServices) {
+      const bayHit = this.cityServices.getNearestSprayBay(pos);
+      if (bayHit?.bay && bayHit.bay.cooldown <= 0) {
+        const bay = bayHit.bay;
+        const discountPct = this.turfWarController?.getBestShopDiscountPct?.() || 0;
+        const cost = Math.max(0, Math.round(bay.baseCost * (1 - discountPct / 100)));
+        if (this.economy.getCash() < cost) {
+          this.hud.toast(`PAY 'N' SPRAY · NEED $${cost}`);
+          return;
+        }
+        this.economy.spendCash(cost, `spray:${bay.id}`);
+        this.playerState.cash = this.economy.getCash();
+        const prevHeat = wantedSystem.getLevel();
+        if (this.carState) {
+          this.carState.health = this.carState.maxHealth || 100;
+          this.carState.damaged = false;
+          this.carState.damageLevel = 'intact';
+          this.carState.emittingSmoke = false;
+          this.carState.emittingFire = false;
+          this.carState._punctureTimer = 0;
+        }
+        wantedSystem.setWanted(0, 'spray_respray');
+        this.police?.deactivateAll?.();
+        this.cityServices.markBayUsed(bay.id);
+        if (this.careerStats) {
+          this.careerStats.sprayCount = (this.careerStats.sprayCount || 0) + 1;
+        }
+        if (this.particles && this.playerCar) {
+          for (let i = 0; i < 6; i++) {
+            this.particles.emit(
+              this.playerCar.position.x + (Math.random() - 0.5) * 2.2,
+              0.8 + Math.random() * 0.9,
+              this.playerCar.position.z + (Math.random() - 0.5) * 2.2,
+              (Math.random() - 0.5) * 1.6,
+              0.9 + Math.random() * 0.7,
+              (Math.random() - 0.5) * 1.6,
+              { color: bay.color || 0x00d8f0, scale: 0.75, grow: 1.8, life: 0.55 },
+            );
+          }
+        }
+        audio.playBeep(640, 'triangle', 0.14);
+        eventBus.emit('spray:used', { bayId: bay.id, cost, clearedHeat: prevHeat });
+        this.hud.toast(prevHeat > 0 ? `${bay.name.toUpperCase()} · REPAIRED & HEAT CLEARED (-$${cost})` : `${bay.name.toUpperCase()} · FRESH RESPRAY (-$${cost})`);
+        this.evaluateCareerProgress();
+        this.saveGame();
+        return;
+      }
+    }
+
+    // Physical glowing in-world start rings (Vault Heist, Side Gigs, AI Street Races)
+    if (this.worldTriggers) {
+      const modeBusy = Boolean(
+        this.mission?.isActive?.()
+        || this.vaultHeistSystem?.isActive?.()
+        || this.sideGigSystem?.isActive?.()
+        || this.streetRaceSystem?.isActive?.()
+        || this.airSeaRaceSystem?.isActive?.(),
+      );
+      const trig = this.worldTriggers.findNearbyTrigger(pos, {
+        activeMode: modeBusy,
+        inInterior: Boolean(this.interiorManager?.isInside?.()),
+      });
+      if (trig) {
+        if (trig.kind === 'heist') {
+          this.vaultHeistSystem?.start?.();
+          this.hud.toast('VAULT HEIST STARTED · SNATCH THE KEYCARD');
+          return;
+        }
+        if (trig.kind === 'gig') {
+          this.sideGigSystem?.start?.(trig.id);
+          this.hud.toast(`${trig.title.toUpperCase()} ACTIVE · CHECK WAYPOINT`);
+          return;
+        }
+        if (trig.kind === 'race') {
+          const fee = trig.entryFee || 0;
+          if (fee > 0 && !this.economy.spendCash(fee, `race:${trig.id}`)) {
+            this.hud.toast(`NEED $${fee} TO ENTER ${trig.title.toUpperCase()}`);
+            return;
+          }
+          this.playerState.cash = this.economy.getCash();
+          this.streetRaceSystem?.start?.(trig.id);
+          this.hud.toast(`${trig.title.toUpperCase()} · ON YOUR MARKS!`);
+          return;
+        }
+        if (trig.kind === 'airsea') {
+          this.airSeaRaceSystem?.start?.(trig.id);
+          this.hud.toast(`${trig.title.toUpperCase()} ACTIVE · CHECK WAYPOINT`);
+          return;
+        }
+      }
+    }
+
     // Garage repair / vehicle & armory shop
     if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5) {
       if (this.playerState.inVehicle) { this.repairVehicle(); return; }
       this.openVehicleShop();
       return;
+    }
+
+    // Beach Juice / Espresso Kiosks (quick HP & Armor refill)
+    if (!this.playerState.inVehicle && !this.playerState.inBoat && this.worldInteractables) {
+      const kiosk = this.worldInteractables.findNearbyKiosk(pos);
+      if (kiosk) {
+        const discountPct = this.turfWarController?.getBestShopDiscountPct?.() || 0;
+        const cost = Math.max(0, Math.round(kiosk.cost * (1 - discountPct / 100)));
+        if (cost > 0 && !this.economy.spendCash(cost, `kiosk:${kiosk.id}`)) {
+          this.hud?.toast?.(`NEED $${cost} FOR ${kiosk.label.toUpperCase()}`);
+          return;
+        }
+        this.playerState.cash = this.economy.getCash();
+        this.playerState.health = 100;
+        this.playerState.armor = Math.max(Number(this.playerState.armor) || 0, 50);
+        this.worldInteractables.markKioskUsed(kiosk.id);
+        audio.playBeep(760, 'sine', 0.12);
+        this.hud?.showCashPopup?.('JUICE FULL +HP/ARMOR', 'heal');
+        this.hud?.toast?.(`${kiosk.label.toUpperCase()} · HEALTH & ARMOR RESTORED`);
+        this.saveGame();
+        return;
+      }
     }
 
     // Contextual movement affordances: vault low barriers, climb authored ledges, open doors
@@ -2378,6 +2572,43 @@ export class GameApp {
     this.hud.toast('LOCAL PROGRESS SAVED');
   }
 
+  cycleRadioStation() {
+    const cur = this.audioManager?.getCurrentRadio?.()?.id || this.radioStation || 'none';
+    const idx = RADIO_STATION_LIST.indexOf(cur);
+    const next = RADIO_STATION_LIST[((idx >= 0 ? idx : 0) + 1) % RADIO_STATION_LIST.length];
+    const label = RADIO_STATION_LABELS[next] || 'OFF';
+    this.radioStation = next;
+    if (next === 'none') {
+      this.audioManager?.stopRadio?.();
+      eventBus.emit('radio:changed', getRadioStationMeta('none'));
+    } else {
+      this.audioManager?.setRadioStation?.(next);
+    }
+    if (this.ui?.selectRadioStation) this.ui.selectRadioStation.value = next;
+    this.hud?.setRadioStation?.(label, next !== 'none');
+    this.hud?.toast?.(`RADIO · ${label}`);
+    return next;
+  }
+
+  evaluateCareerProgress() {
+    if (!this.careerStats) return;
+    const res = evaluateCareerMedals(this.careerStats, this.medals);
+    this.medals = res.medals;
+    if (res.newlyUnlocked.length > 0) {
+      for (const m of res.newlyUnlocked) {
+        eventBus.emit('career:medalUnlocked', {
+          medalId: m.id,
+          title: m.title,
+          tier: m.tier,
+        });
+        this.hud?.toast?.(`MEDAL UNLOCKED · ${m.title.toUpperCase()} (${m.tier.toUpperCase()})`);
+      }
+      this.careerCloudController?.setBadge?.(true);
+      this.interiorManager?.applySafehouseDecor?.(this.safehouseDecor, this.medals);
+      this.saveGame();
+    }
+  }
+
   _clearHeldInputs() {
     this._keys = {};
     if (this.input) {
@@ -2511,6 +2742,11 @@ export class GameApp {
     if (ui.activitiesCloseButton) {
       ui.activitiesCloseButton.addEventListener('click', () => this.closeActivitiesModal());
     }
+    if (ui.pauseCareerButton) {
+      ui.pauseCareerButton.addEventListener('click', () => {
+        this.careerCloudController?.open?.('career');
+      });
+    }
     if (ui.pauseSettingsButton) {
       ui.pauseSettingsButton.addEventListener('click', () => {
         this.resumeGame();
@@ -2580,6 +2816,25 @@ export class GameApp {
           e.preventDefault();
           cycleMinimapZoom(e);
         }
+      });
+    }
+    if (typeof document !== 'undefined') {
+      const modeBtn = document.getElementById('btn-minimap-mode');
+      modeBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this.minimap?.toggleOrientationMode) {
+          const mode = this.minimap.toggleOrientationMode();
+          this.hud?.toast?.(mode === 'north' ? 'MINIMAP · NORTH-UP' : 'MINIMAP · HEADING-UP');
+        }
+      });
+      const quickBar = document.getElementById('map-quick-filters');
+      quickBar?.querySelectorAll('[data-quick-pin]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.mapSystem?.toggleQuickPin?.(btn.dataset.quickPin);
+        });
+      });
+      document.getElementById('btn-map-nearest-tape')?.addEventListener('click', () => {
+        this.mapSystem?.gpsNearestTape?.();
       });
     }
     if (ui.mapCenterButton) {
@@ -2728,6 +2983,10 @@ export class GameApp {
           this.photoModeController?.toggle?.();
           return;
         }
+        if (e.code === 'KeyC' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.() && !this.miniGameSystem?.isActive?.()) {
+          this.careerCloudController?.toggle?.('career');
+          return;
+        }
         if (e.code === 'NumpadAdd' && !this.mapSystem?.isVisible?.() && this.minimap?.cycleZoom) {
           const z = this.minimap.cycleZoom();
           this.hud.toast(`MINIMAP ZOOM · ${z.toFixed(1)}×`);
@@ -2758,29 +3017,22 @@ export class GameApp {
           const activeCarId = this.playerCar?.userData?.defId || this.economy?.getActiveVehicleId?.() || 'vehicle.coupe';
           const hornTone = this.economy?.getVehicleStyle?.(activeCarId)?.hornTone || 'stock';
           audio.playHorn(hornTone);
+          this._hornFlashTimer = 0.28;
           if (this.pedestrianAI && typeof this.pedestrianAI.triggerPanic === 'function') {
             this.pedestrianAI.triggerPanic(this.playerCar.position, { radius: 11, duration: 2.5, cause: 'horn' });
           }
         }
-        if (this.input.matchesAction('radio', e.code) && this.running) {
-          const cur = this.audioManager.getCurrentRadio()?.id || this.radioStation || 'none';
-          const idx = RADIO_STATION_LIST.indexOf(cur);
-          const next = RADIO_STATION_LIST[((idx >= 0 ? idx : 0) + 1) % RADIO_STATION_LIST.length];
-          const label = RADIO_STATION_LABELS[next] || 'OFF';
-          this.radioStation = next;
-          if (next === 'none') {
-            this.audioManager.stopRadio();
-            eventBus.emit('radio:changed', getRadioStationMeta('none'));
-          } else {
-            this.audioManager.setRadioStation(next);
-          }
-          if (ui.selectRadioStation) ui.selectRadioStation.value = next;
-          this.hud.setRadioStation(label, next !== 'none');
-          this.hud.toast(`RADIO · ${label}`);
+        if ((this.input.matchesAction('radio', e.code) || e.code === 'BracketRight') && this.running) {
+          this.cycleRadioStation();
         }
-        if (this.input.matchesAction('shoulder_swap', e.code) && this.running && !this.playerState.inVehicle && !this.playerState.inBoat) {
-          const side = this.cameraController.swapShoulder();
-          this.hud.toast(`CAMERA · ${side > 0 ? 'RIGHT' : 'LEFT'} SHOULDER`);
+        if (this.input.matchesAction('shoulder_swap', e.code) && this.running) {
+          if (this.playerState.inVehicle) {
+            const mode = this.cameraController.cycleDriveCameraMode();
+            this.hud.toast(`DRIVE CAM · ${mode.toUpperCase()}`);
+          } else if (!this.playerState.inBoat) {
+            const side = this.cameraController.swapShoulder();
+            this.hud.toast(`CAMERA · ${side > 0 ? 'RIGHT' : 'LEFT'} SHOULDER`);
+          }
         }
         if (this.input.matchesAction('jump_brake', e.code) && this.running && !this.paused && !this.playerState.inVehicle && !this.playerState.inBoat && this.character) {
           const aff = this.character.findNearbyAffordance();
@@ -2914,6 +3166,7 @@ export class GameApp {
       || this.settings?.isVisible?.()
       || this.dialogue?.isActive?.()
       || this.miniGameSystem?.isActive?.()
+      || this.careerCloudController?.isOpen?.()
       || (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden'))
       || (ui.shopScreen && !ui.shopScreen.classList.contains('hidden'))
       || (ui.safehouseTerminalScreen && !ui.safehouseTerminalScreen.classList.contains('hidden'))
@@ -2974,7 +3227,27 @@ export class GameApp {
       label = 'EXIT SPEEDBOAT';
       key = 'F';
     } else if (this.playerState.inVehicle) {
-      if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5 && this.carState.health < (this.carState.maxHealth || 100)) {
+      const bayHit = this.cityServices?.getNearestSprayBay?.(pos);
+      const modeBusy = Boolean(
+        this.mission?.isActive?.()
+        || this.vaultHeistSystem?.isActive?.()
+        || this.sideGigSystem?.isActive?.()
+        || this.streetRaceSystem?.isActive?.()
+        || this.airSeaRaceSystem?.isActive?.(),
+      );
+      const worldTrig = this.worldTriggers?.findNearbyTrigger?.(pos, {
+        activeMode: modeBusy,
+        inInterior: Boolean(this.interiorManager?.isInside?.()),
+      });
+      if (bayHit?.bay && bayHit.bay.cooldown <= 0) {
+        const discountPct = this.turfWarController?.getBestShopDiscountPct?.() || 0;
+        const cost = Math.max(0, Math.round(bayHit.bay.baseCost * (1 - discountPct / 100)));
+        label = `PAY 'N' SPRAY ($${cost})`;
+        key = 'E';
+      } else if (worldTrig) {
+        label = worldTrig.prompt;
+        key = 'E';
+      } else if (this.garagePos && pos.distanceTo(this.garagePos) < 7.5 && this.carState.health < (this.carState.maxHealth || 100)) {
         label = 'REPAIR VEHICLE AT GARAGE';
         key = 'E';
       } else {
@@ -3022,6 +3295,14 @@ export class GameApp {
     } else if (!label && this.garagePos && pos.distanceTo(this.garagePos) < 7.5) {
       label = 'GARAGE & ARMORY';
       key = 'E';
+    } else if (!label && !this.playerState.inBoat && this.worldInteractables) {
+      const kiosk = this.worldInteractables.findNearbyKiosk(pos);
+      if (kiosk) {
+        const discountPct = this.turfWarController?.getBestShopDiscountPct?.() || 0;
+        const cost = Math.max(0, Math.round(kiosk.cost * (1 - discountPct / 100)));
+        label = `JUICE BAR · REFILL HP/ARMOR ($${cost})`;
+        key = 'E';
+      }
     } else if (!label && aff) {
       label = aff.label;
       key = aff.type === 'door' ? 'E' : 'SPACE / E';
@@ -3074,6 +3355,22 @@ export class GameApp {
     this.cameraRigController.updateFollowCamera(dt);
   }
 
+  _emitExhaustBackfire(pos, yaw = 0) {
+    if (!this.particles || !pos) return;
+    const rx = pos.x - Math.sin(yaw) * 2.4;
+    const rz = pos.z - Math.cos(yaw) * 2.4;
+    const py = (pos.y || 0) + 0.34;
+    this.particles.emit(rx, py, rz, -Math.sin(yaw) * 2.2, 0.45, -Math.cos(yaw) * 2.2, {
+      color: 0xffc68f,
+      scale: 0.42,
+      grow: 1.9,
+      life: 0.28,
+    });
+    if (typeof this.particles.emitSparks === 'function') {
+      this.particles.emitSparks({ x: rx, y: py - 0.12, z: rz }, 0.38);
+    }
+  }
+
   updateWorldLighting(dt) {
     const overcast = this.weather ? this.weather.getOvercast() : 0;
     const wetness = this.weather ? this.weather.getWetness() : 0;
@@ -3090,6 +3387,7 @@ export class GameApp {
       totalTime: this.totalTime,
       overcast,
       wetness,
+      lightningFlash: this.weather?.getLightningFlash ? this.weather.getLightningFlash() : 0,
       district,
       rendererWrapper: this.renderer,
       waterUniforms: this.worldBuilder.getWaterUniforms(),
@@ -3407,6 +3705,20 @@ export class GameApp {
     }
     this._minimapOpts.vaultPositions = vaultPositions;
     this._minimapOpts.turfAlerts = this.turfWarController ? this.turfWarController.getMinimapAlerts() : [];
+    this._minimapOpts.sprayBays = PAY_N_SPRAY_BAYS;
+    this._minimapOpts.speedTraps = SPEED_RADAR_TRAPS;
+    this._minimapOpts.eventPos = this.streetEventSystem?.getWaypoint?.()?.position || null;
+    this._minimapOpts.heistPos = this.vaultHeistSystem?.getWaypoint?.()?.position || VAULT_HEIST_ANCHOR;
+    this._minimapOpts.boostPads = NITRO_BOOST_PADS;
+    this._minimapOpts.juiceKiosks = JUICE_KIOSKS;
+    this._minimapOpts.carWashBays = CAR_WASH_BAYS;
+    this._minimapOpts.lighthousePos = { x: -158, z: -56 };
+    this._minimapOpts.cassettes = this.cassetteHunt?.getRemainingPins?.() || [];
+    this._minimapOpts.convoyPos = this.bountyConvoy?.getWaypoint?.() || null;
+    this._minimapOpts.airSeaStarts = AIR_SEA_RACE_DEFS.map((r) => ({
+      x: r.kind === 'air' ? 96 : -148,
+      z: r.kind === 'air' ? 92 : 22,
+    }));
 
     if (typeof this.minimap.updateDynamicZoom === 'function') {
       const spd = this.playerState.inVehicle
@@ -3819,10 +4131,37 @@ export class GameApp {
         audio.setEngine(this.aircraft.state.velocity, true, Math.min(1, 0.25 + this.aircraft.state.velocity / 55), 1.35);
         audio.setSiren(false);
         audio.setTireScreech(false);
+        if (this.trailEffects && this.planeMesh && Math.abs(this.aircraft?.state?.velocity || 0) > 16) {
+          this.trailEffects.emitWingContrail(this.planeMesh.position, this.aircraft.state.yaw || 0);
+        }
       } else if (this.playerState.inVehicle) {
+        if ((this.carState._punctureTimer || 0) > 0) {
+          this.carState._punctureTimer = Math.max(0, this.carState._punctureTimer - simDt);
+          const maxPuncSpeed = 14.5;
+          if (Math.abs(this.carState.velocity) > maxPuncSpeed) {
+            this.carState.velocity = Math.sign(this.carState.velocity) * (Math.abs(this.carState.velocity) - simDt * 9);
+          }
+          if (this.carState._punctureTimer === 0) {
+            this.hud?.toast?.('TIRE PATCHED · FULL GRIP RESTORED');
+          }
+        }
+        const spdKmh = Math.abs(this.carState.velocity) * 3.6;
+        if (this.careerStats && spdKmh > (this.careerStats.topSpeedKmh || 0)) {
+          this.careerStats.topSpeedKmh = Math.round(spdKmh);
+        }
         audio.setEngine(this.carState.velocity, true, this.carState.rpm, this.vehicle.def.pitchScale || 1.0);
         audio.updateSiren(dt);
         const slipping = Math.abs(this.carState.velocity) > 7 && ((this.carState.slipAngleDeg || 0) > 14 || this.input.handbrakeHeld() || Math.abs(this.carState.steer) > 0.55);
+        if (slipping && this.careerStats) {
+          this.careerStats.totalDriftMeters = (this.careerStats.totalDriftMeters || 0) + Math.abs(this.carState.velocity) * simDt * 0.45;
+        }
+        if (slipping && this.trailEffects && this.playerCar) {
+          const hotTint = (this._driftComboMult || 1) >= 2 ? 0xff4fa3 : null;
+          this.trailEffects.emitDriftSkid(this.playerCar.position, this.carState.yaw || 0, hotTint);
+        }
+        if (this.carState.boosting && this.trailEffects && this.playerCar && Math.abs(this.carState.velocity || 0) > 6) {
+          this.trailEffects.emitNitroFlame(this.playerCar.position, this.carState.yaw || 0);
+        }
         audio.setTireScreech(slipping, Math.min(1.4, (this.carState.slipAngleDeg || 16) / 28));
         if (slipping && Math.random() < 0.7) {
           if (this.particles) this.particles.emitTireSmoke(this.playerCar.position, this.carState.yaw);
@@ -3839,10 +4178,20 @@ export class GameApp {
         if (this.particles && this.carState.emittingFire && Math.random() < 0.7) {
           this.particles.emitVehicleFire(this.playerCar.position, this.carState.yaw);
         }
-        if (this.particles && this.carState.boosting && Math.random() < 0.8) {
-          const ex = this.playerCar.position.x - Math.sin(this.carState.yaw) * 2.2;
-          const ez = this.playerCar.position.z - Math.cos(this.carState.yaw) * 2.2;
-          this.particles.emit(ex, 0.45, ez, (Math.random() - 0.5) * 1.5, 0.3, (Math.random() - 0.5) * 1.5, { color: 0x00f0ff, scale: 0.38, grow: 1.4, life: 0.3 });
+        const flameActive = Boolean(this.carState.boosting) || this._nitroFlameTimer > 0;
+        if (this.particles && flameActive && Math.random() < 0.9) {
+          const yaw = this.carState.yaw;
+          const backX = -Math.sin(yaw) * 2.1;
+          const backZ = -Math.cos(yaw) * 2.1;
+          const sideX = Math.cos(yaw) * 0.55;
+          const sideZ = -Math.sin(yaw) * 0.55;
+          const p = this.playerCar.position;
+          this.particles.emit(p.x + backX - sideX, 0.35, p.z + backZ - sideZ, (Math.random() - 0.5) * 0.9, 0.18, (Math.random() - 0.5) * 0.9, { color: 0x00f0ff, scale: 0.36, grow: 1.5, life: 0.24 });
+          this.particles.emit(p.x + backX + sideX, 0.35, p.z + backZ + sideZ, (Math.random() - 0.5) * 0.9, 0.18, (Math.random() - 0.5) * 0.9, { color: 0xff4fa3, scale: 0.34, grow: 1.45, life: 0.24 });
+        }
+        const underglow = this.playerCar?.userData?.underglowMesh;
+        if (underglow?.visible && underglow.material && !this.settings?.settings?.reducedMotion) {
+          underglow.material.opacity = 0.5 + Math.sin(this.totalTime * 5.2) * 0.14;
         }
         this.stuntLoopController.processVehicleBonuses();
       } else if (this.playerState.inBoat) {
@@ -3946,6 +4295,425 @@ export class GameApp {
           this._onPickupCollected,
         );
       }
+      if (this.streetEventSystem) {
+        const evOut = this.streetEventSystem.update(simDt, this.getFocusPosition(), {
+          paused: this.paused,
+          inMission: Boolean(this.mission?.isActive?.()),
+          inInterior: Boolean(this.interiorManager?.isInside?.()),
+          reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+          wantedLevel: wantedSystem.getLevel(),
+        });
+        if (evOut?.stageAdvanced) {
+          audio.playBeep(660, 'triangle', 0.08);
+          this.hud?.toast?.(`CHECKPOINT ${evOut.stage}/${evOut.totalStages} · ${evOut.title.toUpperCase()}`);
+        } else if (evOut?.completed) {
+          const done = evOut.completed;
+          const reward = Math.round((done.reward || 500) * (this.difficulty?.rewardMultiplier || 1));
+          this.economy.addCash(reward, `event:${done.id}`);
+          this.playerState.cash = this.economy.getCash();
+          if (this.careerStats) {
+            this.careerStats.eventsCompleted = (this.careerStats.eventsCompleted || 0) + 1;
+            this.careerStats.totalEarnings = (this.careerStats.totalEarnings || 0) + reward;
+          }
+          if (done.heatGain > 0 && wantedSystem.getLevel() < 3) {
+            wantedSystem.addHeat(done.heatGain, this.getFocusPosition(), 'street_event');
+          }
+          const bonusTag = done.heatBonusApplied ? ' (HEAT BONUS)' : '';
+          this.hud?.toast?.(`${done.title.toUpperCase()} · +$${reward}${bonusTag}`);
+          this.evaluateCareerProgress();
+          this.saveGame();
+        }
+      }
+      if (this.cityServices) {
+        const svcOut = this.cityServices.update(simDt, this.getFocusPosition(), {
+          inVehicle: this.playerState.inVehicle,
+          speedKmh: Math.abs(this.carState?.velocity || 0) * 3.6,
+          wantedLevel: wantedSystem.getLevel(),
+          paused: this.paused,
+          reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+        });
+        if (svcOut?.triggeredTrap) {
+          const trap = svcOut.triggeredTrap;
+          const reward = Math.round(trap.reward * (this.difficulty?.rewardMultiplier || 1));
+          this.economy.addCash(reward, `speed-trap:${trap.id}`);
+          this.playerState.cash = this.economy.getCash();
+          if (this.careerStats) {
+            this.careerStats.speedTrapsCleared = (this.careerStats.speedTrapsCleared || 0) + 1;
+            this.careerStats.bestSpeedTrapKmh = Math.max(this.careerStats.bestSpeedTrapKmh || 0, trap.speedKmh);
+            this.careerStats.totalEarnings = (this.careerStats.totalEarnings || 0) + reward;
+          }
+          audio.playBeep(820, 'sine', 0.11);
+          if (typeof document !== 'undefined' && !this.settings?.settings?.reducedMotion) {
+            const flash = document.getElementById('radar-flash-overlay');
+            if (flash) {
+              flash.classList.add('active');
+              setTimeout(() => flash.classList.remove('active'), 90);
+            }
+          }
+          eventBus.emit('speedTrap:triggered', {
+            trapId: trap.id,
+            speedKmh: trap.speedKmh,
+            tier: trap.tier,
+            reward,
+          });
+          this.hud?.toast?.(`RADAR ${trap.tier.toUpperCase()} · ${trap.speedKmh} KM/H (+$${reward})`);
+          this.evaluateCareerProgress();
+          this.saveGame();
+        }
+      }
+      if (this.sideGigSystem?.isActive?.()) {
+        const gigOut = this.sideGigSystem.update(simDt, this.getFocusPosition(), {
+          paused: this.paused,
+          wantedLevel: wantedSystem.getLevel(),
+          reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+        });
+        const gigHud = this.sideGigSystem.getHudState();
+        if (gigHud && !this.mission?.isActive?.()) {
+          this.hud?.updateMission?.(this.mission, { title: gigHud.title, subtitle: gigHud.objective, timerSec: gigHud.timeLeft });
+        }
+        if (gigOut?.stepAdvanced) {
+          audio.playBeep(640, 'triangle', 0.09);
+          this.hud?.toast?.(`${gigOut.title.toUpperCase()} · NEXT: ${gigOut.label.toUpperCase()}`);
+        } else if (gigOut?.failed) {
+          this.hud?.toast?.(`${gigOut.failed.title.toUpperCase()} · TIME EXPIRED`);
+          if (!this.mission?.isActive?.()) this.hud?.updateMission?.(this.mission, null);
+        } else if (gigOut?.completed) {
+          const done = gigOut.completed;
+          const reward = Math.round(done.reward * (this.difficulty?.rewardMultiplier || 1));
+          this.economy.addCash(reward, `gig:${done.id}`);
+          this.playerState.cash = this.economy.getCash();
+          if (this.careerStats) {
+            this.careerStats.gigsCompleted = (this.careerStats.gigsCompleted || 0) + 1;
+            this.careerStats.totalEarnings = (this.careerStats.totalEarnings || 0) + reward;
+          }
+          if (done.heatGain > 0 && wantedSystem.getLevel() < 3) {
+            wantedSystem.addHeat(done.heatGain, this.getFocusPosition(), 'side_gig');
+          }
+          audio.playBeep(760, 'triangle', 0.14);
+          eventBus.emit('gig:completed', { gigId: done.id, title: done.title, reward, streak: done.streak });
+          this.hud?.toast?.(`${done.title.toUpperCase()} COMPLETE · +$${reward} (STREAK ${done.streak})`);
+          if (!this.mission?.isActive?.()) this.hud?.updateMission?.(this.mission, null);
+          this.evaluateCareerProgress();
+          this.saveGame();
+        }
+      }
+      if (this.streetRaceSystem?.isActive?.()) {
+        const raceOut = this.streetRaceSystem.update(simDt, this.getFocusPosition(), { paused: this.paused });
+        const raceHud = this.streetRaceSystem.getHudState();
+        if (raceHud && !this.mission?.isActive?.()) {
+          this.hud?.updateMission?.(this.mission, { title: raceHud.title, subtitle: raceHud.objective, timerSec: raceHud.timeLeft });
+        }
+        if (raceOut?.justLaunched) {
+          audio.playBeep(960, 'triangle', 0.16);
+          this.hud?.toast?.('GREEN LIGHT · GO!');
+        } else if (raceOut?.gateHit) {
+          audio.playBeep(700, 'sine', 0.07);
+        } else if (raceOut?.completed) {
+          const done = raceOut.completed;
+          const reward = Math.round(done.reward * (this.difficulty?.rewardMultiplier || 1));
+          this.economy.addCash(reward, `race:${done.id}`);
+          this.playerState.cash = this.economy.getCash();
+          if (this.careerStats) {
+            if (done.won) this.careerStats.racesWon = (this.careerStats.racesWon || 0) + 1;
+            this.careerStats.totalEarnings = (this.careerStats.totalEarnings || 0) + reward;
+            if (!this.careerStats.bestRaceSec || done.elapsed < this.careerStats.bestRaceSec) {
+              this.careerStats.bestRaceSec = done.elapsed;
+            }
+          }
+          audio.playBeep(done.won ? 880 : 620, 'triangle', 0.16);
+          eventBus.emit('race:completed', { raceId: done.id, place: done.place, reward, elapsed: done.elapsed, won: done.won });
+          this.hud?.toast?.(`${done.title.toUpperCase()} · P${done.place}/4 · +$${reward} (${done.elapsed}S)`);
+          if (!this.mission?.isActive?.()) this.hud?.updateMission?.(this.mission, null);
+          this.evaluateCareerProgress();
+          this.saveGame();
+        }
+      }
+      if (this.vaultHeistSystem?.isActive?.()) {
+        const heistOut = this.vaultHeistSystem.update(simDt, this.getFocusPosition(), {
+          paused: this.paused,
+          wantedLevel: wantedSystem.getLevel(),
+          reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+        });
+        const heistHud = this.vaultHeistSystem.getHudState();
+        if (heistHud && !this.mission?.isActive?.()) {
+          this.hud?.updateMission?.(this.mission, { title: heistHud.title, subtitle: heistHud.objective, timerSec: heistHud.timeLeft });
+        }
+        if (heistOut?.stageAdvanced) {
+          if (heistOut.heatLevel > 0 && wantedSystem.getLevel() < heistOut.heatLevel) {
+            wantedSystem.setWanted(heistOut.heatLevel, 'vault_heist');
+          }
+          audio.playBeep(580, 'sawtooth', 0.14);
+          this.hud?.toast?.(`HEIST STAGE ${heistOut.stage}/${heistOut.totalStages} · ${heistOut.label.toUpperCase()}`);
+        } else if (heistOut?.completed) {
+          const done = heistOut.completed;
+          const reward = Math.round(done.reward * (this.difficulty?.rewardMultiplier || 1));
+          this.economy.addCash(reward, `heist:${done.id}`);
+          this.playerState.cash = this.economy.getCash();
+          if (this.careerStats) {
+            this.careerStats.heistsCompleted = (this.careerStats.heistsCompleted || 0) + 1;
+            this.careerStats.totalEarnings = (this.careerStats.totalEarnings || 0) + reward;
+            if (!this.careerStats.bestHeistSec || done.elapsed < this.careerStats.bestHeistSec) {
+              this.careerStats.bestHeistSec = done.elapsed;
+            }
+          }
+          audio.playBeep(920, 'triangle', 0.22);
+          eventBus.emit('heist:completed', {
+            heistId: done.id,
+            reward,
+            elapsed: done.elapsed,
+            speedBonus: done.speedBonus,
+            heatBonus: done.heatBonus,
+          });
+          this.hud?.toast?.(`VAULT HEIST COMPLETE · +$${reward.toLocaleString('en-US')} (${done.elapsed}S)`);
+          if (!this.mission?.isActive?.()) this.hud?.updateMission?.(this.mission, null);
+          this.evaluateCareerProgress();
+          this.saveGame();
+        }
+      }
+      if (this.airSeaRaceSystem?.isActive?.()) {
+        const asOut = this.airSeaRaceSystem.update(simDt, this.getFocusPosition(), {
+          paused: this.paused,
+          reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+        });
+        const asHud = this.airSeaRaceSystem.getHudState();
+        if (asHud && !this.mission?.isActive?.()) {
+          this.hud?.updateMission?.(this.mission, { title: asHud.title, subtitle: asHud.objective });
+        }
+        if (asOut?.gateHit && !asOut?.completed) {
+          audio.playBeep(780, 'sine', 0.08);
+          this.hud?.showCashPopup?.('GATE CLEARED', 'boost');
+        }
+        if (asOut?.completed) {
+          const done = asOut.completed;
+          const reward = Math.round(done.totalPayout * (this.difficulty?.rewardMultiplier || 1));
+          this.economy.addCash(reward, `airsea:${done.id}`);
+          this.playerState.cash = this.economy.getCash();
+          if (this.careerStats) {
+            this.careerStats.totalEarnings = (this.careerStats.totalEarnings || 0) + reward;
+            this.careerStats.airSeaCompleted = (this.careerStats.airSeaCompleted || 0) + 1;
+            const sec = Number(done.elapsed.toFixed(2));
+            let isPb = false;
+            if (done.kind === 'air' && (!this.careerStats.bestSkyRingSec || sec < this.careerStats.bestSkyRingSec)) {
+              this.careerStats.bestSkyRingSec = sec;
+              isPb = true;
+            } else if (done.kind === 'sea' && (!this.careerStats.bestRegattaSec || sec < this.careerStats.bestRegattaSec)) {
+              this.careerStats.bestRegattaSec = sec;
+              isPb = true;
+            }
+            if (isPb) this.hud?.showCashPopup?.(`NEW BEST · ${sec.toFixed(1)}S`, 'combo');
+          }
+          audio.playBeep(920, 'triangle', 0.16);
+          this.hud?.showCashPopup?.(`+$${reward.toLocaleString('en-US')}`, 'cash');
+          this.hud?.toast?.(`${done.title.toUpperCase()} · +$${reward.toLocaleString('en-US')}${done.speedBonus > 0 ? ` (BONUS $${done.speedBonus})` : ''}`);
+          if (!this.mission?.isActive?.()) this.hud?.updateMission?.(this.mission, null);
+          this.evaluateCareerProgress();
+          this.saveGame();
+        }
+      }
+      if (this._nitroFlameTimer > 0) {
+        this._nitroFlameTimer = Math.max(0, this._nitroFlameTimer - simDt);
+      }
+      if (this.worldInteractables) {
+        const wiOut = this.worldInteractables.update(simDt, this.getFocusPosition(), {
+          inVehicle: Boolean(this.playerState.inVehicle || this.playerState.inBoat || this.playerState.inPlane),
+          paused: this.paused,
+          reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+        });
+        if (wiOut?.boostPadHit && this.playerState.inVehicle && this.carState) {
+          const pad = wiOut.boostPadHit;
+          const vState = this.vehicle?.state;
+          const maxSpd = (this.vehicle?.def?.maxSpeed || 42) * 1.35;
+          const nextVel = Math.min(maxSpd, Math.max(0, Number(vState?.velocity ?? this.carState.velocity) || 0) + pad.boostVel);
+          const nextBoost = Math.min(100, (Number(vState?.boost ?? this.carState.boost) || 0) + pad.boostRefill);
+          if (vState) {
+            vState.velocity = nextVel;
+            vState.boost = nextBoost;
+          }
+          this.carState.velocity = nextVel;
+          this.carState.boost = nextBoost;
+          this._nitroFlameTimer = 0.65;
+          if (this.careerStats) {
+            this.careerStats.boostPadsHit = (this.careerStats.boostPadsHit || 0) + 1;
+          }
+          if (this.particles && this.playerCar) this.particles.emitSparks(this.playerCar.position, 0.55);
+          audio.playBeep(840, 'sawtooth', 0.14);
+          this.hud?.showCashPopup?.('NITRO BOOST!', 'boost');
+          this.hotContracts?.recordEvent?.('boost', 1);
+        }
+        if (wiOut?.carWashHit && this.playerState.inVehicle && this.carState) {
+          const wash = wiOut.carWashHit;
+          if (this.economy.spendCash(wash.cost)) {
+            this.playerState.cash = this.economy.getCash();
+            const nextBoost = Math.min(100, (Number(this.vehicle?.state?.boost ?? this.carState.boost) || 0) + wash.boostRefill);
+            if (this.vehicle?.state) this.vehicle.state.boost = nextBoost;
+            this.carState.boost = nextBoost;
+            if (this.particles && this.playerCar) this.particles.emitSparks(this.playerCar.position, 0.4);
+            audio.playBeep(920, 'sine', 0.16);
+            this.hud?.showCashPopup?.('FRESH SHINE +NITRO', 'heal');
+            this.hud?.toast?.(`SUNSET CAR WASH · -$${wash.cost} (+${wash.boostRefill}% NITRO)`);
+            this.hotContracts?.recordEvent?.('wash', 1);
+          } else {
+            this.hud?.toast?.(`NEED $${wash.cost} FOR CAR WASH`);
+          }
+        }
+      }
+      if (this.destructibleProps && !this.paused) {
+        const mounted = Boolean(this.playerState.inVehicle || this.playerState.inBoat);
+        const speedMs = mounted
+          ? Math.abs(Number(this.carState?.velocity) || 0)
+          : Math.hypot(this.playerState.velocity?.x || 0, this.playerState.velocity?.z || 0);
+        const smashHits = this.destructibleProps.update(simDt, this.getFocusPosition(), {
+          speedMs,
+          inVehicle: mounted,
+          paused: this.paused,
+        });
+        for (const hit of smashHits) {
+          this.economy.addCash(hit.cash, 'prop:smash');
+          this.playerState.cash = this.economy.getCash();
+          if (this.careerStats) this.careerStats.totalEarnings = (this.careerStats.totalEarnings || 0) + hit.cash;
+          this.hud?.showCashPopup?.(hit.multiplier > 1 ? `SMASH ×${hit.multiplier} · +$${hit.cash}` : `SMASH +$${hit.cash}`, 'combo');
+          audio.playBeep(320 + hit.multiplier * 80, 'square', 0.06);
+          const newlyReady = this.hotContracts?.recordEvent?.('smash', 1) || [];
+          if (newlyReady.length > 0) this.hud?.toast?.(`HOT CONTRACT READY · ${newlyReady[0].title.toUpperCase()}`);
+        }
+      }
+      if (this.cassetteHunt && !this.paused) {
+        const tapeOut = this.cassetteHunt.update(simDt, this.getFocusPosition(), {
+          paused: this.paused,
+          reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+        });
+        if (tapeOut?.picked) {
+          const t = tapeOut.picked;
+          const totalReward = t.reward + (tapeOut.bonus || 0);
+          this.economy.addCash(totalReward, `cassette:${t.id}`);
+          this.economy.reputation = (this.economy.reputation || 0) + 20;
+          this.playerState.cash = this.economy.getCash();
+          const prog = this.cassetteHunt.getProgress();
+          audio.playBeep(960, 'triangle', 0.14);
+          this.hud?.showCashPopup?.(
+            tapeOut.completedSet ? `ALL TAPES! +$${totalReward}` : `TAPE ${prog.collected}/${prog.total} · +$${t.reward}`,
+            'combo',
+          );
+          this.hud?.toast?.(
+            tapeOut.completedSet
+              ? `1985 MIXTAPE COMPLETE · +$${tapeOut.bonus} BONUS!`
+              : `FOUND: ${t.title.toUpperCase()} (${prog.collected}/${prog.total})`,
+          );
+          if (tapeOut.completedSet) this.ambientTrafficLife?.triggerFirework?.(-152, 46, -12);
+          this.saveGame?.();
+        }
+      }
+      if (this.bountyConvoy && !this.paused) {
+        const convOut = this.bountyConvoy.update(simDt, this.getFocusPosition(), {
+          inVehicle: Boolean(this.playerState.inVehicle),
+          speedMs: Math.abs(Number(this.carState?.velocity) || 0),
+          paused: this.paused,
+        });
+        if (convOut?.hit) {
+          if (this.particles && this.playerCar) this.particles.emitSparks(this.playerCar.position, 0.7);
+          audio.playBeep(convOut.destroyed ? 180 : 280, 'sawtooth', convOut.destroyed ? 0.25 : 0.08);
+          if (convOut.destroyed) {
+            this.economy.addCash(convOut.reward, 'bounty-convoy');
+            this.economy.reputation = (this.economy.reputation || 0) + 60;
+            this.playerState.cash = this.economy.getCash();
+            wantedSystem.addHeat(180, 'bounty_convoy');
+            const bonusNote = convOut.ramBonus > 0 ? ` · +$${convOut.ramBonus} RAM BONUS` : '';
+            this.hud?.showCashPopup?.(`CONVOY BUSTED! +$${convOut.reward}`, 'combo');
+            this.hud?.toast?.(`GOLD CONVOY TAKEDOWN · +$${convOut.reward}${bonusNote} · +2★ HEAT`);
+            this.ambientTrafficLife?.triggerFirework?.(-146, 44, -4);
+            this.saveGame?.();
+          } else {
+            this.hud?.showCashPopup?.(`CONVOY ${convOut.hp}% HP`, 'boost');
+          }
+        }
+        const cwp = this.bountyConvoy.getWaypoint?.();
+        const fpos = this.getFocusPosition?.();
+        const cdist = cwp && fpos ? Math.hypot(cwp.x - fpos.x, cwp.z - fpos.z) : Infinity;
+        this.hud?.updateConvoyBar?.(cwp, cdist);
+      }
+      // Live drift combo multiplier, bonus nitro refill, HUD gauge & cash bank on straighten-out
+      if (this.playerState.inVehicle && this.carState && !this.paused) {
+        const spd = Math.abs(Number(this.carState.velocity) || 0);
+        const drifting = (Number(this.carState.drift) || 0) > 0.35 && spd > 8;
+        if (drifting) {
+          this._driftComboDist += spd * simDt;
+          this._driftComboMult = Math.min(5, 1 + Math.floor(this._driftComboDist / 25) * 0.5);
+          this._driftComboIdle = 0;
+          const nextDriftBoost = Math.min(100, (Number(this.vehicle?.state?.boost ?? this.carState.boost) || 0) + 6 * simDt);
+          if (this.vehicle?.state) this.vehicle.state.boost = nextDriftBoost;
+          this.carState.boost = nextDriftBoost;
+          this.hud?.updateDriftCombo?.({ active: true, mult: this._driftComboMult, dist: this._driftComboDist, holdRatio: 1 });
+        } else if (this._driftComboDist > 0) {
+          this._driftComboIdle += simDt;
+          this.hud?.updateDriftCombo?.({
+            active: true,
+            mult: this._driftComboMult,
+            dist: this._driftComboDist,
+            holdRatio: Math.max(0, 1 - this._driftComboIdle / 1.2),
+          });
+          if (this._driftComboIdle >= 1.2) {
+            if (this._driftComboDist >= 25) {
+              const payout = Math.round(this._driftComboDist * 2.2 * this._driftComboMult);
+              this.economy.addCash(payout, 'drift:combo');
+              this.playerState.cash = this.economy.getCash();
+              if (this.careerStats) {
+                this.careerStats.totalEarnings = (this.careerStats.totalEarnings || 0) + payout;
+                if (payout > (this.careerStats.bestDriftComboCash || 0)) {
+                  this.careerStats.bestDriftComboCash = payout;
+                  this.hud?.showCashPopup?.(`NEW DRIFT PB · $${payout}`, 'combo');
+                }
+              }
+              audio.playBeep(700, 'triangle', 0.1);
+              this.hud?.showCashPopup?.(`DRIFT x${this._driftComboMult.toFixed(1)} · +$${payout}`, 'combo');
+              this.hotContracts?.recordEvent?.('drift', 1);
+            }
+            this._driftComboDist = 0;
+            this._driftComboIdle = 0;
+            this._driftComboMult = 1;
+            this.hud?.updateDriftCombo?.(null);
+          }
+        } else {
+          this.hud?.updateDriftCombo?.(null);
+        }
+      } else if (this._driftComboDist > 0) {
+        this._driftComboDist = 0;
+        this._driftComboIdle = 0;
+        this._driftComboMult = 1;
+        this.hud?.updateDriftCombo?.(null);
+      }
+      this._careerEvalTimer += simDt;
+      if (this._careerEvalTimer >= 2.0) {
+        this._careerEvalTimer = 0;
+        this.evaluateCareerProgress();
+      }
+      if (this.worldTriggers) {
+        const hideTriggers = Boolean(
+          this.interiorManager?.isInside?.()
+          || this.mission?.isActive?.()
+          || this.vaultHeistSystem?.isActive?.()
+          || this.sideGigSystem?.isActive?.()
+          || this.streetRaceSystem?.isActive?.()
+          || this.airSeaRaceSystem?.isActive?.(),
+        );
+        this.worldTriggers.update(simDt, {
+          hidden: hideTriggers,
+          reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+        });
+      }
+      if (this.ambientTrafficLife) {
+        this.ambientTrafficLife.update(simDt, {
+          paused: this.paused,
+          reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+          dayFactor: this.day ?? 0.35,
+        });
+      }
+      if (this._speedLinesEl) {
+        const spdKmh = this.playerState.inVehicle ? Math.abs(this.carState?.velocity || 0) * 3.6 : 0;
+        const showLines = !this.paused
+          && !this.settings?.settings?.reducedMotion
+          && (Boolean(this.carState?.boosting) || spdKmh >= 120);
+        this._speedLinesEl.classList.toggle('active', showLines);
+      }
     }
     markerAnimate(this.mission.getContact(), this.totalTime, 0);
     markerAnimate(this.mission.getCheckpointMarker(), this.totalTime, 1.7);
@@ -3954,10 +4722,24 @@ export class GameApp {
     this.updateWorldLighting(this.paused ? 0 : simDt);
     if (this.weather) this.weather.update(this.paused ? 0 : simDt, this.getFocusPosition());
     if (this.particles) this.particles.update(this.paused ? 0 : simDt, this.renderer?.camera || null);
-    // Update player car headlight beam
+    if (this.trailEffects && !this.paused) this.trailEffects.update(simDt);
+    this.hud?.updateShiftLights?.(
+      Math.abs(Number(this.carState?.velocity) || 0),
+      Number(this.vehicle?.def?.maxSpeed) || 42,
+      Boolean(this.carState?.boosting),
+      Boolean(this.playerState.inVehicle && !this.playerState.inPlane),
+    );
+    if (this._hornFlashTimer > 0) this._hornFlashTimer = Math.max(0, this._hornFlashTimer - simDt);
+    // Update player car headlight beam & volumetric dusk/rain cone intensity
     if (this.carHeadlight && this.playerCar) {
-      const lightsOn = this.playerState.inVehicle && (this.headlightsManual !== null ? this.headlightsManual : (this.day < 0.45 || (this.weather && this.weather.getWeather() === 'rain')));
-      this.carHeadlight.intensity = lightsOn ? 18 : 0;
+      const hornPulse = this._hornFlashTimer > 0 && Math.floor(this._hornFlashTimer * 18) % 2 === 0;
+      const lightsOn = hornPulse || (this.playerState.inVehicle && (this.headlightsManual !== null ? this.headlightsManual : (this.day < 0.45 || (this.weather && this.weather.getWeather() === 'rain'))));
+      this.carHeadlight.intensity = hornPulse ? 28 : (lightsOn ? 18 : 0);
+      if (this.vehicle) {
+        this.vehicle.state.headlightsOn = Boolean(lightsOn);
+        const nightBlend = Math.min(1, Math.max(0, (1 - this.day) * 1.15 + (this.weather?.getOvercast?.() || 0) * 0.42));
+        this.vehicle.setAmbientNightFactor?.(nightBlend);
+      }
       if (lightsOn) {
         const cyaw = this.carState.yaw;
         const fx = Math.sin(cyaw);
@@ -3965,6 +4747,44 @@ export class GameApp {
         this.carHeadlight.position.set(this.playerCar.position.x + fx * 2.1, 0.9, this.playerCar.position.z + fz * 2.1);
         this.carHeadlightTarget.position.set(this.playerCar.position.x + fx * 22, 0.1, this.playerCar.position.z + fz * 22);
       }
+      const nightPuddles = this.worldBuilder?.getNightNeonPuddles?.();
+      if (nightPuddles) {
+        const cyaw = Number(this.carState?.yaw) || 0;
+        const fx = Math.sin(cyaw);
+        const fz = Math.cos(cyaw);
+        const px = this.playerCar.position.x;
+        const pz = this.playerCar.position.z;
+        const sceneFog = this.renderer?.scene?.fog;
+        const underglow = this.playerCar?.userData?.underglowMesh;
+        nightPuddles.update({
+          timeSec: this.totalTime,
+          dayFactor: this.day,
+          wetness: this.weather?.wetness || 0,
+          fogColor: sceneFog?.color || null,
+          fogDensity: sceneFog?.density || 0.0029,
+          headlightPosX: px + fx * 2.1,
+          headlightPosY: 0.9,
+          headlightPosZ: pz + fz * 2.1,
+          headlightDirX: fx,
+          headlightDirZ: fz,
+          headlightIntensity: hornPulse ? 1.65 : (lightsOn ? 1.0 : 0),
+          carPosX: px,
+          carPosZ: pz,
+          underglowColor: underglow?.visible ? (underglow.material?.color || null) : null,
+          underglowIntensity: underglow?.visible ? (Number(underglow.material?.opacity) || 0.6) : 0,
+          lightningFlash: this.weather?.lightningFlash || 0,
+          reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+        });
+      }
+    }
+    const cityExtras = this.worldBuilder?.getCityLandmarksExtras?.();
+    if (cityExtras) {
+      cityExtras.update({
+        timeSec: this.totalTime,
+        dt: this.paused ? 0 : simDt,
+        dayFactor: this.day,
+        reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+      });
     }
     this.updateStreamingAndLights(dt);
     // Update audio listener, district/day ambience, dynamic music, and discoverable map locations
@@ -4017,9 +4837,32 @@ export class GameApp {
         this.audioManager.updateDynamicMusic(wantedSystem.getLevel(), this.mission.isActive());
       }
     }
+    this._ambientSoundTimer += dt;
+    if (this._ambientSoundTimer >= 0.2) {
+      this._ambientSoundTimer = 0;
+      if (this.running && !this.paused) {
+        const spdRatio = this.playerState.inVehicle ? Math.min(1, Math.abs(this.carState.velocity) / 45) : 0;
+        audio.updateAmbientSoundscape({
+          district: this.districtFor(focus),
+          wetness: this.weather?.getWetness?.() || 0,
+          dayFactor: this.day,
+          wantedLevel: wantedSystem.getLevel(),
+          speedRatio: spdRatio,
+        });
+      } else {
+        audio.stopAmbientSoundscape();
+      }
+    }
     if (this.photoModeController?.active) {
       this.photoModeController.update(dt);
-    } else if (this._shopPreviewMode && this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden') && this.renderer?.camera) {
+    } else if (
+      this._shopPreviewMode
+      && this.renderer?.camera
+      && (
+        (this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden'))
+        || (this.careerCloudController?.isOpen?.() && this.careerCloudController.activeTab === 'style')
+      )
+    ) {
       this.cameraRigController.updateShopShowcase(dt);
     } else if (this.running && !this.paused && !modalOpen) {
       this.updateCamera(dt);
@@ -4090,6 +4933,35 @@ export class GameApp {
         this.hud.updateObjectiveWaypoint({ distanceMeters: distM, screenX: sx, screenY: sy, visible: distM > 6, offscreenDir });
       } else {
         this.hud.updateObjectiveWaypoint({ distanceMeters: null, visible: false });
+      }
+
+      if (this.hud?.updateWaypoints3D) {
+        const wpList = [];
+        if (tx !== null && tz !== null) {
+          wpList.push({
+            id: 'primary-objective',
+            label: this.mission?.isActive?.() ? 'Objective' : 'Waypoint',
+            position: { x: tx, y: ty - 1.2, z: tz },
+            color: 0xff6e4a,
+          });
+        }
+        const evWp = this.streetEventSystem?.getWaypoint?.();
+        if (evWp) wpList.push(evWp);
+        const gigWp = this.sideGigSystem?.getWaypoint?.();
+        if (gigWp) wpList.push(gigWp);
+        const raceWp = this.streetRaceSystem?.getWaypoint?.();
+        if (raceWp) wpList.push(raceWp);
+        const heistWp = this.vaultHeistSystem?.getWaypoint?.();
+        if (heistWp) wpList.push(heistWp);
+        const airSeaWp = this.airSeaRaceSystem?.getWaypoint?.();
+        if (airSeaWp) wpList.push(airSeaWp);
+        const svcWps = this.cityServices?.getWaypoints?.(wantedSystem.getLevel());
+        if (Array.isArray(svcWps)) {
+          for (const wp of svcWps) wpList.push(wp);
+        }
+        const vpW = (typeof window !== 'undefined' ? window.innerWidth : 1280) || 1280;
+        const vpH = (typeof window !== 'undefined' ? window.innerHeight : 720) || 720;
+        this.hud.updateWaypoints3D(wpList, this.renderer.camera, focus, vpW, vpH);
       }
 
       if (this.hud?.updateEnemyTelegraph) {
@@ -4194,7 +5066,18 @@ export class GameApp {
       this.hud.hideOnboardingHint();
     }
     if (this.running && !this.paused) this.updatePerformance(dt);
-    if (this.running && !this.paused) this.maybeAdjustAutoQuality();
+    if (this.running && !this.paused) {
+      this.maybeAdjustAutoQuality();
+      if (this.adaptiveScaler && this.settings?.settings?.qualityPreset === 'auto' && this.settings?.settings?.adaptiveScaling !== false) {
+        const adapt = this.adaptiveScaler.recordFrame(dt);
+        if (adapt.changed) {
+          this.renderer?.setRenderScale?.(adapt.scale);
+          this.renderer?.setShadowThrottleFrames?.(adapt.shadowThrottle);
+          this.particles?.setBudgetScale?.(adapt.entityBudget);
+          this.weather?.setBudgetScale?.(adapt.entityBudget);
+        }
+      }
+    }
     if (import.meta.env.DEV && this.movementDebug) {
       this.movementDebug.update(this.playerState, this.character, this.characterAnimator);
     }
@@ -4243,6 +5126,20 @@ export class GameApp {
     this.worldLoopController?.dispose?.();
     this.turfWarController?.dispose?.();
     this.photoModeController?.dispose?.();
+    this.careerCloudController?.dispose?.();
+    this.streetEventSystem?.dispose?.();
+    this.cityServices?.dispose?.();
+    this.sideGigSystem?.dispose?.();
+    this.streetRaceSystem?.dispose?.();
+    this.vaultHeistSystem?.dispose?.();
+    this.worldTriggers?.dispose?.();
+    this.airSeaRaceSystem?.dispose?.();
+    this.worldInteractables?.dispose?.();
+    this.destructibleProps?.dispose?.();
+    this.cassetteHunt?.dispose?.();
+    this.bountyConvoy?.dispose?.();
+    this.trailEffects?.dispose?.();
+    this.ambientTrafficLife?.dispose?.();
     if (this.weaponWheel) this.weaponWheel.uninstall();
     if (this.combat) this.combat.uninstall();
     if (this.touchControls) this.touchControls.dispose();

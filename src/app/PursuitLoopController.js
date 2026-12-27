@@ -83,19 +83,48 @@ export class PursuitLoopController {
       }
     }
 
+    if (app.playerState.inVehicle && app.police?.checkSpikeStripHit) {
+      if ((app.carState._punctureTimer || 0) <= 0 && app.police.checkSpikeStripHit(app.playerCar.position, 1.35)) {
+        app.carState._punctureTimer = 12;
+        this._hitSpikesThisChase = true;
+        if (app.particles) app.particles.emitSparks(app.playerCar.position);
+        if (app.cameraController) app.cameraController.addShake(0.32, 0.25);
+        audio.playImpact();
+        app.hud?.toast?.('TIRE PUNCTURED · 12S RECOVERY');
+      }
+    }
+
     const anyActive = app.police.getUnits().some((u) => u.state !== 'idle' && u.state !== 'patrol' && u.state !== 'cooldown');
     audio.setSiren(anyActive && app.playerState.inVehicle);
 
     if (result.arrest) {
       this._handleArrest(target);
+      this._chaseMaxLevel = 0;
+      this._hitSpikesThisChase = false;
     }
 
     if (result.pursuitDistance !== null && result.pursuitDistance < 4.5 && app.playerState.inVehicle) {
       app.carState.velocity *= 0.988;
     }
 
+    const prevLevel = this._lastWantedLevel;
     app.playerState.wanted = wantedSystem.getLevel();
+    if (app.playerState.wanted > (this._chaseMaxLevel || 0)) {
+      this._chaseMaxLevel = app.playerState.wanted;
+    }
     const wantedActive = wantedSystem.isActive();
+    if (prevLevel > 0 && app.playerState.wanted === 0 && !result.arrest && app.careerStats) {
+      app.careerStats.pursuitsEscaped = (app.careerStats.pursuitsEscaped || 0) + 1;
+      if ((this._chaseMaxLevel || 0) >= 3) {
+        app.careerStats.roadblocksPassed = (app.careerStats.roadblocksPassed || 0) + 1;
+      }
+      if ((this._chaseMaxLevel || 0) >= 4 && !this._hitSpikesThisChase) {
+        app.careerStats.spikesDodged = (app.careerStats.spikesDodged || 0) + 1;
+      }
+      this._chaseMaxLevel = 0;
+      this._hitSpikesThisChase = false;
+      app.evaluateCareerProgress?.();
+    }
     if (app.playerState.wanted !== this._lastWantedLevel || wantedActive !== this._lastWantedActive) {
       this._lastWantedLevel = app.playerState.wanted;
       this._lastWantedActive = wantedActive;

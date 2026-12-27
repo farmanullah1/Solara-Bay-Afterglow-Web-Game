@@ -3,6 +3,9 @@ import { clamp } from './Time.js';
 
 const COLOR_SCRATCH_A = new THREE.Color();
 const COLOR_SCRATCH_B = new THREE.Color();
+const COLOR_SCRATCH_C = new THREE.Color();
+const VEC_SCRATCH_SUN = new THREE.Vector3();
+const VEC_SCRATCH_FWD = new THREE.Vector3();
 
 // Time-of-day keyframe palette (hours 0..24)
 const KEYFRAMES = [
@@ -51,6 +54,15 @@ export const VISUAL_MOODS = Object.freeze({
     cloudCoverage: 0.5,
     godRayIntensity: 0.48,
     lampConeOpacity: 0.14,
+    cinemaGrade: {
+      shadowTint: 0x14253b,
+      highlightTint: 0xffd1a1,
+      gradeStrength: 0.42,
+      contrast: 1.07,
+      saturation: 1.12,
+      vignette: 0.24,
+      flareIntensity: 0.55,
+    },
   },
   neon: {
     id: 'neon',
@@ -64,6 +76,15 @@ export const VISUAL_MOODS = Object.freeze({
     cloudCoverage: 0.42,
     godRayIntensity: 0.34,
     lampConeOpacity: 0.22,
+    cinemaGrade: {
+      shadowTint: 0x13163b,
+      highlightTint: 0xff98d4,
+      gradeStrength: 0.46,
+      contrast: 1.12,
+      saturation: 1.18,
+      vignette: 0.3,
+      flareIntensity: 0.4,
+    },
   },
   crisp: {
     id: 'crisp',
@@ -77,6 +98,15 @@ export const VISUAL_MOODS = Object.freeze({
     cloudCoverage: 0.36,
     godRayIntensity: 0.26,
     lampConeOpacity: 0.1,
+    cinemaGrade: {
+      shadowTint: 0x1f3045,
+      highlightTint: 0xfff4e6,
+      gradeStrength: 0.18,
+      contrast: 1.04,
+      saturation: 1.04,
+      vignette: 0.14,
+      flareIntensity: 0.32,
+    },
   },
 });
 
@@ -167,10 +197,11 @@ export class DayNightSystem {
   /**
    * Advance and compute all coherent atmospheric parameters for this frame.
    */
-  update({ gameSeconds, totalTime, overcast = 0, wetness = 0, district = 'default', rendererWrapper = null, waterUniforms = null, worldBuilder = null }) {
+  update({ gameSeconds, totalTime, overcast = 0, wetness = 0, lightningFlash = 0, district = 'default', rendererWrapper = null, waterUniforms = null, worldBuilder = null }) {
     this.hour = ((gameSeconds / 3600) % 24 + 24) % 24;
     this.overcast = clamp(overcast, 0, 1);
     this.wetness = clamp(wetness, 0, 1);
+    const flash = clamp(Number(lightningFlash) || 0, 0, 1);
 
     // Sun angle: rises at 06:00 (0 rad), peaks at 12:00 (+PI/2), sets at 18:00 (PI)
     const theta = ((this.hour - 6) / 24) * Math.PI * 2;
@@ -195,11 +226,13 @@ export class DayNightSystem {
     const rawHemiInt = k0.hemiInt + (k1.hemiInt - k0.hemiInt) * s;
     const rawExp = k0.exp + (k1.exp - k0.exp) * s;
 
-    // Apply overcast attenuation coherently across sky, sun, fog, and hemi
+    // Apply overcast attenuation coherently across sky, sun, fog, and hemi (zero GC allocations)
     const stormHorizon = COLOR_SCRATCH_A.setHex(0x283140).lerp(COLOR_SCRATCH_B.setHex(0x637185), this.dayFactor);
     this.skyHorizon.lerp(stormHorizon, this.overcast * 0.72);
-    this.skyMid.lerp(stormHorizon.clone().multiplyScalar(0.75), this.overcast * 0.76);
-    this.skyZenith.lerp(stormHorizon.clone().multiplyScalar(0.55), this.overcast * 0.8);
+    COLOR_SCRATCH_C.copy(stormHorizon).multiplyScalar(0.75);
+    this.skyMid.lerp(COLOR_SCRATCH_C, this.overcast * 0.76);
+    COLOR_SCRATCH_C.copy(stormHorizon).multiplyScalar(0.55);
+    this.skyZenith.lerp(COLOR_SCRATCH_C, this.overcast * 0.8);
 
     const moodCfg = this.getVisualMoodConfig();
     COLOR_SCRATCH_A.setHex(moodCfg.horizonTint);
@@ -218,9 +251,9 @@ export class DayNightSystem {
 
     this.sunIntensity = rawSunInt * (1 - this.overcast * 0.65);
     this.moonIntensity = rawMoonInt * (1 - this.overcast * 0.7);
-    this.hemiIntensity = rawHemiInt * (1 - this.overcast * 0.25);
+    this.hemiIntensity = rawHemiInt * (1 - this.overcast * 0.25) + flash * 1.15;
     this.starIntensity = clamp((0.48 - this.dayFactor) / 0.42, 0, 1);
-    this.exposure = clamp(rawExp + moodCfg.exposureOffset - this.overcast * 0.04, 0.85, 1.38);
+    this.exposure = clamp(rawExp + moodCfg.exposureOffset - this.overcast * 0.04 + flash * 0.22, 0.85, 1.55);
 
     // Coherent neon signage & building window curve from the same day/night state
     const nightWeight = clamp(1.0 - this.dayFactor * 0.9, 0.2, 1.0);
@@ -236,7 +269,7 @@ export class DayNightSystem {
     }
 
     if (rendererWrapper) {
-      const { scene, renderer, hemi, sun, moon, skyDome, csm } = rendererWrapper;
+      const { scene, renderer, hemi, sun, moon, skyDome, csm, camera, postProcessor } = rendererWrapper;
       if (scene) {
         if (scene.background && scene.background.isColor) {
           scene.background.copy(this.skyHorizon);
@@ -252,8 +285,39 @@ export class DayNightSystem {
       }
       if (hemi) {
         hemi.color.copy(this.hemiSkyColor);
+        if (flash > 0.01) {
+          COLOR_SCRATCH_A.setHex(0xcfe6ff);
+          hemi.color.lerp(COLOR_SCRATCH_A, flash * 0.7);
+        }
         hemi.groundColor.copy(this.hemiGroundColor);
         hemi.intensity = this.hemiIntensity;
+      }
+      if (postProcessor) {
+        if (postProcessor.setCinemaGrade && moodCfg.cinemaGrade) {
+          postProcessor.setCinemaGrade(moodCfg.cinemaGrade);
+        }
+        if (postProcessor.setLightningFlash) {
+          postProcessor.setLightningFlash(flash);
+        }
+        if (postProcessor.setSunFlare && camera && typeof camera.getWorldDirection === 'function') {
+          camera.getWorldDirection(VEC_SCRATCH_FWD);
+          const facingSun = VEC_SCRATCH_FWD.dot(this.sunDir);
+          const aboveHorizon = clamp((this.sunDir.y + 0.05) / 0.28, 0, 1);
+          const clearWeather = 1.0 - this.overcast * 0.85;
+          let sx = 0.5;
+          let sy = 0.65;
+          let vis = 0;
+          if (facingSun > 0.12 && aboveHorizon > 0.01 && clearWeather > 0.05) {
+            VEC_SCRATCH_SUN.copy(camera.position).addScaledVector(this.sunDir, 220);
+            VEC_SCRATCH_SUN.project(camera);
+            sx = VEC_SCRATCH_SUN.x * 0.5 + 0.5;
+            sy = VEC_SCRATCH_SUN.y * 0.5 + 0.5;
+            const inFrame = clamp(1.2 - Math.max(Math.abs(VEC_SCRATCH_SUN.x), Math.abs(VEC_SCRATCH_SUN.y)), 0, 1);
+            const goldenBoost = 1.0 + clamp(1.0 - Math.abs(this.sunDir.y - 0.22) * 3.0, 0, 0.55);
+            vis = clamp(facingSun * aboveHorizon * clearWeather * inFrame * goldenBoost, 0, 1);
+          }
+          postProcessor.setSunFlare({ x: sx, y: sy, visibility: vis, color: this.sunColor });
+        }
       }
 
       // Active shadow-casting directional light follows sun by day, moon by night

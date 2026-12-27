@@ -26,14 +26,20 @@ export class StuntLoopController {
       const bonus = app.carState.lastDriftReward;
       app.carState.lastDriftReward = 0;
       app.economy.addCash(bonus, 'drift');
+      if (app.careerStats) app.careerStats.totalEarnings = (app.careerStats.totalEarnings || 0) + bonus;
       app.playerState.cash = app.economy.getCash();
       app.hud?.toast?.(`DRIFT BONUS · +$${bonus}`);
+      app.evaluateCareerProgress?.();
     }
 
     if (app.carState.lastStuntReward) {
       const bonus = app.carState.lastStuntReward;
       app.carState.lastStuntReward = 0;
       app.economy.addCash(bonus, 'stunt');
+      if (app.careerStats) {
+        app.careerStats.stuntCount = (app.careerStats.stuntCount || 0) + 1;
+        app.careerStats.totalEarnings = (app.careerStats.totalEarnings || 0) + bonus;
+      }
       const ramps = app.worldBuilder?.getStuntRamps?.() || [];
       const uniqueRamp = resolveStuntLandingRamp(ramps, app.carState, app.playerCar?.position, 28);
       app.carState.lastLaunchRampId = null;
@@ -41,6 +47,7 @@ export class StuntLoopController {
         app.completedStuntJumps.add(uniqueRamp.id);
         const uCash = uniqueRamp.bonusCash || 500;
         app.economy.addCash(uCash, `stunt-unique:${uniqueRamp.id}`);
+        if (app.careerStats) app.careerStats.totalEarnings = (app.careerStats.totalEarnings || 0) + uCash;
         this.slowMoTimer = 0.55;
         app.playerState.cash = app.economy.getCash();
         app.hud?.toast?.(`UNIQUE STUNT JUMP · ${uniqueRamp.name.toUpperCase()} (+$${bonus + uCash})`);
@@ -49,6 +56,7 @@ export class StuntLoopController {
         app.playerState.cash = app.economy.getCash();
         app.hud?.toast?.(`STUNT JUMP · +$${bonus}`);
       }
+      app.evaluateCareerProgress?.();
       app.cameraController?.addShake?.(0.28, 0.22);
     }
   }

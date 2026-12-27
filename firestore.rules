@@ -1,0 +1,129 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSlotId(slotId) {
+      return slotId in ['autosave', 'slot1', 'slot2', 'slot3'];
+    }
+
+    function isValidBoardId(boardId) {
+      return boardId in ['dyno-quarter-mile', 'career-earnings', 'stunt-master', 'drift-king', 'speed-traps', 'street-races', 'vault-heist'];
+    }
+
+    function isValidCloudSave(data, userId, slotId) {
+      return data.keys().hasAll([
+          'ownerId', 'slot', 'schemaVersion', 'summaryCash',
+          'summaryDistrict', 'summaryMedals', 'payload', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'slot', 'schemaVersion', 'summaryCash',
+          'summaryDistrict', 'summaryMedals', 'payload', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.slot is string && data.slot == slotId && isValidSlotId(data.slot)
+        && data.schemaVersion is number && data.schemaVersion >= 1 && data.schemaVersion <= 10
+        && data.summaryCash is number && data.summaryCash >= 0 && data.summaryCash <= 999999999
+        && data.summaryDistrict is string && data.summaryDistrict.size() >= 1 && data.summaryDistrict.size() <= 64
+        && data.summaryMedals is number && data.summaryMedals >= 0 && data.summaryMedals <= 100
+        && data.payload is map && data.payload.keys().size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidLeaderboardEntry(data, boardId, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'boardId', 'displayName', 'score', 'vehicleOrStyle', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'boardId', 'displayName', 'score', 'vehicleOrStyle', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.boardId is string && data.boardId == boardId && isValidBoardId(data.boardId)
+        && data.displayName is string
+        && data.displayName.size() >= 1 && data.displayName.size() <= 24
+        && data.displayName.matches('^[a-zA-Z0-9_\\-\\. ]+$')
+        && data.score is number && data.score >= 0 && data.score <= 999999999
+        && (boardId != 'dyno-quarter-mile' || (data.score >= 3 && data.score <= 120))
+        && data.vehicleOrStyle is string
+        && data.vehicleOrStyle.size() >= 1 && data.vehicleOrStyle.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    // Owner-only cloud save backups
+    match /users/{userId}/saves/{slotId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidSlotId(slotId)
+        && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn() && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerified() && isValidId(userId) && isValidSlotId(slotId)
+        && isValidCloudSave(incoming(), userId, slotId)
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerified() && isValidId(userId) && isValidSlotId(slotId)
+        && isValidCloudSave(incoming(), userId, slotId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().slot == existing().slot
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schemaVersion', 'summaryCash', 'summaryDistrict', 'summaryMedals', 'payload', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(userId) && isValidSlotId(slotId)
+        && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+    }
+
+    // Public zero-PII global leaderboards; owner-only verified writes
+    match /leaderboards/{boardId}/entries/{userId} {
+      allow get: if isValidBoardId(boardId) && isValidId(userId)
+        && isValidBoardId(existing().boardId);
+
+      allow list: if isValidBoardId(boardId)
+        && existing().boardId == boardId;
+
+      allow create: if isVerified() && isValidBoardId(boardId) && isValidId(userId)
+        && isValidLeaderboardEntry(incoming(), boardId, userId)
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerified() && isValidBoardId(boardId) && isValidId(userId)
+        && isValidLeaderboardEntry(incoming(), boardId, userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().boardId == existing().boardId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'score', 'vehicleOrStyle', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidBoardId(boardId) && isValidId(userId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

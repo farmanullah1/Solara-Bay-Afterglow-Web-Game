@@ -1,4 +1,13 @@
 import { clamp } from '../engine/Time.js';
+import {
+  getHudTheme,
+  sanitizeCrosshairStyle,
+  sanitizeSpeedUnit,
+  formatSpeed,
+  formatDistance,
+  projectWorldToScreen,
+} from '../data/hud-config.js';
+import * as THREE from 'three';
 
 export class HUD {
   constructor(ui) {
@@ -6,9 +15,98 @@ export class HUD {
     this._cache = Object.create(null);
     this._damagePool = [];
     this._damageCursor = 0;
+    this._cashPopupPool = [];
+    this._cashPopupCursor = 0;
     this._hitmarkerTimer = null;
     this._stereoTimer = null;
     this._arcTimers = [null, null, null, null, null, null];
+    this.hudTheme = 'sunset';
+    this.crosshairStyle = 'cross';
+    this.speedUnit = 'kmh';
+    this.waypoints3dEnabled = true;
+    this._wpTempVec = new THREE.Vector3();
+    this._wpPool = [];
+  }
+
+  applyHudTheme(themeId = 'sunset') {
+    const theme = getHudTheme(themeId);
+    this.hudTheme = theme.id;
+    if (typeof document !== 'undefined' && document.documentElement?.style?.setProperty) {
+      document.documentElement.style.setProperty('--accent', theme.accent);
+      document.documentElement.style.setProperty('--accent-alt', theme.accentAlt);
+      document.documentElement.style.setProperty('--accent-soft', theme.accentSoft);
+      document.documentElement.dataset.hudTheme = theme.id;
+    }
+    return theme;
+  }
+
+  setCrosshairStyle(styleId = 'cross') {
+    const clean = sanitizeCrosshairStyle(styleId);
+    this.crosshairStyle = clean;
+    const el = this.ui?.crosshair || (typeof document !== 'undefined' ? document.getElementById('crosshair') : null);
+    if (el && el.dataset) {
+      el.dataset.style = clean;
+    }
+    return clean;
+  }
+
+  setSpeedUnit(unit = 'kmh') {
+    const clean = sanitizeSpeedUnit(unit);
+    this.speedUnit = clean;
+    const unitEl = this.ui?.speedUnit || (typeof document !== 'undefined' ? document.querySelector('.speed-unit') : null);
+    if (unitEl) unitEl.textContent = clean === 'mph' ? 'MPH' : 'KM/H';
+    return clean;
+  }
+
+  setWaypoints3dEnabled(enabled = true) {
+    this.waypoints3dEnabled = Boolean(enabled);
+    if (!this.waypoints3dEnabled) {
+      for (const el of this._wpPool) el.classList.add('hidden');
+    }
+  }
+
+  updateWaypoints3D(waypoints = [], camera = null, focusPos = null, width = 1280, height = 720) {
+    if (typeof document === 'undefined') return;
+    const layer = document.getElementById('waypoints-3d-layer');
+    if (!layer) return;
+    if (!this.waypoints3dEnabled || !camera || !Array.isArray(waypoints) || waypoints.length === 0) {
+      for (const el of this._wpPool) el.classList.add('hidden');
+      return;
+    }
+    const maxCount = Math.min(4, waypoints.length);
+    while (this._wpPool.length < maxCount) {
+      const node = document.createElement('div');
+      node.className = 'wp-beacon hidden';
+      node.innerHTML = '<span class="wp-diamond">◆</span><span class="wp-label"></span><span class="wp-dist tabular-nums"></span>';
+      layer.appendChild(node);
+      this._wpPool.push(node);
+    }
+    for (let i = 0; i < this._wpPool.length; i++) {
+      const el = this._wpPool[i];
+      if (i >= maxCount) {
+        el.classList.add('hidden');
+        continue;
+      }
+      const wp = waypoints[i];
+      const proj = projectWorldToScreen(wp.position, camera, width, height, this._wpTempVec);
+      if (!proj.visible) {
+        el.classList.add('hidden');
+        continue;
+      }
+      const dist = focusPos
+        ? Math.hypot((wp.position.x || 0) - (focusPos.x || 0), (wp.position.z || 0) - (focusPos.z || 0))
+        : 0;
+      el.classList.remove('hidden');
+      el.dataset.clamped = proj.clamped ? 'true' : 'false';
+      el.style.transform = `translate3d(${Math.round(proj.x)}px, ${Math.round(proj.y)}px, 0) translate(-50%, -50%)`;
+      const hex = wp.color !== undefined ? `#${Number(wp.color).toString(16).padStart(6, '0')}` : 'var(--accent)';
+      const dm = el.querySelector('.wp-diamond');
+      const lb = el.querySelector('.wp-label');
+      const dt = el.querySelector('.wp-dist');
+      if (dm) dm.style.color = hex;
+      if (lb) lb.textContent = String(wp.label || '').toUpperCase().slice(0, 18);
+      if (dt) dt.textContent = formatDistance(dist, this.speedUnit);
+    }
   }
 
   _setText(key, el, text) {
@@ -78,8 +176,10 @@ export class HUD {
       }
     }
 
-    const speed = mounted ? Math.abs(carState?.velocity || 0) * 3.6 : Math.hypot(playerState.velocity.x, playerState.velocity.z) * 3.6;
-    this._setText('spd', ui.speed, String(Math.round(speed)).padStart(2, '0'));
+    const speedMps = mounted ? Math.abs(carState?.velocity || 0) : Math.hypot(playerState.velocity.x, playerState.velocity.z);
+    const fmt = formatSpeed(speedMps, this.speedUnit);
+    this._setText('spd', ui.speed, String(fmt.value).padStart(2, '0'));
+    if (ui.speedUnit) this._setText('spdUnit', ui.speedUnit, fmt.unitLabel);
     const vState = mounted
       ? (carState?.defName || 'COUPE / SPORT')
       : (playerState.swimming ? 'SWIMMING' : 'ON FOOT');
@@ -170,6 +270,83 @@ export class HUD {
       this._cache.radioShow = Boolean(show);
       el.classList.toggle('hidden', !show);
     }
+    if (typeof document !== 'undefined') {
+      const eq = document.getElementById('radio-eq');
+      if (eq) eq.classList.toggle('hidden', !show);
+    }
+  }
+
+  /**
+   * Update the corner live drift combo gauge. Safe no-op in headless environments.
+   * @param {{active:boolean,mult?:number,dist?:number,holdRatio?:number}|null} state
+   */
+  updateShiftLights(speedMps = 0, maxSpeedMps = 42, boosting = false, visible = false) {
+    if (typeof document === 'undefined') return;
+    const bar = this._shiftLightBar || document.getElementById('shift-light-bar');
+    if (!bar) return;
+    this._shiftLightBar = bar;
+    bar.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    const ratio = Math.max(0, Math.min(1, (Number(speedMps) || 0) / Math.max(8, Number(maxSpeedMps) || 42)));
+    const lit = boosting ? 8 : Math.round(ratio * 8);
+    bar.classList.toggle('boosting', Boolean(boosting));
+    bar.classList.toggle('redline', !boosting && ratio >= 0.88);
+    const segs = bar.querySelectorAll('i');
+    for (let i = 0; i < segs.length; i += 1) {
+      segs[i].classList.toggle('on', i < lit);
+    }
+  }
+
+  updateConvoyBar(convoyWp, dist = Infinity) {
+    if (typeof document === 'undefined') return;
+    const bar = this._convoyBar || document.getElementById('convoy-hud-bar');
+    if (!bar) return;
+    this._convoyBar = bar;
+    const show = Boolean(convoyWp && Number.isFinite(dist) && dist <= 70);
+    bar.classList.toggle('hidden', !show);
+    if (!show) return;
+    const fill = this._convoyFill || document.getElementById('convoy-hud-fill');
+    const txt = this._convoyText || document.getElementById('convoy-hud-text');
+    this._convoyFill = fill;
+    this._convoyText = txt;
+    const pct = Math.round(Math.max(0, Math.min(1, convoyWp.hpRatio ?? 1)) * 100);
+    bar.dataset.low = pct <= 35 ? 'true' : 'false';
+    if (fill) fill.style.width = `${pct}%`;
+    if (txt) txt.textContent = `GOLD CONVOY · ${pct}% · ${Math.round(dist)}M`;
+  }
+
+  formatHeadingCardinal(yawRad = 0) {
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const deg = (((Number(yawRad) || 0) * 180) / Math.PI % 360 + 360) % 360;
+    return dirs[Math.round(deg / 45) % 8];
+  }
+
+  updateHeadingCompass(yawRad = 0) {
+    if (typeof document === 'undefined') return this.formatHeadingCardinal(yawRad);
+    const el = this._headingEl || document.getElementById('hud-heading-cardinal');
+    const dir = this.formatHeadingCardinal(yawRad);
+    if (el) {
+      this._headingEl = el;
+      this._setText('headingDir', el, dir);
+    }
+    return dir;
+  }
+
+  updateDriftCombo(state) {
+    if (typeof document === 'undefined') return;
+    const box = document.getElementById('drift-combo-gauge');
+    if (!box) return;
+    if (!state || !state.active || (state.dist || 0) < 4) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    const multEl = document.getElementById('drift-combo-mult');
+    const distEl = document.getElementById('drift-combo-dist');
+    const fillEl = document.getElementById('drift-combo-fill');
+    if (multEl) multEl.textContent = `×${Number(state.mult || 1).toFixed(1)}`;
+    if (distEl) distEl.textContent = `${Math.round(state.dist || 0)}M`;
+    if (fillEl) fillEl.style.width = `${Math.round(clamp(state.holdRatio ?? 1, 0, 1) * 100)}%`;
   }
 
   setWanted(level) {
@@ -530,6 +707,44 @@ export class HUD {
       el.style.display = 'none';
       slot.timer = null;
     }, 1200);
+  }
+
+  /**
+   * Show a floating popup above center screen for cash gains, drift combos, boosts, or heals.
+   * Safe no-op when running headless without document.
+   * @param {string} text
+   * @param {'cash'|'combo'|'boost'|'heal'} [variant]
+   */
+  showCashPopup(text, variant = 'cash') {
+    if (typeof document === 'undefined' || !text) return;
+    const container = this.ui?.cashPopupLayer || document.getElementById('cash-popup-layer');
+    if (!container) return;
+    if (this._cashPopupPool.length === 0) {
+      for (let i = 0; i < 8; i += 1) {
+        const node = document.createElement('div');
+        node.style.display = 'none';
+        container.appendChild(node);
+        this._cashPopupPool.push({ el: node, timer: null });
+      }
+    }
+    const slot = this._cashPopupPool[this._cashPopupCursor];
+    this._cashPopupCursor = (this._cashPopupCursor + 1) % this._cashPopupPool.length;
+    if (slot.timer && typeof window !== 'undefined') window.clearTimeout(slot.timer);
+    const el = slot.el;
+    const safeVariant = ['cash', 'combo', 'boost', 'heal'].includes(variant) ? variant : 'cash';
+    el.className = `cash-popup ${safeVariant}`;
+    el.textContent = String(text);
+    const jx = Math.round((Math.random() - 0.5) * 90);
+    el.style.left = `calc(50% + ${jx}px)`;
+    el.style.top = '40%';
+    el.style.display = 'block';
+    void el.offsetWidth;
+    if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+      slot.timer = window.setTimeout(() => {
+        el.style.display = 'none';
+        slot.timer = null;
+      }, 1380);
+    }
   }
 
   showCombatHit(hit) {

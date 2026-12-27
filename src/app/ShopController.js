@@ -1067,6 +1067,12 @@ export class ShopController {
       const defId = this.dynoTrial.defId;
       const res = app.economy.recordDynoRun(defId, step.elapsedSec, step.zeroSixtySec, DYNO_TRIAL_BONUS);
       app.playerState.cash = app.economy.getCash();
+      if (app.careerStats) {
+        if (app.careerStats.bestDynoSec === null || step.elapsedSec < app.careerStats.bestDynoSec) {
+          app.careerStats.bestDynoSec = Number(step.elapsedSec.toFixed(2));
+        }
+        if (res.bonus > 0) app.careerStats.totalEarnings = (app.careerStats.totalEarnings || 0) + res.bonus;
+      }
       if (this._dynoGateMesh) this._dynoGateMesh.visible = false;
       if (this._dynoGhostMesh) this._dynoGhostMesh.visible = false;
       this.dynoTrial = null;

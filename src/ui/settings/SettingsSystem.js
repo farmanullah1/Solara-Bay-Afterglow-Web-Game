@@ -170,8 +170,14 @@ export class SettingsSystem {
       visualIntensity: 100,
       retroFilter: 'full',
       visualMood: 'postcard',
+      adaptiveScaling: true,
+      hudTheme: 'sunset',
+      crosshairStyle: 'cross',
+      speedUnit: 'kmh',
+      waypoints3dEnabled: true,
     };
     this._listeningAction = null;
+    this.activeTab = 'graphics';
 
     this._bindUI();
     this._load();
@@ -225,10 +231,33 @@ export class SettingsSystem {
     if (persist) this.save();
   }
 
+  setActiveTab(tabId = 'graphics') {
+    const valid = tabId === 'audio' || tabId === 'controls' || tabId === 'save' ? tabId : 'graphics';
+    this.activeTab = valid;
+    const panel = this.panel || (typeof document !== 'undefined' ? document.getElementById('settings-screen') : null);
+    if (!panel || typeof panel.querySelectorAll !== 'function') return valid;
+    for (const btn of panel.querySelectorAll('[data-settings-tab-btn]')) {
+      const active = btn.dataset.settingsTabBtn === valid;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    }
+    for (const grp of panel.querySelectorAll('[data-settings-tab]')) {
+      grp.classList.toggle('hidden', grp.dataset.settingsTab !== valid);
+    }
+    return valid;
+  }
+
   _bindUI() {
     const on = (el, evt, handler) => {
       if (el) el.addEventListener(evt, handler);
     };
+
+    if (this.panel && typeof this.panel.querySelectorAll === 'function') {
+      for (const tabBtn of this.panel.querySelectorAll('[data-settings-tab-btn]')) {
+        on(tabBtn, 'click', () => this.setActiveTab(tabBtn.dataset.settingsTabBtn));
+      }
+      this.setActiveTab(this.activeTab);
+    }
 
     on(this.ui.selectQualityPreset, 'change', (e) => {
       this.applyPreset(e.target.value, { persist: true });
@@ -412,6 +441,36 @@ export class SettingsSystem {
     on(this.ui.selectVisualMood, 'change', (e) => {
       this.settings.visualMood = VISUAL_MOOD_IDS.includes(e.target.value) ? e.target.value : 'postcard';
       this._applyVisualMood();
+      this.save();
+    });
+
+    on(this.ui.toggleAdaptiveScaling, 'change', (e) => {
+      this.settings.adaptiveScaling = e.target.checked;
+      this._applyAdaptiveScaling();
+      this.save();
+    });
+
+    on(this.ui.selectHudTheme, 'change', (e) => {
+      this.settings.hudTheme = e.target.value || 'sunset';
+      this._applyHudCustomization();
+      this.save();
+    });
+
+    on(this.ui.selectCrosshairStyle, 'change', (e) => {
+      this.settings.crosshairStyle = e.target.value || 'cross';
+      this._applyHudCustomization();
+      this.save();
+    });
+
+    on(this.ui.selectSpeedUnit, 'change', (e) => {
+      this.settings.speedUnit = e.target.value === 'mph' ? 'mph' : 'kmh';
+      this._applyHudCustomization();
+      this.save();
+    });
+
+    on(this.ui.toggleWaypoints3d, 'change', (e) => {
+      this.settings.waypoints3dEnabled = e.target.checked;
+      this._applyHudCustomization();
       this.save();
     });
 
@@ -675,6 +734,11 @@ export class SettingsSystem {
     if (this.ui.toggleTelemetryHud) this.ui.toggleTelemetryHud.checked = Boolean(s.telemetryHud);
     if (this.ui.selectRetroFilter) this.ui.selectRetroFilter.value = s.retroFilter || 'full';
     if (this.ui.selectVisualMood) this.ui.selectVisualMood.value = VISUAL_MOOD_IDS.includes(s.visualMood) ? s.visualMood : 'postcard';
+    if (this.ui.toggleAdaptiveScaling) this.ui.toggleAdaptiveScaling.checked = s.adaptiveScaling !== false;
+    if (this.ui.selectHudTheme) this.ui.selectHudTheme.value = s.hudTheme || 'sunset';
+    if (this.ui.selectCrosshairStyle) this.ui.selectCrosshairStyle.value = s.crosshairStyle || 'cross';
+    if (this.ui.selectSpeedUnit) this.ui.selectSpeedUnit.value = s.speedUnit === 'mph' ? 'mph' : 'kmh';
+    if (this.ui.toggleWaypoints3d) this.ui.toggleWaypoints3d.checked = s.waypoints3dEnabled !== false;
 
     if (this.ui.sliderVolumeMaster) this.ui.sliderVolumeMaster.value = String(s.volumeMaster ?? 100);
     if (this.ui.settingVolumeMaster) this.ui.settingVolumeMaster.textContent = `${s.volumeMaster ?? 100}%`;
@@ -806,6 +870,25 @@ export class SettingsSystem {
     this._applyVisualIntensity();
     this._applyRetroFilter();
     this._applyVisualMood();
+    this._applyAdaptiveScaling();
+    this._applyHudCustomization();
+  }
+
+  _applyAdaptiveScaling() {
+    if (this.app?.adaptiveScaler) {
+      this.app.adaptiveScaler.setEnabled(
+        this.settings.qualityPreset === 'auto' && this.settings.adaptiveScaling !== false,
+      );
+    }
+  }
+
+  _applyHudCustomization() {
+    if (this.app?.hud) {
+      this.app.hud.applyHudTheme?.(this.settings.hudTheme || 'sunset');
+      this.app.hud.setCrosshairStyle?.(this.settings.crosshairStyle || 'cross');
+      this.app.hud.setSpeedUnit?.(this.settings.speedUnit || 'kmh');
+      this.app.hud.setWaypoints3dEnabled?.(this.settings.waypoints3dEnabled !== false);
+    }
   }
 
   _applyRetroFilter() {
@@ -999,14 +1082,14 @@ export class SettingsSystem {
   }
 
   _applyAtmosphereQuality() {
-    if (!this.app?.worldBuilder?.setAtmosphereQuality) return;
     let tier = 'medium';
     if (this.settings.qualityPreset === 'low' || (this.settings.qualityPreset === 'auto' && this.renderer?.isSoftwareGl)) {
       tier = 'low';
     } else if (this.settings.qualityPreset === 'high') {
       tier = 'high';
     }
-    this.app.worldBuilder.setAtmosphereQuality(tier);
+    this.app?.worldBuilder?.setAtmosphereQuality?.(tier);
+    this.app?.weather?.setQuality?.(tier);
   }
 
   _applyPixelRatio() {
@@ -1131,6 +1214,9 @@ export class SettingsSystem {
     if (this.audio && typeof this.audio.setVehicleVolume === 'function') {
       this.audio.setVehicleVolume(vehicleVol);
       this.audio.setVehicleMuted(vehicleMuted);
+    }
+    if (this.audio && typeof this.audio.setAmbienceVolume === 'function') {
+      this.audio.setAmbienceVolume(ambience);
     }
     if (this.app && this.app.audioManager) {
       this.app.audioManager.setBusVolume('master', master);

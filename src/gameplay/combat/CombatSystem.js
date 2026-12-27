@@ -970,17 +970,21 @@ export class CombatSystem {
     let hitAny = false;
 
     if (this.app?.particles) {
-      this.app.particles.emitSparks(point, vis * 1.45);
-      for (let i = 0; i < 6; i++) {
-        this.app.particles.emit(
-          point.x + (Math.random() - 0.5) * 2.2,
-          (point.y || 0) + 0.5 + Math.random() * 1.2,
-          point.z + (Math.random() - 0.5) * 2.2,
-          (Math.random() - 0.5) * 4.5,
-          2.8 + Math.random() * 2.6,
-          (Math.random() - 0.5) * 4.5,
-          { color: i % 2 === 0 ? 0xff5a22 : 0xffbe42, scale: 1.5, grow: 2.6, life: 0.72 },
-        );
+      if (typeof this.app.particles.emitExplosion === 'function') {
+        this.app.particles.emitExplosion(point, { radius, intensity: vis });
+      } else {
+        this.app.particles.emitSparks?.(point, vis * 1.45);
+        for (let i = 0; i < 6; i++) {
+          this.app.particles.emit?.(
+            point.x + (Math.random() - 0.5) * 2.2,
+            (point.y || 0) + 0.5 + Math.random() * 1.2,
+            point.z + (Math.random() - 0.5) * 2.2,
+            (Math.random() - 0.5) * 4.5,
+            2.8 + Math.random() * 2.6,
+            (Math.random() - 0.5) * 4.5,
+            { color: i % 2 === 0 ? 0xff5a22 : 0xffbe42, scale: 1.5, grow: 2.6, life: 0.72 },
+          );
+        }
       }
     }
     if (this.app?.cameraController) {

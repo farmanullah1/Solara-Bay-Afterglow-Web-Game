@@ -1,6 +1,7 @@
 export const RADIO_STATION_LIST = Object.freeze([
   'none',
   'radio.wave-85',
+  'radio.neon-drive',
   'radio.sunset-shred',
   'radio.mirage-beat',
   'radio.fuego-107',
@@ -9,6 +10,7 @@ export const RADIO_STATION_LIST = Object.freeze([
 export const RADIO_STATION_LABELS = Object.freeze({
   none: 'OFF',
   'radio.wave-85': 'WAVE 85 FM · SYNTH-POP',
+  'radio.neon-drive': 'NEON DRIVE 93.7 · SYNTHWAVE',
   'radio.sunset-shred': 'SUNSET SHRED 104 · GLAM',
   'radio.mirage-beat': 'MIRAGE BEAT 98 · HIP-HOP',
   'radio.fuego-107': 'FUEGO 107 FM · FREESTYLE',
@@ -97,6 +99,24 @@ export const audioCatalog = {
         SATIRICAL_ADS_1985[0],
         { speaker: 'WAVE 85 FM · DJ ROXANNE', kind: 'banter', text: 'Someone boosted a Cheetah Turbo down at Breakwater Docks — cops are chasing tail-lights!', duration: 4.8 },
         SATIRICAL_ADS_1985[1],
+      ],
+    },
+    'radio.neon-drive': {
+      id: 'radio.neon-drive',
+      name: 'Neon Drive 93.7 FM',
+      type: 'radio',
+      genre: 'synthwave-electro',
+      dj: 'KAI VOLTAGE',
+      baseNote: 130.81, // C3
+      bassNote: 65.41, // C2
+      bpm: 126,
+      volume: 0.15,
+      loop: true,
+      cues: [
+        { speaker: 'NEON DRIVE 93.7 · KAI VOLTAGE', kind: 'banter', text: 'Midnight grid engaged across the causeway — pure analog arpeggios and 80s electro voltage till sunrise.', duration: 4.9 },
+        SATIRICAL_ADS_1985[2],
+        { speaker: 'NEON DRIVE 93.7 · KAI VOLTAGE', kind: 'banter', text: 'Turbo boost active on Ocean Mirage Strip! Keep those pop-up headlights aimed at the horizon.', duration: 4.8 },
+        SATIRICAL_ADS_1985[0],
       ],
     },
     'radio.sunset-shred': {

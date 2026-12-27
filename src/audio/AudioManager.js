@@ -9,6 +9,7 @@ import {
 export const RADIO_FREQUENCIES = Object.freeze({
   none: 'OFF',
   'radio.wave-85': '85.5 FM',
+  'radio.neon-drive': '93.7 FM',
   'radio.sunset-shred': '104.3 FM',
   'radio.mirage-beat': '98.1 FM',
   'radio.fuego-107': '107.7 FM',
@@ -32,6 +33,7 @@ export function getRadioStationMeta(stationId = 'none') {
 export const DJ_NEWS_COOLDOWN_MS = 45000;
 const DJ_BY_STATION = Object.freeze({
   'radio.wave-85': 'DJ RICO',
+  'radio.neon-drive': 'KAI VOLTAGE',
   'radio.sunset-shred': 'SKIP BLAZE',
   'radio.mirage-beat': 'VERA VOLT',
   'radio.fuego-107': 'DJ SOL',
@@ -132,6 +134,7 @@ function generateMelody(baseNote, style, length = 16) {
     'rock': { scale: [0, 3, 5, 6, 7, 10, 12], dur: 0.28, motif: [0, 0, 2, 4, 3, 2, 5, 4] },
     'pursuit-pulse': { scale: [0, 3, 5, 6, 7, 10, 12], dur: 0.22, motif: [0, 4, 3, 5, 2, 6, 4, 1] },
     'synth-wave': { scale: [0, 3, 5, 7, 10, 12, 10, 7], dur: 0.42, motif: [0, 2, 3, 5, 4, 2, 6, 3] },
+    'synthwave-electro': { scale: [0, 3, 7, 10, 12, 15, 12, 7], dur: 0.2, motif: [0, 1, 2, 3, 4, 3, 2, 5] },
   };
   const cfg = patterns[style] || patterns['synth-pop'];
   let time = 0;
@@ -780,7 +783,9 @@ export class AudioManager {
     if (!this.enabled || !this.currentRadio || !ctx || !ensureStarted()) return;
     this.radioOsc = ctx.createOscillator();
     const g = this.currentRadio.genre;
-    this.radioOsc.type = g === 'ambient' ? 'sine' : ((g === 'rock' || g === 'glam-metal') ? 'sawtooth' : 'triangle');
+    this.radioOsc.type = g === 'ambient'
+      ? 'sine'
+      : ((g === 'rock' || g === 'glam-metal' || g === 'synthwave-electro') ? 'sawtooth' : 'triangle');
     this.radioGain = ctx.createGain();
     const bus = this.buses.radio;
     const busVol = bus ? bus.volume * (bus.muted ? 0 : 1) : 1;

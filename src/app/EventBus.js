@@ -197,6 +197,62 @@ export const EVENT_CONTRACTS = Object.freeze({
     required: { id: 'string' },
     optional: {},
   },
+  'streetEvent:started': {
+    required: { eventId: 'string', title: 'string', reward: 'number' },
+    optional: {},
+  },
+  'streetEvent:completed': {
+    required: { eventId: 'string', title: 'string', reward: 'number' },
+    optional: { turfRep: 'number' },
+  },
+  'streetEvent:expired': {
+    required: { eventId: 'string', reason: 'string' },
+    optional: {},
+  },
+  'pursuit:roadblock': {
+    required: { active: 'boolean', count: 'number' },
+    optional: { district: 'string' },
+  },
+  'pursuit:spikeStrip': {
+    required: { hit: 'boolean' },
+    optional: { durationSec: 'number' },
+  },
+  'character:styled': {
+    required: { shadesId: 'string', hatId: 'string', hairId: 'string' },
+    optional: { hairColorId: 'string', cost: 'number' },
+  },
+  'boat:styled': {
+    required: { hullColorId: 'string', stripeStyleId: 'string' },
+    optional: { stripeColorId: 'string', transomText: 'string', cost: 'number' },
+  },
+  'career:medalUnlocked': {
+    required: { medalId: 'string', title: 'string', tier: 'string' },
+    optional: {},
+  },
+  'spray:used': {
+    required: { bayId: 'string', cost: 'number' },
+    optional: { clearedHeat: 'number' },
+  },
+  'speedTrap:triggered': {
+    required: { trapId: 'string', speedKmh: 'number', tier: 'string', reward: 'number' },
+    optional: {},
+  },
+  'safehouse:decorated': {
+    required: { neonId: 'string', loungeId: 'string' },
+    optional: { showcaseVehicleId: 'string' },
+  },
+  'gig:completed': {
+    required: { gigId: 'string', title: 'string', reward: 'number' },
+    optional: { streak: 'number' },
+  },
+  'race:completed': {
+    required: { raceId: 'string', place: 'number', reward: 'number', elapsed: 'number' },
+    optional: { won: 'boolean' },
+  },
+  'heist:completed': {
+    required: { heistId: 'string', reward: 'number', elapsed: 'number' },
+    optional: { speedBonus: 'number', heatBonus: 'number' },
+  },
 });
 
 function isDevEnvironment() {

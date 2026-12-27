@@ -13,6 +13,7 @@ export class CameraRigController {
       cameraHeight: 1.52,
       velocityYaw: 0,
       slipAngleDeg: 0,
+      boosting: false,
     };
   }
 
@@ -35,6 +36,7 @@ export class CameraRigController {
     this._animOpts.cameraHeight = app.playerState.inPlane ? 1.6 : app.playerState.cameraHeight;
     this._animOpts.velocityYaw = app.playerState.inVehicle ? app.carState.velocityYaw : yaw;
     this._animOpts.slipAngleDeg = app.playerState.inVehicle ? (app.carState.slipAngleDeg || 0) : 0;
+    this._animOpts.boosting = Boolean(app.playerState.inVehicle && (app.carState?.boosting || app._nitroFlameTimer > 0));
 
     app.cameraController.update(dt, target, yaw, speed, this._animOpts);
     if (!app.input.pointerLocked) {
@@ -52,16 +54,18 @@ export class CameraRigController {
         app._shopOrbitAngle += dt * 0.42;
       }
     }
-    const isWardrobe = app._shopPreviewMode === 'wardrobe' || !app.playerCar?.visible;
-    const subject = isWardrobe ? app.player : app.playerCar;
+    const mode = app._shopPreviewMode;
+    const isBoat = mode === 'boat' && app.boatMesh;
+    const isWardrobe = !isBoat && (mode === 'wardrobe' || !app.playerCar?.visible);
+    const subject = isBoat ? app.boatMesh : (isWardrobe ? app.player : app.playerCar);
     if (!subject || !app.renderer?.camera) return;
 
-    const radius = isWardrobe ? 2.55 : 4.45;
-    const height = isWardrobe ? 1.28 : 1.55;
-    const lookY = isWardrobe ? 1.05 : 0.85;
+    const radius = isBoat ? 8.2 : (isWardrobe ? 2.55 : 4.45);
+    const height = isBoat ? 2.6 : (isWardrobe ? 1.28 : 1.55);
+    const lookY = isBoat ? 0.65 : (isWardrobe ? 1.05 : 0.85);
     const camX = subject.position.x + Math.sin(app._shopOrbitAngle) * radius;
     const camZ = subject.position.z + Math.cos(app._shopOrbitAngle) * radius;
-    const sideOffset = isWardrobe ? 0.52 : 0.95;
+    const sideOffset = isBoat ? 1.6 : (isWardrobe ? 0.52 : 0.95);
     const rx = Math.cos(app._shopOrbitAngle) * sideOffset;
     const rz = -Math.sin(app._shopOrbitAngle) * sideOffset;
 
