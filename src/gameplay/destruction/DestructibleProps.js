@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { DebrisPool } from '../../engine/DebrisPool.js';
 
 const TEMP_DIR = new THREE.Vector3();
 
