@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { eventBus } from './EventBus.js';
+import { eventBus } from './EventBus.ts';
 import { makeVehicleMesh } from '../actors/CharacterController.js';
 import { disposeObject3DResources } from '../world/WorldStreamer.js';
 import { getVehicleDef } from '../data/vehicles/vehicle-catalog.js';

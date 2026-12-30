@@ -1,4 +1,4 @@
-import { eventBus } from '../../app/EventBus.js';
+import { eventBus } from '../../app/EventBus.ts';
 
 export const EMPIRE_FRONTS = Object.freeze({
   'empire.club-mirage': {

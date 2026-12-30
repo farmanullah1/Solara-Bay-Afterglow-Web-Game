@@ -1,4 +1,4 @@
-import { eventBus } from './EventBus.js';
+import { eventBus } from './EventBus.ts';
 import { getMission, getMissionIds, isMissionUnlocked } from '../data/missions/index.js';
 import { getVehicleDef } from '../data/vehicles/vehicle-catalog.js';
 import { RADIO_STATION_LIST, RADIO_STATION_LABELS } from '../data/audio/audio-catalog.js';

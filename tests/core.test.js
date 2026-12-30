@@ -2634,7 +2634,7 @@ test('InputManager remapping swaps conflicts & persists, TouchControls supports 
 test('Contract 14.1–14.5: EventBus validates schemas, Weather never overrides DayNight sky uniforms, Wanted heat contracts, Input intents, and SaveManager owns all storage', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const { EventBus } = await import('../src/app/EventBus.js');
+  const { EventBus } = await import('../src/app/EventBus.ts');
   const { WeatherSystem } = await import('../src/engine/WeatherSystem.js');
   const { DayNightSystem } = await import('../src/engine/DayNightSystem.js');
   const { InputManager } = await import('../src/app/InputManager.js');
@@ -3335,7 +3335,7 @@ test('Polish systems: SaveManager v3 fields, WeaponWheel armor plate & SVG silho
   const { EconomySystem } = await import('../src/gameplay/economy/EconomySystem.js');
   const { HUD } = await import('../src/ui/HUD.js');
   const { MapSystem, DISCOVERABLE_LOCATIONS } = await import('../src/ui/map/MapSystem.js');
-  const { eventBus } = await import('../src/app/EventBus.js');
+  const { eventBus } = await import('../src/app/EventBus.ts');
   const { PedestrianAI, SIDEWALK_GRAPH, getDistrictPedestrianSchedule } = await import('../src/actors/PedestrianAI.js');
 
   // 1) SaveManager v3 migration & validation for discoveredLocations, seenCombatTips, adsMode
@@ -3578,7 +3578,7 @@ test('Regression 1.4: SaveManager.parseAndValidateImport strips __proto__/constr
 
 test('Regression 1.5: MiniGameSystem pauses world, ducks world audio buses, emits game:paused, and restores state on end()', async () => {
   const { MiniGameSystem, shouldPauseForMiniGame } = await import('../src/gameplay/MiniGameSystem.js');
-  const { eventBus } = await import('../src/app/EventBus.js');
+  const { eventBus } = await import('../src/app/EventBus.ts');
 
   assert.equal(shouldPauseForMiniGame({ activeGame: 'arcade' }), true);
   assert.equal(shouldPauseForMiniGame({ activeGame: null }), false);
@@ -3625,7 +3625,7 @@ test('Regression 1.5: MiniGameSystem pauses world, ducks world audio buses, emit
 test('MapSystem layerFilters toggle, AudioManager radio metadata, and EventBus contracts validate new events', async () => {
   const { MapSystem } = await import('../src/ui/map/MapSystem.js');
   const { getRadioStationMeta } = await import('../src/audio/AudioManager.js');
-  const { eventBus, EVENT_CONTRACTS } = await import('../src/app/EventBus.js');
+  const { eventBus, EVENT_CONTRACTS } = await import('../src/app/EventBus.ts');
 
   const prevDoc = globalThis.document;
   globalThis.document = {

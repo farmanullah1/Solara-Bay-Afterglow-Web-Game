@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { wantedSystem } from '../gameplay/WantedSystem.js';
 import { TacticalPursuitSystem } from '../gameplay/TacticalPursuitSystem.js';
 import { audio } from '../audio/AudioSystem.js';
-import { eventBus } from './EventBus.js';
+import { eventBus } from './EventBus.ts';
 
 const PRECINCT_SPAWNS = Object.freeze([
   { id: 'precinct.marina', name: 'Marina Precinct', position: [-68, 0, -14] },

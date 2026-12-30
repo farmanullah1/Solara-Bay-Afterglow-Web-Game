@@ -14,7 +14,7 @@ import {
 } from '../persistence/PolaroidStore.js';
 import { getVehicleDef } from '../data/vehicles/vehicle-catalog.js';
 import { audio } from '../audio/AudioSystem.js';
-import { eventBus } from './EventBus.js';
+import { eventBus } from './EventBus.ts';
 
 /**
  * 1985 Photo Mode & Saved Polaroid Gallery controller.

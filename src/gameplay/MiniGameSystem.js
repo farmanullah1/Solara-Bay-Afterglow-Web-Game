@@ -1,5 +1,5 @@
 import { audio } from '../audio/AudioSystem.js';
-import { eventBus } from '../app/EventBus.js';
+import { eventBus } from '../app/EventBus.ts';
 import { BlackjackEngine, BLACKJACK_PHASES, BLACKJACK_STAKES } from './BlackjackEngine.js';
 
 export const MINIGAME_DEFS = Object.freeze({

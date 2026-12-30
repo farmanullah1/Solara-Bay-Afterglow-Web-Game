@@ -23,7 +23,7 @@ import { evaluateCareerMedals, sanitizeCareerStats } from '../gameplay/CareerSys
 import { LEADERBOARD_BOARDS, CloudSyncService } from '../persistence/CloudSyncService.js';
 import { signInWithGoogle, signOutCloud, subscribeAuthState } from '../persistence/FirebaseClient.js';
 import { formatSpeed } from '../data/hud-config.js';
-import { eventBus } from './EventBus.js';
+import { eventBus } from './EventBus.ts';
 
 function el(tag, className = '', text = '') {
   const node = document.createElement(tag);

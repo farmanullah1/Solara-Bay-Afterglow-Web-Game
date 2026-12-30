@@ -11,7 +11,7 @@ import { audio } from '../../audio/AudioSystem.js';
 import { BulletDecals } from '../../engine/BulletDecals.js';
 import { BulletSystem } from '../../engine/BulletSystem.js';
 import { getSafehouses } from '../../data/economy/shop-catalog.js';
-import { eventBus } from '../../app/EventBus.js';
+import { eventBus } from '../../app/EventBus.ts';
 import { attachWeaponToHumanoid, getWeaponMuzzleWorldPosition } from '../../actors/CharacterModel.js';
 import { computeEffectiveWeaponStats } from '../../data/economy/customization-catalog.js';
 import { shouldBlockCombat } from './ui-blocking.js';

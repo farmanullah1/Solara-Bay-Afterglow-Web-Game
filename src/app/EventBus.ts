@@ -1,6 +1,27 @@
 const MAX_VIOLATIONS = 40;
 
-export const EVENT_CONTRACTS = Object.freeze({
+type FieldType = 'string' | 'number' | 'boolean' | 'object';
+
+interface EventContract {
+  required: Record<string, FieldType>;
+  optional: Record<string, FieldType>;
+}
+
+interface ValidatedPayload {
+  valid: boolean;
+  reason: string | null;
+}
+
+interface ViolationEntry {
+  ts: number;
+  type: string;
+  reason: string;
+  payloadType: string;
+}
+
+type EventHandler = (payload: unknown) => void;
+
+export const EVENT_CONTRACTS: Record<string, EventContract> = Object.freeze({
   'weather:changed': {
     required: { weather: 'string' },
     optional: { overcast: 'number', wetness: 'number' },
@@ -263,7 +284,7 @@ function isDevEnvironment() {
   }
 }
 
-function checkFieldType(value, expectedType) {
+function checkFieldType(value: unknown, expectedType: FieldType): boolean {
   if (expectedType === 'number') return typeof value === 'number' && Number.isFinite(value);
   if (expectedType === 'string') return typeof value === 'string';
   if (expectedType === 'boolean') return typeof value === 'boolean';
@@ -271,13 +292,17 @@ function checkFieldType(value, expectedType) {
 }
 
 export class EventBus {
-  constructor(options = {}) {
+  private listeners: Map<string, Set<EventHandler>>;
+  private strictValidation: boolean;
+  private violations: ViolationEntry[];
+
+  constructor(options: { strict?: boolean } = {}) {
     this.listeners = new Map();
     this.strictValidation = options.strict !== undefined ? Boolean(options.strict) : isDevEnvironment();
     this.violations = [];
   }
 
-  validatePayload(type, payload) {
+  validatePayload(type: string, payload: unknown): ValidatedPayload {
     if (typeof type !== 'string' || !type) {
       return { valid: false, reason: 'Event type must be a non-empty string' };
     }
@@ -288,8 +313,9 @@ export class EventBus {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       return { valid: false, reason: `Payload for "${type}" must be an object` };
     }
+    const payloadObj = payload as Record<string, unknown>;
     for (const [key, expectedType] of Object.entries(contract.required || {})) {
-      if (!Object.prototype.hasOwnProperty.call(payload, key) || !checkFieldType(payload[key], expectedType)) {
+      if (!Object.prototype.hasOwnProperty.call(payloadObj, key) || !checkFieldType(payloadObj[key], expectedType)) {
         return {
           valid: false,
           reason: `Event "${type}" missing or invalid required field "${key}" (expected ${expectedType})`,
@@ -297,7 +323,8 @@ export class EventBus {
       }
     }
     for (const [key, expectedType] of Object.entries(contract.optional || {})) {
-      if (payload[key] !== undefined && payload[key] !== null && !checkFieldType(payload[key], expectedType)) {
+      const val = payloadObj[key];
+      if (val !== undefined && val !== null && !checkFieldType(val, expectedType)) {
         return {
           valid: false,
           reason: `Event "${type}" invalid optional field "${key}" (expected ${expectedType})`,
@@ -307,8 +334,8 @@ export class EventBus {
     return { valid: true, reason: null };
   }
 
-  _recordViolation(type, reason, payload) {
-    const entry = {
+  private _recordViolation(type: string | undefined, reason: string, payload: unknown): ViolationEntry {
+    const entry: ViolationEntry = {
       ts: Date.now(),
       type: String(type || ''),
       reason,
@@ -324,25 +351,25 @@ export class EventBus {
     return entry;
   }
 
-  on(type, handler) {
+  on(type: string, handler: EventHandler): () => void {
     if (this.strictValidation && !EVENT_CONTRACTS[type]) {
       this._recordViolation(type, `Subscribed to undeclared event "${type}"`, null);
     }
     if (!this.listeners.has(type)) this.listeners.set(type, new Set());
-    this.listeners.get(type).add(handler);
+    this.listeners.get(type)!.add(handler);
     return () => this.off(type, handler);
   }
 
-  off(type, handler) {
+  off(type: string, handler: EventHandler): void {
     const set = this.listeners.get(type);
     if (set) set.delete(handler);
   }
 
-  emit(type, payload) {
+  emit(type: string, payload: unknown): boolean {
     if (this.strictValidation) {
       const check = this.validatePayload(type, payload);
       if (!check.valid) {
-        this._recordViolation(type, check.reason, payload);
+        this._recordViolation(type, check.reason!, payload);
         return false;
       }
     }
@@ -352,15 +379,15 @@ export class EventBus {
     return true;
   }
 
-  getViolations() {
+  getViolations(): ViolationEntry[] {
     return this.violations.slice();
   }
 
-  clearViolations() {
+  clearViolations(): void {
     this.violations.length = 0;
   }
 
-  clear() {
+  clear(): void {
     this.listeners.clear();
   }
 }

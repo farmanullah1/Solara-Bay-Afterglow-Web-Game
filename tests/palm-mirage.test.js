@@ -360,7 +360,7 @@ test('PhoneController Corrupt Precinct Bribe, Remote Impound Tow, and District S
   } = await import('../src/app/PhoneController.js');
   const { wantedSystem } = await import('../src/gameplay/WantedSystem.js');
   const { REMOTE_IMPOUND_TOW_FEE } = await import('../src/gameplay/economy/EconomySystem.js');
-  const { eventBus } = await import('../src/app/EventBus.js');
+  const { eventBus } = await import('../src/app/EventBus.ts');
 
   assert.equal(computeBribeCost(0), 0);
   assert.equal(computeBribeCost(2), 600);
@@ -441,7 +441,7 @@ test('Custom License Plates, 1/4-Mile Dyno Trial, and SaveManager v3 schema roun
   const { sanitizeVehiclePlate } = await import('../src/persistence/SaveManager.js');
   const { CUSTOM_PLATE_FEE } = await import('../src/gameplay/economy/EconomySystem.js');
   const { computeDynoStep, QUARTER_MILE_METERS, SIXTY_MPH_MS, DYNO_TRIAL_BONUS } = await import('../src/app/ShopController.js');
-  const { eventBus } = await import('../src/app/EventBus.js');
+  const { eventBus } = await import('../src/app/EventBus.ts');
 
   assert.equal(sanitizeVehiclePlate('vice85!@#'), 'VICE85');
   assert.equal(sanitizeVehiclePlate('  palm mirage 99 '), 'PALM MI');
@@ -523,7 +523,7 @@ test('Payphone booths, Coral Cays/Bayou connected SIDEWALK_GRAPH, and Bayou ambi
   const { SIDEWALK_GRAPH } = await import('../src/actors/PedestrianAI.js');
   const { WAYPOINT_MANSION_LOOP, computeBayouGatorPos } = await import('../src/app/WorldLoopController.js');
   const { BAYOU_ZONE } = await import('../src/world/DistrictRegistry.js');
-  const { eventBus } = await import('../src/app/EventBus.js');
+  const { eventBus } = await import('../src/app/EventBus.ts');
 
   const booths = getPayphoneBooths();
   assert.equal(booths.length, 3);
@@ -603,7 +603,7 @@ test('Payphone booths, Coral Cays/Bayou connected SIDEWALK_GRAPH, and Bayou ambi
 });
 
 test('Wave 2: SaveStateMapper, EventBus 39 contracts, 5-star chopper spotlight lock, DJ news, and wet-road grip', async () => {
-  const { eventBus, EVENT_CONTRACTS } = await import('../src/app/EventBus.js');
+  const { eventBus, EVENT_CONTRACTS } = await import('../src/app/EventBus.ts');
   const { buildSavePayloadFromApp } = await import('../src/app/SaveStateMapper.js');
   const { isPointInSpotlightCone, makeSwatVanMesh, makePoliceChopperMesh } = await import('../src/actors/PoliceController.js');
   const { wantedSystem } = await import('../src/gameplay/WantedSystem.js');
@@ -865,7 +865,7 @@ test('ShopController.dispose removes and disposes both dyno gate and ghost meshe
 
 test('AudioManager reactive DJ news enforces 45s cooldown and cleanly disposes listeners', async () => {
   const { AudioManager, DJ_NEWS_COOLDOWN_MS } = await import('../src/audio/AudioManager.js');
-  const { EventBus } = await import('../src/app/EventBus.js');
+  const { EventBus } = await import('../src/app/EventBus.ts');
   const bus = new EventBus();
   const mgr = new AudioManager();
   mgr.currentRadio = 'wave';
@@ -1165,7 +1165,7 @@ test('StuntLoopController awards drift and unique stunt payouts with slow-mo ape
 });
 
 test('EventBus validates new turf:* and photo:* contracts and PursuitLoopController instantiates cleanly', async () => {
-  const { EventBus } = await import('../src/app/EventBus.js');
+  const { EventBus } = await import('../src/app/EventBus.ts');
   const { PursuitLoopController } = await import('../src/app/PursuitLoopController.js');
 
   const bus = new EventBus({ strict: true });
@@ -1298,7 +1298,7 @@ test('Auto Shop body mods and Armory weapon customization apply discounts, free 
   const { validateSaveData } = await import('../src/persistence/SaveManager.js');
   const { makeVehicleMesh, applyVehicleStyleToMesh } = await import('../src/actors/CharacterController.js');
   const { buildWeaponMesh, applyWeaponModsToMesh } = await import('../src/actors/CharacterModel.js');
-  const { eventBus } = await import('../src/app/EventBus.js');
+  const { eventBus } = await import('../src/app/EventBus.ts');
 
   const pistol = { type: 'ranged', magazineSize: 12, baseSpread: 0.04, recoilPitch: 0.03, recoilYaw: 0.01 };
   const baseStats = computeEffectiveWeaponStats(pistol, null);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp } from '../engine/Time.js';
-import { eventBus } from './EventBus.js';
+import { eventBus } from './EventBus.ts';
 import { applyOutfitToHumanoid, characterOutfitCatalog, attachWeaponToHumanoid, applyWeaponModsToMesh } from '../actors/CharacterModel.js';
 import { makeVehicleMesh, applyPlateTextureToVehicle, applyVehicleStyleToMesh } from '../actors/CharacterController.js';
 import { getVehicleDef, vehicleCatalog } from '../data/vehicles/vehicle-catalog.js';

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp } from '../engine/Time.js';
 import { AI_STATES, canPerceiveTarget } from './AgentPerception.js';
 import { computePitIntercept } from '../gameplay/TacticalPursuitSystem.js';
-import { eventBus } from '../app/EventBus.js';
+import { eventBus } from '../app/EventBus.ts';
 
 export function isPointInSpotlightCone(targetPos, chopperPos, spotTargetPos, coneRadius = 11.5) {
   if (!targetPos || !chopperPos || !spotTargetPos) return false;

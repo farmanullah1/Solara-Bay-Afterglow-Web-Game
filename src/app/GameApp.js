@@ -25,7 +25,7 @@ import { TrafficLawSystem } from '../gameplay/TrafficLawSystem.js';
 import { SaveManager, readClientPref, writeClientPref } from '../persistence/SaveManager.js';
 import { InputManager } from './InputManager.js';
 import { CameraSettings } from './CameraSettings.js';
-import { eventBus } from './EventBus.js';
+import { eventBus } from './EventBus.ts';
 import { PhoneController } from './PhoneController.js';
 import { ShopController } from './ShopController.js';
 import { MissionEncounterController } from './MissionEncounterController.js';

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { eventBus } from '../app/EventBus.js';
+import { eventBus } from '../app/EventBus.ts';
 
 /**
  * Dynamic open-world street encounters with real 3D props, rival silhouettes,

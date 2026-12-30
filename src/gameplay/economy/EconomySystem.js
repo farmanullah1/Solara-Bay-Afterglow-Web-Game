@@ -1,6 +1,6 @@
 import { getVehiclePrice, getPaintColor, getVehicleUpgrade, getSafehouse, getFaction, getFoodItem } from '../../data/economy/shop-catalog.js';
 import { getVehicleDef } from '../../data/vehicles/vehicle-catalog.js';
-import { eventBus } from '../../app/EventBus.js';
+import { eventBus } from '../../app/EventBus.ts';
 import {
   getPaintFinishDef,
   getRimStyleDef,

@@ -1,5 +1,5 @@
 import { audio } from './AudioSystem.js';
-import { eventBus } from '../app/EventBus.js';
+import { eventBus } from '../app/EventBus.ts';
 import { readJsonPref, writeJsonPref } from '../persistence/SaveManager.js';
 import {
   getMusic, getRadio, getAmbience, getPreset, getFootstepProfile, getReverbZone,

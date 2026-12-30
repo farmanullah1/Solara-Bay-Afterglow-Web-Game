@@ -11,7 +11,7 @@ import {
 import { EMPIRE_FRONTS } from '../gameplay/economy/EmpireSystem.js';
 import { disposeObject3DResources } from '../world/WorldStreamer.js';
 import { audio } from '../audio/AudioSystem.js';
-import { eventBus } from './EventBus.js';
+import { eventBus } from './EventBus.ts';
 
 function makeRivalRaidMesh(isLieutenant = false) {
   const group = new THREE.Group();
