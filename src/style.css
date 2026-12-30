@@ -756,3 +756,60 @@ body[data-hud-minimal="true"] #waypoints-3d-layer{opacity:.38;transition:opacity
 .hud-bottom-left,.hud-bottom-right{row-gap:5px}
 .completion-card .brief-banner{margin-bottom:2px}
 .minimap-legend{transition:opacity 180ms ease,transform 180ms ease}
+
+/* ---- Round 21: Cockpit Digital Strip, Quick-Hub & Mobile Touch Precision ---- */
+.cockpit-overlay{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:8px 18px;border:1px solid rgba(94,234,212,.38);border-radius:6px;background:rgba(4,12,22,.9);color:#f8fafc;font:700 11px 'DM Mono',monospace;letter-spacing:.12em;pointer-events:none;z-index:12}
+.cockpit-gauge{display:flex;align-items:baseline;gap:5px}
+.cockpit-label,.cockpit-unit{font-size:9px;color:rgba(148,163,184,.85)}
+.cockpit-gauge strong{font-size:18px;color:#5eead4}
+.pause-quick-hub{margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pause-quick-hub .secondary-button{width:100%;white-space:nowrap}
+.brief-banner-row{margin:12px 0 0}
+.brief-banner-row .brief-banner{margin:0;max-height:110px}
+.brief-banner-row .brief-banner img{height:110px}
+.touch-btn{touch-action:manipulation;min-width:44px;min-height:44px}
+@media(max-width:640px){.brief-banner-row{grid-template-columns:1fr}.brief-banner-row .brief-banner:last-child{display:none}.cockpit-overlay{bottom:112px;padding:6px 12px;gap:8px}.cockpit-gauge strong{font-size:15px}.pause-quick-hub{grid-template-columns:1fr}}
+
+/* ---- Round 22: Smart Auto-Hiding HUD Modes, Diegetic Focus & Ghost Split Delta ---- */
+body[data-hud-mode="smart"][data-hud-calm="true"] .hud-left,
+body[data-hud-mode="smart"][data-hud-calm="true"] .hud-right,
+body[data-hud-mode="smart"][data-hud-calm="true"] .hud-bottom-left,
+body[data-hud-mode="smart"][data-hud-calm="true"] .hud-bottom-right,
+body[data-hud-mode="minimal"] .hud-left,
+body[data-hud-mode="minimal"] .hud-right,
+body[data-hud-mode="minimal"] .hud-bottom-left,
+body[data-hud-mode="minimal"] .hud-bottom-right{opacity:0;pointer-events:none}
+body[data-hud-mode="diegetic"] .hud-left,
+body[data-hud-mode="diegetic"] .hud-right,
+body[data-hud-mode="diegetic"] .hud-bottom-left,
+body[data-hud-mode="diegetic"] .hud-bottom-right,
+body[data-hud-mode="diegetic"] .cockpit-overlay{opacity:0;pointer-events:none}
+.ghost-split-badge{position:fixed;top:64px;left:50%;transform:translateX(-50%);padding:5px 14px;border:1px solid rgba(94,234,212,.45);border-radius:4px;background:rgba(4,12,22,.88);color:#5eead4;font:700 12px 'DM Mono',monospace;letter-spacing:.1em;pointer-events:none;z-index:12;transition:opacity 160ms ease}
+.ghost-split-badge.behind{border-color:rgba(239,68,68,.55);color:#fca5a5}
+
+/* ---- Round 23: Fuel Gauge, Realism Presets & Stunt Replay Scrubber ---- */
+.fuel-readout{display:flex;align-items:center;gap:8px;padding:4px 10px;border:1px solid rgba(94,234,212,.28);border-radius:4px;background:rgba(4,12,22,.86);color:#e2e8f0;font:700 10px 'DM Mono',monospace;letter-spacing:.1em}
+.fuel-readout.low{border-color:rgba(249,115,22,.65);color:#fdba74}
+.fuel-track{width:54px;height:5px;border-radius:999px;background:rgba(148,163,184,.25);overflow:hidden}
+#fuel-fill{display:block;height:100%;width:100%;background:linear-gradient(90deg,#f59e0b,#5eead4);transition:width 140ms ease}
+.realism-preset-row{display:flex;gap:6px;flex-wrap:wrap}
+.replay-overlay{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:18px 22px;z-index:26}
+.replay-top{display:flex;align-items:center;gap:12px;align-self:flex-start;padding:6px 14px;border:1px solid rgba(255,63,164,.55);border-radius:4px;background:rgba(7,12,22,.9);font:700 11px 'DM Mono',monospace;letter-spacing:.12em;color:#f8fafc}
+.replay-badge{color:#ff3fa4}
+.replay-tag-label{color:#5eead4}
+.replay-bar{pointer-events:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border:1px solid rgba(94,234,212,.38);border-radius:6px;background:rgba(7,12,22,.92)}
+.replay-speed-group{display:flex;gap:4px}
+.replay-scrubber{flex:1;min-width:160px;accent-color:#5eead4}
+
+/* ---- Round 24: Cassette Deck Jukebox & Postcard Badges ---- */
+.jukebox-overlay{position:fixed;right:20px;bottom:20px;width:300px;max-width:calc(100vw - 32px);padding:14px;border:1px solid rgba(94,234,212,.42);border-radius:6px;background:rgba(4,12,22,.94);color:#f8fafc;z-index:28;display:flex;flex-direction:column;gap:10px}
+.jukebox-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.jukebox-title{display:block;font:700 12px 'DM Mono',monospace;letter-spacing:.12em;color:#5eead4}
+.jukebox-track-label{display:block;font:500 11px 'DM Mono',monospace;color:#cbd5e1;margin-top:2px}
+.jukebox-controls{display:flex;gap:6px;flex-wrap:wrap}
+.jukebox-tape-list{display:flex;flex-direction:column;gap:4px;max-height:150px;overflow:auto}
+.jukebox-tape-btn{display:flex;justify-content:space-between;align-items:center;width:100%;padding:6px 8px;border:1px solid rgba(148,163,184,.2);border-radius:4px;background:rgba(15,23,42,.72);color:#e2e8f0;font:600 11px 'DM Mono',monospace;text-align:left;cursor:pointer}
+.jukebox-tape-btn.active{border-color:#ff3fa4;color:#ff85c2}
+.postcard-badge-shelf{display:flex;flex-wrap:wrap;gap:8px 14px;padding:8px 0;border-bottom:1px solid rgba(148,163,184,.18);font:600 11px 'DM Mono',monospace;color:#94a3b8}
+.postcard-badge-item.unlocked{color:#fde047}
+

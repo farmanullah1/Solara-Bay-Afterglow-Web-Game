@@ -633,9 +633,10 @@ export class HUD {
     if (!missionState.isActive()) {
       if (activityHud) {
         this._setText('mTitle', ui.missionTitle, activityHud.title);
-        this._setText('mCopy', ui.missionCopy, `Checkpoint ${activityHud.index + 1} of ${activityHud.total}. Follow the teal beacon.`);
-        this._setWidth('mProg', ui.missionProgress, `${(activityHud.progress * 100).toFixed(1)}%`);
-        this._setText('mCount', ui.missionCount, `SIDE ACTIVITY · ${Math.ceil(activityHud.timeLeft)} SEC LEFT`);
+        this._setText('mCopy', ui.missionCopy, activityHud.subtitle || `Checkpoint ${(activityHud.index || 0) + 1} of ${activityHud.total || 1}. Follow the teal beacon.`);
+        const pct = Math.max(0, Math.min(100, (Number(activityHud.progress) || 0) * 100));
+        this._setWidth('mProg', ui.missionProgress, `${pct.toFixed(1)}%`);
+        this._setText('mCount', ui.missionCount, activityHud.countLabel || `SIDE ACTIVITY · ${Math.ceil(activityHud.timeLeft ?? activityHud.timerSec ?? 0)} SEC LEFT`);
       } else {
         this._setText('mTitle', ui.missionTitle, missionState.isCompleted() ? 'PALM MIRAGE IS YOURS' : 'PALM MIRAGE · 1985');
         this._setText('mCopy', ui.missionCopy, missionState.isCompleted()

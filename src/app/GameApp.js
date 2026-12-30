@@ -63,6 +63,16 @@ import { createInteriorManager } from '../world/InteriorSystem.js';
 import { DayNightSystem } from '../engine/DayNightSystem.js';
 import { AdaptiveQualityScaler } from '../engine/AdaptiveQualityScaler.js';
 import { StreetEventSystem } from '../gameplay/StreetEventSystem.js';
+import { CockpitRig } from '../world/CockpitRig.js';
+import { CrewAllySystem } from '../gameplay/CrewAllySystem.js';
+import { GhostReplaySystem } from '../gameplay/GhostReplaySystem.js';
+import { FuelAndDamageSystem } from '../gameplay/FuelAndDamageSystem.js';
+import { StuntReplaySystem } from '../gameplay/StuntReplaySystem.js';
+import { PinkSlipDuelSystem } from '../gameplay/PinkSlipDuelSystem.js';
+import { CoastGuardRescueSystem } from '../gameplay/CoastGuardRescueSystem.js';
+import { CassetteJukeboxSystem } from '../gameplay/CassetteJukeboxSystem.js';
+import { VehicleHardwareController } from '../gameplay/VehicleHardwareAndGrip.js';
+import { evaluatePostcardBadges, composePostcardDataUrl } from '../gameplay/PostcardBadgeSystem.js';
 import { CityServicesSystem, PAY_N_SPRAY_BAYS, SPEED_RADAR_TRAPS } from '../gameplay/CityServicesSystem.js';
 import { SideGigSystem } from '../gameplay/SideGigSystem.js';
 import { StreetRaceSystem } from '../gameplay/StreetRaceSystem.js';
@@ -381,6 +391,13 @@ export class GameApp {
     this.bountyConvoy = new BountyConvoySystem(this.renderer.scene);
     this.trailEffects = new TrailEffects(this.renderer.scene);
     this.ambientTrafficLife = new AmbientTrafficLife(this.renderer.scene);
+    this.ghostSystem = new GhostReplaySystem(this.renderer.scene);
+    this.fuelSystem = new FuelAndDamageSystem(this.renderer.scene);
+    this.replaySystem = new StuntReplaySystem();
+    this.pinkSlipSystem = new PinkSlipDuelSystem();
+    this.coastGuardSystem = new CoastGuardRescueSystem();
+    this.jukeboxSystem = new CassetteJukeboxSystem();
+    this.vehicleHardware = new VehicleHardwareController();
     this._speedLinesEl = typeof document !== 'undefined' ? document.getElementById('speed-lines-overlay') : null;
     this._driftComboDist = 0;
     this._driftComboIdle = 0;
@@ -1411,6 +1428,9 @@ export class GameApp {
       if (this.radioStation && this.radioStation !== 'none' && this.hud?.showStereoBanner) {
         this.hud.showStereoBanner(getRadioStationMeta(this.radioStation));
       }
+      if (this.settings?.settings?.jukeboxAutoPlayEnabled && this.jukeboxSystem && !this.jukeboxSystem.playing) {
+        this.jukeboxSystem.play(null, this.cassetteHunt);
+      }
       if (wantedSystem.notifyVehicleChanged(defId, !wantedSystem.hasPoliceLOS)) {
         this.playerState.wanted = wantedSystem.getLevel();
         this.hud.setWanted(this.playerState.wanted);
@@ -1732,16 +1752,50 @@ export class GameApp {
         }
         return;
       }
-      if (act.action === 'arcade' || act.action === 'shooting-range' || act.action === 'rc-course' || act.action === 'blackjack') {
+      if (act.action === 'arcade' || act.action === 'shooting-range' || act.action === 'rc-course' || act.action === 'blackjack' || act.action === 'dice-85' || act.action === 'ring-toss-85' || act.action === 'claw-catch-85') {
         if (this.miniGameSystem) {
           this.miniGameSystem.start(act.action);
+        }
+        return;
+      }
+      if (act.action === 'diner-coffee' || act.action === 'diner-combo') {
+        const mealId = act.action === 'diner-combo' ? 'meal.combo' : 'meal.pastelito';
+        const life = this.worldBuilder?.getCoastalBoardwalkLife?.();
+        const res = life?.buyDinerMeal?.(mealId, this.economy, this.playerState);
+        if (res?.ok) {
+          this._dinerVisits = (this._dinerVisits || 0) + 1;
+          this.playerState.cash = this.economy.getCash();
+          this.hud?.setHealth?.(this.playerState.health);
+          this.hud?.toast?.(`ENJOYED ${res.meal.label.toUpperCase()} (+${res.meal.heal} HP)`);
+          this.renderPostcardBadges();
+        } else {
+          this.hud?.toast?.(res?.reason === 'disabled' ? 'DINER BUFFS DISABLED IN SETTINGS' : `NEED $${res?.cost || 25}`);
         }
         return;
       }
       return;
     }
 
-    // Enter isolated 3D interior when on foot near one of the 4 Marina Crescent doorways
+    // Roadside vending machine interaction (restores health + counts toward Coral Star Regular badge)
+    if (!this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane) {
+      const life = this.worldBuilder?.getCoastalBoardwalkLife?.();
+      const vm = life?.findNearbyVending?.(pos, 4.5);
+      if (vm) {
+        const res = life.useVendingMachine(vm.id, this.economy, this.playerState);
+        if (res?.ok) {
+          this._dinerVisits = (this._dinerVisits || 0) + 1;
+          this.playerState.cash = this.economy.getCash();
+          this.hud?.setHealth?.(this.playerState.health);
+          this.hud?.toast?.(`${res.label.toUpperCase()} · +${res.healed} HP (-$${res.cost})`);
+          this.renderPostcardBadges();
+        } else {
+          this.hud?.toast?.(`NEED $${res?.cost || vm.cost} FOR ${vm.label.toUpperCase()}`);
+        }
+        return;
+      }
+    }
+
+    // Enter isolated 3D interior when on foot near one of the doorways
     if (!this.playerState.inVehicle && !this.playerState.inBoat && this.interiorManager) {
       const ent = this.interiorManager.findNearbyEntrance(pos);
       if (ent) {
@@ -1861,6 +1915,7 @@ export class GameApp {
           }
           this.playerState.cash = this.economy.getCash();
           this.streetRaceSystem?.start?.(trig.id);
+          this.ghostSystem?.startRun?.('street-races');
           this.hud.toast(`${trig.title.toUpperCase()} · ON YOUR MARKS!`);
           return;
         }
@@ -2711,6 +2766,271 @@ export class GameApp {
   }
 
   /**
+   * Toggle first-person cockpit / hood driving camera mode.
+   * @param {boolean|null} force
+   * @returns {boolean}
+   */
+  toggleCockpitView(force = null) {
+    const next = typeof force === 'boolean' ? force : !this.cockpitMode;
+    this.cockpitMode = next;
+    if (typeof document !== 'undefined' && document.body?.dataset) {
+      document.body.dataset.cockpit = next ? 'true' : 'false';
+    }
+    this.cockpitRig?.setVisible?.(Boolean(next && (this.playerState?.inVehicle || this.playerState?.inBoat || this.playerState?.inPlane)));
+    this.hud?.toast?.(next ? 'VIEW · COCKPIT (PRESS O)' : 'VIEW · CHASE');
+    return next;
+  }
+
+  /**
+   * Set HUD display mode: 'full' | 'smart' | 'minimal' | 'diegetic'.
+   * @param {string} mode
+   * @returns {string}
+   */
+  setHudMode(mode = 'full') {
+    const valid = ['full', 'smart', 'minimal', 'diegetic'];
+    const next = valid.includes(mode) ? mode : 'full';
+    this.hudMode = next;
+    this.minimalHud = next === 'minimal' || next === 'diegetic';
+    this._hudCalmTimer = 0;
+    this._hudCalm = false;
+    if (typeof document !== 'undefined' && document.body?.dataset) {
+      document.body.dataset.hudMode = next;
+      document.body.dataset.hudMinimal = this.minimalHud ? 'true' : 'false';
+      document.body.dataset.hudCalm = 'false';
+    }
+    this.hud?.toast?.(`HUD · ${next.toUpperCase()}`);
+    return next;
+  }
+
+  /**
+   * Cycle through Full -> Smart Auto -> Minimal -> Diegetic HUD modes.
+   * @returns {string}
+   */
+  cycleHudMode() {
+    const order = ['full', 'smart', 'minimal', 'diegetic'];
+    const cur = order.indexOf(this.hudMode || (this.minimalHud ? 'minimal' : 'full'));
+    return this.setHudMode(order[(cur + 1) % order.length]);
+  }
+
+  /**
+   * Auto-fades peripheral HUD during calm cruising when hudMode === 'smart'.
+   */
+  updateSmartHudAutoFade(dt, { wantedLevel = 0, speed = 0, missionActive = false, damaged = false } = {}) {
+    if ((this.hudMode || 'full') !== 'smart') return false;
+    const busy = wantedLevel > 0 || missionActive || damaged || speed > 36;
+    if (busy) {
+      this._hudCalmTimer = 0;
+      this._hudCalm = false;
+    } else {
+      this._hudCalmTimer = (this._hudCalmTimer || 0) + Math.min(0.1, Math.max(0, Number(dt) || 0));
+      if (this._hudCalmTimer >= 4.0) this._hudCalm = true;
+    }
+    if (typeof document !== 'undefined' && document.body?.dataset) {
+      document.body.dataset.hudCalm = this._hudCalm ? 'true' : 'false';
+    }
+    return this._hudCalm;
+  }
+
+  hireNextCrewAlly() {
+    if (!this.crewAllies && this.renderer?.scene) {
+      this.crewAllies = new CrewAllySystem(this.renderer.scene);
+    }
+    if (!this.crewAllies) return null;
+    const unrecruited = this.crewAllies.allies.find((a) => !a.recruited);
+    if (!unrecruited) {
+      // Toggle active crew between follow and standby if roster full
+      const nextMode = this.crewAllies.allies[0].mode === 'follow' ? 'standby' : 'follow';
+      for (const a of this.crewAllies.getRecruitedAllies()) this.crewAllies.setAllyMode(a.id, nextMode);
+      this.hud?.toast?.(`CREW · ${nextMode.toUpperCase()}`);
+      return { toggled: nextMode };
+    }
+    const res = this.crewAllies.recruit(unrecruited.id, this.economy, this.getFocusPosition?.() || null);
+    if (res.success) {
+      this.playerState.cash = this.economy?.getCash?.() ?? this.playerState.cash;
+      this.hud?.toast?.(`RECRUITED ${res.ally.name.toUpperCase()} (${res.ally.role.toUpperCase()})`);
+    } else {
+      this.hud?.toast?.(res.reason === 'insufficient_funds' ? `NEED $${res.cost} TO HIRE CREW` : 'CREW UNAVAILABLE');
+    }
+    return res;
+  }
+
+  openNearestModBay() {
+    const pos = this.getFocusPosition?.() || null;
+    const nearby = this.shopController?.findNearbyModBay?.(pos, 1.5);
+    if (this.shopController?.openModBay) {
+      this.shopController.openModBay(nearby);
+      return true;
+    }
+    return false;
+  }
+
+  applyRealismSettings(settings = {}) {
+    this.fuelSystem?.setEnabled?.(Boolean(settings.fuelEnabled), Boolean(settings.smokeDamageEnabled));
+    this.worldBuilder?.getLivingCityDetails?.()?.setSettings?.(settings);
+    this.worldBuilder?.getCoastalBoardwalkLife?.()?.setSettings?.(settings);
+    this.pinkSlipSystem?.setHardMode?.(Boolean(settings.pinkSlipHardMode));
+    this.vehicleHardware?.setAutoHeadlights?.(Boolean(settings.headlightsAutoEnabled));
+    this._updateFuelHud();
+  }
+
+  toggleJukebox() {
+    if (typeof document === 'undefined') return false;
+    const el = document.getElementById('jukebox-overlay');
+    if (!el) return false;
+    const willOpen = el.classList.contains('hidden');
+    el.classList.toggle('hidden', !willOpen);
+    if (willOpen) this.renderJukeboxUI();
+    return willOpen;
+  }
+
+  renderJukeboxUI() {
+    if (typeof document === 'undefined' || !this.jukeboxSystem) return;
+    const snap = this.jukeboxSystem.getSnapshot(this.cassetteHunt);
+    const lbl = document.getElementById('jukebox-track-label');
+    const mins = Math.floor(snap.elapsedSec / 60);
+    const secs = String(snap.elapsedSec % 60).padStart(2, '0');
+    if (lbl) lbl.textContent = `${snap.current?.title || 'Neon Sunset Side A'} · ${mins}:${secs}`;
+    const playBtn = document.getElementById('jukebox-play-btn');
+    if (playBtn) {
+      playBtn.textContent = snap.playing ? 'PAUSE' : 'PLAY';
+      playBtn.classList.toggle('active', snap.playing);
+    }
+    const shufBtn = document.getElementById('jukebox-shuffle-btn');
+    if (shufBtn) shufBtn.classList.toggle('active', snap.shuffle);
+    const repBtn = document.getElementById('jukebox-repeat-btn');
+    if (repBtn) repBtn.classList.toggle('active', snap.repeat);
+    const list = document.getElementById('jukebox-tape-list');
+    if (list) {
+      list.textContent = '';
+      for (const tape of snap.unlocked) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `jukebox-tape-btn${snap.current?.id === tape.id ? ' active' : ''}`;
+        b.textContent = `${tape.title} · ${tape.district}`;
+        b.addEventListener('click', () => {
+          this.jukeboxSystem.play(tape.id, this.cassetteHunt);
+          this.renderJukeboxUI();
+        });
+        list.appendChild(b);
+      }
+    }
+  }
+
+  toggleRoofAndLights() {
+    if (!this.vehicleHardware) return null;
+    const lights = this.vehicleHardware.toggleHeadlights();
+    const roof = this.vehicleHardware.toggleRoof();
+    this.hud?.toast?.(`HEADLIGHTS ${lights ? 'UP' : 'DOWN'} · ROOF ${roof ? 'OPEN' : 'CLOSED'}`);
+    return { lights, roof };
+  }
+
+  startNextPinkSlipDuel() {
+    const rivals = this.pinkSlipSystem?.getRivals?.() || [];
+    const target = rivals.find((r) => !r.beaten) || rivals[0];
+    if (!target) return { ok: false };
+    const res = this.pinkSlipSystem.startDuel(target.id, this.economy);
+    if (!res.ok) {
+      this.hud?.toast?.(res.reason === 'insufficient_funds' ? `NEED $${res.fee} FOR DUEL` : 'DUEL UNAVAILABLE');
+      return res;
+    }
+    this.hud?.toast?.(`PINK-SLIP VS ${target.rivalName.toUpperCase()} · WIN ${target.rewardVehicleName.toUpperCase()}!`);
+    return res;
+  }
+
+  startCoastGuardRescue() {
+    const res = this.coastGuardSystem?.startRescue?.();
+    if (res?.ok) {
+      this.hud?.toast?.(`COAST GUARD DISPATCH · ${res.mission.label.toUpperCase()}`);
+    }
+    return res;
+  }
+
+  renderPostcardBadges() {
+    if (typeof document === 'undefined') return null;
+    const evalRes = evaluatePostcardBadges({
+      pinkSlipWins: this.pinkSlipSystem?.wins || 0,
+      rescuedTotal: this.coastGuardSystem?.rescuedTotal || 0,
+      tapesCollected: this.cassetteHunt?.collected?.size || 0,
+      clawGrabs: this.miniGameSystem?.records?.clawGrabs || 0,
+      stormRider: Boolean(this._stormRiderEarned),
+      dinerVisits: this._dinerVisits || 0,
+    });
+    const shelf = document.getElementById('postcard-badge-shelf');
+    if (shelf) {
+      shelf.textContent = '';
+      for (const b of evalRes.badges) {
+        const span = document.createElement('span');
+        span.className = `postcard-badge-item${b.unlocked ? ' unlocked' : ''}`;
+        span.textContent = `${b.unlocked ? '★' : '☆'} ${b.label}`;
+        shelf.appendChild(span);
+      }
+    }
+    return evalRes;
+  }
+
+  exportCurrentPostcard() {
+    const badges = this.renderPostcardBadges();
+    const topBadge = badges?.badges?.find((b) => b.unlocked)?.label || null;
+    const liveCanvas = this.renderer?.renderer?.domElement || null;
+    const out = composePostcardDataUrl({
+      sourceImage: this.running ? liveCanvas : null,
+      caption: 'Wish You Were Here · Vice 1985',
+      district: this.districtFor?.(this.getFocusPosition?.()) || 'Ocean Mirage Strip',
+      badgeLabel: topBadge,
+    });
+    if (out.ok && out.dataUrl && typeof document !== 'undefined') {
+      const a = document.createElement('a');
+      a.href = out.dataUrl;
+      a.download = 'palm-mirage-1985-postcard.png';
+      a.click();
+      this.hud?.toast?.('1985 POSTCARD EXPORTED');
+    }
+    return out;
+  }
+
+  _updateFuelHud(state = null) {
+    if (typeof document === 'undefined') return;
+    const el = document.getElementById('fuel-readout');
+    if (!el) return;
+    const show = Boolean(this.running && this.playerState?.inVehicle && this.settings?.settings?.fuelEnabled !== false);
+    el.classList.toggle('hidden', !show);
+    if (!show) return;
+    const vehicleId = this.carState?.defId || 'default';
+    const pct = Math.round(state?.fuel ?? this.fuelSystem?.getFuel?.(vehicleId) ?? 100);
+    const valEl = document.getElementById('fuel-value');
+    const fillEl = document.getElementById('fuel-fill');
+    if (valEl) valEl.textContent = `${pct}%`;
+    if (fillEl) fillEl.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    el.classList.toggle('low', pct <= 18);
+  }
+
+  toggleStuntReplay() {
+    if (this.replaySystem?.active) {
+      this.closeStuntReplay();
+      return;
+    }
+    if (!this.replaySystem) return;
+    const res = this.replaySystem.openReplay();
+    if (!res.opened) {
+      this.hud?.toast?.(res.reason || 'NO STUNT FOOTAGE YET');
+      return;
+    }
+    this.paused = true;
+    const overlay = document.getElementById('replay-overlay');
+    overlay?.classList.remove('hidden');
+    const tagEl = document.getElementById('replay-tag-label');
+    if (tagEl) tagEl.textContent = res.tag || 'HIGHLIGHT';
+    this.hud?.toast?.(`STUNT REPLAY · ${res.tag || 'HIGHLIGHT'}`);
+  }
+
+  closeStuntReplay() {
+    if (!this.replaySystem?.active) return;
+    this.replaySystem.closeReplay();
+    this.paused = false;
+    document.getElementById('replay-overlay')?.classList.add('hidden');
+  }
+
+  /**
    * Apply difficulty settings (called by SettingsSystem).
    * @param {string} name - Difficulty name ('easy' | 'normal' | 'hard')
    */
@@ -2830,6 +3150,87 @@ export class GameApp {
       });
       document.getElementById('pause-time-button')?.addEventListener('click', () => {
         this.cycleTimeOfDayPreset();
+      });
+      document.getElementById('pause-cockpit-button')?.addEventListener('click', () => {
+        this.toggleCockpitView();
+        this.resumeGame();
+      });
+      document.getElementById('pause-hudmode-button')?.addEventListener('click', () => {
+        this.cycleHudMode();
+      });
+      document.getElementById('pause-modbay-button')?.addEventListener('click', () => {
+        this.openNearestModBay();
+      });
+      document.getElementById('pause-crew-button')?.addEventListener('click', () => {
+        this.hireNextCrewAlly();
+      });
+      document.getElementById('pause-replay-button')?.addEventListener('click', () => {
+        this.resumeGame();
+        this.toggleStuntReplay();
+      });
+      document.getElementById('pause-jukebox-button')?.addEventListener('click', () => {
+        this.resumeGame();
+        this.toggleJukebox();
+      });
+      document.getElementById('pause-roof-button')?.addEventListener('click', () => {
+        this.resumeGame();
+        this.toggleRoofAndLights();
+      });
+      document.getElementById('pause-pinkslip-button')?.addEventListener('click', () => {
+        this.resumeGame();
+        this.startNextPinkSlipDuel();
+      });
+      document.getElementById('pause-rescue-button')?.addEventListener('click', () => {
+        this.resumeGame();
+        this.startCoastGuardRescue();
+      });
+      document.getElementById('jukebox-close-btn')?.addEventListener('click', () => {
+        document.getElementById('jukebox-overlay')?.classList.add('hidden');
+      });
+      document.getElementById('jukebox-play-btn')?.addEventListener('click', () => {
+        this.jukeboxSystem?.togglePlay?.(this.cassetteHunt);
+        this.renderJukeboxUI();
+      });
+      document.getElementById('jukebox-next-btn')?.addEventListener('click', () => {
+        this.jukeboxSystem?.next?.(this.cassetteHunt);
+        this.renderJukeboxUI();
+      });
+      document.getElementById('jukebox-shuffle-btn')?.addEventListener('click', () => {
+        if (this.jukeboxSystem) this.jukeboxSystem.setShuffle(!this.jukeboxSystem.shuffle);
+        this.renderJukeboxUI();
+      });
+      document.getElementById('jukebox-repeat-btn')?.addEventListener('click', () => {
+        if (this.jukeboxSystem) this.jukeboxSystem.setRepeat(!this.jukeboxSystem.repeat);
+        this.renderJukeboxUI();
+      });
+      document.getElementById('polaroid-postcard-export-btn')?.addEventListener('click', () => {
+        this.exportCurrentPostcard();
+      });
+      document.getElementById('replay-exit-btn')?.addEventListener('click', () => {
+        this.closeStuntReplay();
+      });
+      document.getElementById('replay-play-btn')?.addEventListener('click', (ev) => {
+        const playing = this.replaySystem?.togglePlay?.();
+        if (ev.currentTarget) {
+          ev.currentTarget.textContent = playing ? 'PAUSE' : 'PLAY';
+          ev.currentTarget.classList.toggle('active', Boolean(playing));
+        }
+      });
+      document.getElementById('replay-scrubber')?.addEventListener('input', (ev) => {
+        const ratio = (Number(ev.target.value) || 0) / 1000;
+        this.replaySystem?.scrubTo?.(ratio);
+      });
+      document.querySelectorAll('[data-replay-speed]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const speed = Number(btn.dataset.replaySpeed) || 0.5;
+          this.replaySystem?.setSpeedScale?.(speed);
+          document.querySelectorAll('[data-replay-speed]').forEach((b) => {
+            b.classList.toggle('active', Number(b.dataset.replaySpeed) === speed);
+          });
+        });
+      });
+      document.querySelector('[data-touch="view"]')?.addEventListener('click', () => {
+        if (this.running) this.toggleCockpitView();
       });
     }
     const bindButtonKey = (el, action) => {
@@ -3062,6 +3463,22 @@ export class GameApp {
           this.toggleMinimalHud();
           return;
         }
+        if (e.code === 'KeyO' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+          this.toggleCockpitView();
+          return;
+        }
+        if (e.code === 'KeyH' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+          this.toggleStuntReplay();
+          return;
+        }
+        if (e.code === 'KeyK' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+          this.toggleJukebox();
+          return;
+        }
+        if (e.code === 'KeyL' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+          this.toggleRoofAndLights();
+          return;
+        }
         if (e.code === 'NumpadAdd' && !this.mapSystem?.isVisible?.() && this.minimap?.cycleZoom) {
           const z = this.minimap.cycleZoom();
           this.hud.toast(`MINIMAP ZOOM · ${z.toFixed(1)}×`);
@@ -3275,6 +3692,10 @@ export class GameApp {
       ? this.character.findNearbyAffordance()
       : null;
 
+    const nearbyVending = (!this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane)
+      ? this.worldBuilder?.getCoastalBoardwalkLife?.()?.findNearbyVending?.(pos, 4.5)
+      : null;
+
     const nearestSafe = this.safehouseSystem ? this.safehouseSystem.getNearestSafehouse(pos, 7.5) : null;
     const curMissionObj = this.mission.isActive() ? this.mission.getCurrentObjective() : null;
     if (curMissionObj && curMissionObj.type === 'interact' && pos.distanceTo(curMissionObj.position) < (curMissionObj.radius || 5.5)) {
@@ -3282,6 +3703,9 @@ export class GameApp {
       key = 'E';
     } else if (entrance) {
       label = `ENTER ${entrance.name.toUpperCase()}`;
+      key = 'E';
+    } else if (nearbyVending) {
+      label = `${nearbyVending.label.toUpperCase()} · +${nearbyVending.heal} HP ($${nearbyVending.cost})`;
       key = 'E';
     } else if (nearestSafe) {
       const def = nearestSafe.def;
@@ -3639,7 +4063,26 @@ export class GameApp {
       this.carState.maxSpeed = this.vehicle.getMaxSpeed();
     }
     this.playerState.wanted = wantedSystem.getLevel();
-    const activityHud = !this.mission.isActive() ? this.activitySystem?.getHudState() : null;
+    let activityHud = !this.mission.isActive() ? this.activitySystem?.getHudState() : null;
+    if (!this.mission.isActive() && !activityHud && this.pinkSlipSystem?.activeDuel) {
+      const d = this.pinkSlipSystem.activeDuel;
+      const hs = this.pinkSlipSystem.getHudState();
+      activityHud = {
+        ...hs,
+        progress: d.gateIndex / Math.max(1, d.waypoints.length),
+        timeLeft: d.timeLeft,
+        countLabel: `PINK-SLIP DUEL · ${Math.ceil(d.timeLeft)} SEC LEFT`,
+      };
+    } else if (!this.mission.isActive() && !activityHud && this.coastGuardSystem?.activeMission) {
+      const m = this.coastGuardSystem.activeMission;
+      const hs = this.coastGuardSystem.getHudState();
+      activityHud = {
+        ...hs,
+        progress: m.phase === 'hoist' ? (m.hoistPct / 100) * 0.6 : 0.78,
+        timeLeft: m.timeLeft,
+        countLabel: `RESCUE · ${Math.ceil(m.timeLeft)} SEC LEFT`,
+      };
+    }
     this.hud.update(this.playerState, activeState, this.mission, this.districtFor(this.getFocusPosition()), weaponName, activityHud);
     this.hud.setWanted(this.playerState.wanted);
     const wantedHud = wantedSystem.getHudSummary();
@@ -3654,6 +4097,29 @@ export class GameApp {
         ? (this.boat?.state?.yaw || 0)
         : (this.playerState.inVehicle ? (this.carState?.yaw || 0) : (this.cameraController?.yaw || 0)));
     this.hud?.updateHeadingCompass?.(activeYaw);
+    if (this.cockpitMode && typeof document !== 'undefined') {
+      if (!this._cockpitEls) {
+        this._cockpitEls = {
+          root: document.getElementById('cockpit-overlay'),
+          spd: document.getElementById('cockpit-speed'),
+          gear: document.getElementById('cockpit-gear'),
+          hdg: document.getElementById('cockpit-heading'),
+        };
+      }
+      const inRide = Boolean(this.playerState?.inVehicle || this.playerState?.inBoat || this.playerState?.inPlane);
+      const ce = this._cockpitEls;
+      if (ce.root) ce.root.classList.toggle('hidden', !inRide);
+      if (inRide) {
+        const rawSpd = this.playerState.inPlane
+          ? Math.abs(this.aircraft?.state?.velocity || 0)
+          : (this.playerState.inBoat ? Math.abs(this.boat?.state?.velocity || 0) : Math.abs(this.carState?.velocity || 0));
+        if (ce.spd) ce.spd.textContent = String(Math.round(rawSpd * 3.6));
+        if (ce.gear) ce.gear.textContent = this.playerState.inPlane ? 'AIR' : (this.playerState.inBoat ? 'SEA' : (this.ui?.gear?.textContent || 'G1'));
+        if (ce.hdg && this.hud?.formatHeadingCardinal) ce.hdg.textContent = this.hud.formatHeadingCardinal(activeYaw);
+      }
+    } else if (this._cockpitEls?.root && !this._cockpitEls.root.classList.contains('hidden')) {
+      this._cockpitEls.root.classList.add('hidden');
+    }
   }
 
   /**
@@ -4159,6 +4625,9 @@ export class GameApp {
               this._strideTimer = 0.65;
             }
           }
+          if (this.vehicle) {
+            this.vehicle._extraGripMult = Number.isFinite(this._wetGripMult) ? this._wetGripMult : 1.0;
+          }
           this.vehicle.update(stepDt, this.input, wetness);
         }
         this.boat.update(stepDt, this.input, this.totalTime);
@@ -4484,6 +4953,12 @@ export class GameApp {
         if (raceHud && !this.mission?.isActive?.()) {
           this.hud?.updateMission?.(this.mission, { title: raceHud.title, subtitle: raceHud.objective, timerSec: raceHud.timeLeft });
         }
+        const racePos = this.getFocusPosition();
+        const raceTick = this.ghostSystem?.recordTick?.(simDt, racePos, this.carState?.yaw || 0, {
+          distMeters: (raceHud?.gateIndex || 0) * 100,
+          totalDistMeters: Math.max(100, (raceHud?.totalGates || 6) * 100),
+        });
+        if (raceTick?.split) this.updateGhostSplitBadge?.(raceTick.split);
         if (raceOut?.justLaunched) {
           audio.playBeep(960, 'triangle', 0.16);
           this.hud?.toast?.('GREEN LIGHT · GO!');
@@ -4491,6 +4966,12 @@ export class GameApp {
           audio.playBeep(700, 'sine', 0.07);
         } else if (raceOut?.completed) {
           const done = raceOut.completed;
+          const ghostRes = this.ghostSystem?.finishRun?.(done.elapsed, {
+            displayName: this.careerCloudController?.authUser?.displayName || 'MAKO',
+            vehicleLabel: this.carState?.defName || 'GT COUPE',
+          });
+          if (ghostRes) this.hotContracts?.recordEvent?.('ghost', 1);
+          this.updateGhostSplitBadge?.(null);
           const reward = Math.round(done.reward * (this.difficulty?.rewardMultiplier || 1));
           this.economy.addCash(reward, `race:${done.id}`);
           this.playerState.cash = this.economy.getCash();
@@ -4891,6 +5372,178 @@ export class GameApp {
         reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
       });
     }
+    const coastalPolish = this.worldBuilder?.getCoastalLifeAndPolish?.();
+    if (coastalPolish) {
+      coastalPolish.update({
+        timeSec: this.totalTime,
+        dayFactor: this.day,
+        reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+      });
+    }
+    const wetNight = this.worldBuilder?.getWetNightLifeDetails?.();
+    const wetness = Number(this.weather?.getWetness?.() ?? this.weather?.wetness ?? 0);
+    if (wetNight) {
+      wetNight.update({
+        timeSec: this.totalTime,
+        dayFactor: this.day,
+        wetness,
+        reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+      });
+    }
+    const livingCity = this.worldBuilder?.getLivingCityDetails?.();
+    if (livingCity) {
+      const stormIntensity = this.weather?.getStormIntensity?.() ?? (wetness > 0.6 ? wetness : 0);
+      livingCity.update(dt, { stormIntensity, settings: this.settings?.settings });
+    }
+    const coastalLife = this.worldBuilder?.getCoastalBoardwalkLife?.();
+    if (coastalLife) {
+      coastalLife.setSettings(this.settings?.settings || {});
+      coastalLife.update(dt);
+    }
+    if (this.jukeboxSystem?.playing) {
+      this.jukeboxSystem.update(dt);
+    }
+    if (this.vehicleHardware && this.running && this.playerState?.inVehicle) {
+      const speedAbs = Math.abs(this.carState?.velocity || 0);
+      const hw = this.vehicleHardware.update(dt, {
+        dayFactor: this.day,
+        vehicleMesh: this.playerCar,
+        speedAbs,
+        wetness,
+        settings: this.settings?.settings,
+      });
+      this._wetGripMult = hw.gripMultiplier;
+      if (hw.hydroplaning && speedAbs * 3.6 >= 100) this._stormRiderEarned = true;
+    }
+    if (this.pinkSlipSystem?.activeDuel && this.running && !this.paused) {
+      const duelOut = this.pinkSlipSystem.update(dt, this.getFocusPosition?.(), { paused: this.paused });
+      if (duelOut?.completed) {
+        if (duelOut.completed.won) {
+          this.economy?.grantVehicle?.(duelOut.completed.rewardVehicleId);
+          this.economy?.addCash?.(duelOut.completed.prizeCash, `pinkslip:${duelOut.completed.id}`);
+          this.hud?.toast?.(`WON ${duelOut.completed.rewardVehicleName.toUpperCase()} + $${duelOut.completed.prizeCash}!`);
+        } else {
+          this.hud?.toast?.(`LOST TO ${duelOut.completed.rivalName.toUpperCase()} · REMATCH ANYTIME`);
+        }
+        this.renderPostcardBadges();
+      }
+    }
+    if (this.coastGuardSystem?.activeMission && this.running && !this.paused) {
+      const stormInt = this.weather?.getStormIntensity?.() ?? 0;
+      const cgSpeed = this.playerState?.inPlane ? Math.abs(this.aircraft?.state?.velocity || 0) : Math.abs(this.carState?.velocity || 0);
+      const cgOut = this.coastGuardSystem.update(dt, this.getFocusPosition?.(), cgSpeed, stormInt, { paused: this.paused });
+      if (cgOut?.hoisted) {
+        this.hud?.toast?.(`SURVIVOR HOISTED · RETURN TO MIRAGE TOWER HELIPAD!`);
+      } else if (cgOut?.completed) {
+        if (cgOut.completed.success) {
+          this.economy?.addCash?.(cgOut.completed.reward, `rescue:${cgOut.completed.id}`);
+          this.hud?.toast?.(`RESCUE COMPLETE · +$${cgOut.completed.reward}!`);
+        } else {
+          this.hud?.toast?.('RESCUE TIMER EXPIRED');
+        }
+        this.renderPostcardBadges();
+      }
+    }
+    if (this.fuelSystem && this.running && this.playerState?.inVehicle && !this.paused) {
+      const focusPos = this.getFocusPosition?.() || null;
+      const fuelState = this.fuelSystem.stepVehicle({
+        vehicleId: this.carState?.defId || 'default',
+        speedAbs: Math.abs(this.carState?.velocity || 0),
+        throttleAbs: this.input?.forward ? 1 : 0,
+        boostActive: Boolean(this._nitroFlameTimer > 0),
+        healthPct: this.carState?.health ?? 100,
+        dt,
+        hoodPos: focusPos ? { x: focusPos.x, y: (focusPos.y || 0) + 1.15, z: focusPos.z } : null,
+      });
+      this._fuelThrottleMult = fuelState.throttleMult;
+      this._updateFuelHud(fuelState);
+    } else {
+      this._updateFuelHud(null);
+    }
+    if (this.replaySystem) {
+      if (this.replaySystem.active) {
+        const pose = this.replaySystem.stepPlayback(dt);
+        if (pose && this.renderer?.camera) {
+          this.renderer.camera.position.set(pose.camPos.x, pose.camPos.y, pose.camPos.z);
+          this.renderer.camera.lookAt(pose.lookAt.x, pose.lookAt.y, pose.lookAt.z);
+        }
+        if (pose && typeof document !== 'undefined') {
+          const scrub = document.getElementById('replay-scrubber');
+          if (scrub) scrub.value = String(Math.round(pose.ratio * 1000));
+          const timeLbl = document.getElementById('replay-time-label');
+          if (timeLbl) timeLbl.textContent = `${pose.timeSec.toFixed(1)}s / ${pose.durationSec.toFixed(1)}s`;
+        }
+      } else if (this.running && !this.paused) {
+        const fp = this.getFocusPosition?.();
+        if (fp) {
+          this.replaySystem.captureFrame({
+            x: fp.x,
+            y: fp.y || 0,
+            z: fp.z,
+            yaw: this.playerState?.inVehicle ? (this.carState?.yaw || 0) : (this.playerState?.yaw || 0),
+            speed: this.playerState?.inVehicle ? Math.abs(this.carState?.velocity || 0) : 0,
+          }, dt);
+        }
+      }
+    }
+    if (!this.cockpitRig && this.renderer?.camera) {
+      this.cockpitRig = new CockpitRig(this.renderer.camera);
+    }
+    if (this.cockpitRig) {
+      const inRide = Boolean(this.playerState?.inVehicle || this.playerState?.inBoat || this.playerState?.inPlane);
+      const rideSpd = this.playerState.inPlane
+        ? Math.abs(this.aircraft?.state?.velocity || 0)
+        : (this.playerState.inBoat ? Math.abs(this.boat?.state?.velocity || 0) : Math.abs(this.carState?.velocity || 0));
+      const vKind = this.playerState.inPlane ? 'aircraft' : (this.playerState.inBoat ? 'boat' : 'car');
+      this.cockpitRig.setQuality(this.weather?.qualityTier || 'medium');
+      this.cockpitRig.update({
+        active: Boolean(this.cockpitMode && inRide && this.running),
+        speed: rideSpd,
+        maxSpeed: this.vehicle?.def?.maxSpeed || 52,
+        rpm: this.carState?.rpm ?? Math.min(1, rideSpd / 42),
+        steerAngle: this.carState?.steerAngle ?? (this.input?.keys?.steer || 0) * 0.65,
+        wetness,
+        wantedLevel: this.playerState?.wanted || 0,
+        vehicleKind: vKind,
+        timeSec: this.totalTime,
+        dayFactor: this.day,
+        reducedMotion: Boolean(this.settings?.settings?.reducedMotion),
+      });
+    }
+    if (!this.crewAllies && this.renderer?.scene) {
+      this.crewAllies = new CrewAllySystem(this.renderer.scene);
+    }
+    if (this.crewAllies && this.running && !this.paused) {
+      const activeHostiles = this.turfWarController?._raiders || [];
+      this.crewAllies.update(dt, {
+        playerPos: this.getFocusPosition(),
+        playerYaw: this.playerState?.inVehicle ? (this.carState?.yaw || 0) : (this.playerState?.yaw || 0),
+        inVehicle: Boolean(this.playerState?.inVehicle),
+        hostiles: activeHostiles,
+      });
+    }
+    if (this.running && !this.paused) {
+      this.updateSmartHudAutoFade(dt, {
+        wantedLevel: this.playerState?.wanted || 0,
+        speed: this.playerState?.inVehicle ? Math.abs(this.carState?.velocity || 0) : 0,
+        missionActive: Boolean(this.mission?.isActive?.()),
+        damaged: (this.playerState?.health ?? 100) < 40,
+      });
+    }
+    if (!this.ghostReplay && this.renderer?.scene) {
+      this.ghostReplay = new GhostReplaySystem(this.renderer.scene);
+    }
+    if (this.ghostReplay && typeof document !== 'undefined') {
+      const badge = this._ghostBadgeEl || (this._ghostBadgeEl = document.getElementById('ghost-split-badge'));
+      if (badge) {
+        const sp = this.ghostReplay.lastSplit;
+        badge.classList.toggle('hidden', !this.ghostReplay.recording || !sp);
+        if (sp) {
+          badge.textContent = `GHOST · ${sp.label}`;
+          badge.classList.toggle('behind', !sp.ahead);
+        }
+      }
+    }
     this.updateStreamingAndLights(dt);
     // Update audio listener, district/day ambience, dynamic music, and discoverable map locations
     const focus = this.getFocusPosition();
@@ -5060,6 +5713,17 @@ export class GameApp {
         if (heistWp) wpList.push(heistWp);
         const airSeaWp = this.airSeaRaceSystem?.getWaypoint?.();
         if (airSeaWp) wpList.push(airSeaWp);
+        const duelWp = this.pinkSlipSystem?.getWaypoint?.();
+        if (duelWp) {
+          wpList.push({
+            id: 'pink-slip-gate',
+            label: 'DUEL GATE',
+            position: { x: duelWp.x, y: 1.2, z: duelWp.z },
+            color: 0xff3fa4,
+          });
+        }
+        const rescueWp = this.coastGuardSystem?.getWaypoint?.();
+        if (rescueWp) wpList.push(rescueWp);
         const svcWps = this.cityServices?.getWaypoints?.(wantedSystem.getLevel());
         if (Array.isArray(svcWps)) {
           for (const wp of svcWps) wpList.push(wp);
@@ -5245,6 +5909,9 @@ export class GameApp {
     this.bountyConvoy?.dispose?.();
     this.trailEffects?.dispose?.();
     this.ambientTrafficLife?.dispose?.();
+    this.ghostSystem?.dispose?.();
+    this.fuelSystem?.dispose?.();
+    this.jukeboxSystem?.dispose?.();
     if (this.weaponWheel) this.weaponWheel.uninstall();
     if (this.combat) this.combat.uninstall();
     if (this.touchControls) this.touchControls.dispose();

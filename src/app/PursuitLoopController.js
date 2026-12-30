@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { wantedSystem } from '../gameplay/WantedSystem.js';
+import { TacticalPursuitSystem } from '../gameplay/TacticalPursuitSystem.js';
 import { audio } from '../audio/AudioSystem.js';
 import { eventBus } from './EventBus.js';
 
@@ -21,6 +22,8 @@ export class PursuitLoopController {
     this._wantedUpdateOpts = { ownedSafehouses: [], hasPoliceLOS: false, spotlightLocked: false };
     this._lastWantedLevel = 0;
     this._lastWantedActive = false;
+    this.tactical = null;
+    this._prevClosestDist = 40;
   }
 
   update(dt) {
@@ -94,8 +97,52 @@ export class PursuitLoopController {
       }
     }
 
-    const anyActive = app.police.getUnits().some((u) => u.state !== 'idle' && u.state !== 'patrol' && u.state !== 'cooldown');
+    if (!this.tactical && app.renderer?.scene) {
+      this.tactical = new TacticalPursuitSystem(app.renderer.scene);
+    }
+    if (this.tactical) {
+      const tacState = this.tactical.update(dt, {
+        wantedLevel: wantedSystem.getLevel(),
+        playerPos: target,
+        playerVel,
+        spotlightLocked: Boolean(app.police.spotlightLocked),
+        inVehicle: Boolean(app.playerState.inVehicle),
+      });
+      app._chopperLockIntensity = tacState.chopperLockIntensity;
+      if (app.playerState.inVehicle && this.tactical.checkBarricadeCollision(app.playerCar.position, 1.45)) {
+        app.carState.velocity *= 0.48;
+        app.vehicle?.takeDamage?.(14);
+        app.particles?.emitSparks?.(app.playerCar.position);
+        app.cameraController?.addShake?.(0.38, 0.28);
+        audio.playImpact();
+        app.hud?.toast?.('ROADBLOCK BREACHED');
+      }
+    }
+
+    let closestPoliceDist = 90;
+    let anyActive = false;
+    for (const u of app.police.getUnits()) {
+      if (u.state !== 'idle' && u.state !== 'patrol' && u.state !== 'cooldown') {
+        anyActive = true;
+        if (u.mesh?.position) {
+          const d = Math.hypot(u.mesh.position.x - target.x, u.mesh.position.z - target.z);
+          if (d < closestPoliceDist) closestPoliceDist = d;
+        }
+      }
+    }
+    const closingSpeed = dt > 0.001 ? (this._prevClosestDist - closestPoliceDist) / dt : 0;
+    this._prevClosestDist = closestPoliceDist;
     audio.setSiren(anyActive && app.playerState.inVehicle);
+    if (anyActive && app.playerState.inVehicle && typeof audio.updateSiren === 'function') {
+      audio.updateSiren(dt, {
+        distance: closestPoliceDist,
+        closingSpeed,
+        wantedLevel: wantedSystem.getLevel(),
+      });
+    }
+    const chopperActive = wantedSystem.getLevel() >= 5;
+    audio.setChopperRotor?.(chopperActive, chopperActive ? (app.police.spotlightLocked ? 18 : 42) : 95);
+    if (chopperActive) audio.updateChopperRotor?.(dt);
 
     if (result.arrest) {
       this._handleArrest(target);

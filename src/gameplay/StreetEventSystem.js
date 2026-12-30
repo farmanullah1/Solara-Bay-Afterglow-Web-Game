@@ -83,6 +83,23 @@ export const STREET_EVENT_DEFS = Object.freeze([
       { x: 96, y: 0, z: 28 },
     ],
   },
+  {
+    id: 'event.rival-crew-ambush',
+    kind: 'rival-crew',
+    title: 'Neon Viper Crew',
+    prompt: 'Break up the rival Viper muscle meet and claim their stash.',
+    reward: 1400,
+    turfRep: 28,
+    durationSec: 80,
+    triggerRadius: 6.8,
+    heatGain: 2,
+    color: 0xff4fa3,
+    positions: [
+      { x: -34, y: 0, z: -64 },
+      { x: 56, y: 0, z: -32 },
+      { x: -94, y: 0, z: 12 },
+    ],
+  },
 ]);
 
 function buildEventPropMesh(kind, colorHex) {
@@ -129,6 +146,23 @@ function buildEventPropMesh(kind, colorHex) {
     hz.name = 'event_hazard_lights';
     hz.position.set(0, 0.65, 1.9);
     prop.add(body, cab, hz);
+  } else if (kind === 'rival-crew') {
+    const sedan = new THREE.Mesh(
+      new THREE.BoxGeometry(2.0, 0.72, 4.4),
+      new THREE.MeshStandardMaterial({ color: 0x1e1b2e, roughness: 0.35, metalness: 0.65 }),
+    );
+    sedan.position.y = 0.56;
+    const roof = new THREE.Mesh(
+      new THREE.BoxGeometry(1.58, 0.54, 1.9),
+      new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.38, roughness: 0.25 }),
+    );
+    roof.position.set(0, 1.16, -0.15);
+    const guardMat = new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.6 });
+    const g1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.92, 3, 6), guardMat);
+    g1.position.set(-1.8, 0.96, 0.8);
+    const g2 = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.92, 3, 6), guardMat);
+    g2.position.set(1.8, 0.96, -0.7);
+    prop.add(sedan, roof, g1, g2);
   } else {
     // Bayou raft + smuggle crate + ambush lookout
     const raft = new THREE.Mesh(

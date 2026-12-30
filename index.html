@@ -76,9 +76,18 @@
         <div id="wanted-search-bar" class="wanted-search-bar hidden"><span id="wanted-search-fill"></span></div>
         <div id="shift-light-bar" class="shift-light-bar hidden" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div class="vehicle-readout"><span id="vehicle-state">ON FOOT</span><strong id="speed-value" class="tabular-nums">0</strong><span id="speed-unit" class="speed-unit">KM/H</span><span id="gear-value" class="gear-value">G1</span><div class="boost-bar"><div id="boost-fill" class="boost-fill"></div></div></div>
+        <div id="fuel-readout" class="fuel-readout hidden tabular-nums" aria-label="Vehicle fuel gauge"><span class="fuel-label">FUEL</span><strong id="fuel-value">100%</strong><div class="fuel-track"><span id="fuel-fill"></span></div></div>
       </div>
 
       <div id="interaction-prompt" class="interaction-prompt hidden"><kbd>F</kbd><span>ENTER VEHICLE</span></div>
+      <div id="cockpit-overlay" class="cockpit-overlay hidden" aria-hidden="true">
+        <div class="cockpit-gauge"><span class="cockpit-label">SPD</span><strong id="cockpit-speed" class="tabular-nums">0</strong><span class="cockpit-unit">KM/H</span></div>
+        <span class="meta-sep">·</span>
+        <div class="cockpit-gauge"><span class="cockpit-label">MODE</span><strong id="cockpit-gear">G1</strong></div>
+        <span class="meta-sep">·</span>
+        <div class="cockpit-gauge"><span class="cockpit-label">HDG</span><strong id="cockpit-heading">N</strong></div>
+      </div>
+      <div id="ghost-split-badge" class="ghost-split-badge hidden tabular-nums" aria-live="polite">GHOST · --</div>
       <div id="toast" class="toast hidden"></div>
       <div id="stereo-banner" class="stereo-banner hidden" aria-live="polite"><span id="stereo-freq" class="stereo-freq tabular-nums">85.5 FM</span><span class="meta-sep">·</span><strong id="stereo-station">WAVE 85</strong><span class="meta-sep">·</span><span id="stereo-segment">PALM MIRAGE FM</span></div>
       <div id="dyno-trial-hud" class="dyno-trial-hud hidden tabular-nums" aria-live="polite"></div>
@@ -246,6 +255,7 @@
             <button class="settings-tab active" data-settings-tab-btn="graphics" type="button" role="tab" aria-selected="true">Graphics</button>
             <button class="settings-tab" data-settings-tab-btn="audio" type="button" role="tab" aria-selected="false">Audio</button>
             <button class="settings-tab" data-settings-tab-btn="controls" type="button" role="tab" aria-selected="false">Controls</button>
+            <button class="settings-tab" data-settings-tab-btn="realism" type="button" role="tab" aria-selected="false">Realism &amp; World</button>
             <button class="settings-tab" data-settings-tab-btn="save" type="button" role="tab" aria-selected="false">Save &amp; Info</button>
           </div>
           <div class="settings-scroll">
@@ -609,6 +619,81 @@
                 <div id="controls-cheat-sheet" class="controls-card" role="region" aria-label="Live keyboard and gamepad controls"></div>
               </div>
             </div>
+            <div class="settings-group hidden" data-settings-tab="realism">
+              <div class="group-title">Gameplay Preset</div>
+              <div class="setting-row">
+                <span class="setting-label">Handling &amp; Mechanics Preset</span>
+                <div class="realism-preset-row" role="group" aria-label="Realism presets">
+                  <button class="shop-btn" type="button" data-realism-preset="arcade" aria-pressed="false">Arcade</button>
+                  <button class="shop-btn active" type="button" data-realism-preset="balanced" aria-pressed="true">Balanced</button>
+                  <button class="shop-btn" type="button" data-realism-preset="sim" aria-pressed="false">Sim</button>
+                </div>
+              </div>
+              <div class="group-title">Mechanics</div>
+              <div class="setting-row">
+                <span class="setting-label">Fuel Gauge &amp; Gas Stations</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="fuelEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Engine Smoke &amp; Steam Damage</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="smokeDamageEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Auto Context Prompts</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="autoPromptsEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="group-title">Living City Details</div>
+              <div class="setting-row">
+                <span class="setting-label">Turn Signals &amp; Brake Lights</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="trafficSignalsEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Storm Power Flickers</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="stormPowerFlickerEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Wind Palms, Fog Banks &amp; Surf Spray</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="windSwayEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Extra Neon Pier &amp; Storefront Props</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="storefrontPropsEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Safehouse Polaroid Photo Wall</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="safehousePhotoWallEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="group-title">Weather Physics, Audio &amp; World Life</div>
+              <div class="setting-row">
+                <span class="setting-label">Rain Hydroplaning &amp; Wet Grip</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="hydroplaningEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Hydroplaning Strength</span>
+                <div class="setting-value" id="setting-hydroplaning-strength">55%</div>
+                <input type="range" id="slider-hydroplaning-strength" min="0" max="100" step="5" value="55" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Auto Pop-Up Headlights at Dusk</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="headlightsAutoEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Performers, Joggers &amp; Bonfires</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="coastalLifeEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Jukebox Auto-Play Found Tapes</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="jukeboxAutoPlayEnabled" /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Pink-Slip Hard Mode Stakes</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="pinkSlipHardMode" /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Diner Meal Buffs &amp; Vending Heal</span>
+                <label class="toggle-switch"><input type="checkbox" data-realism-toggle="dinerBuffsEnabled" checked /><span class="toggle-slider"></span></label>
+              </div>
+            </div>
             <div class="settings-group" data-settings-tab="save">
               <div class="group-title">Difficulty</div>
               <div class="setting-row">
@@ -704,8 +789,19 @@
             <button id="pause-quickload-button" class="secondary-button" type="button">QUICK-LOAD</button>
             <button id="pause-diag-button" class="secondary-button" type="button">DIAGNOSTICS</button>
           </div>
+          <div id="pause-quick-hub" class="pause-quick-hub" role="group" aria-label="Quick hub controls">
+            <button id="pause-cockpit-button" class="secondary-button" type="button">COCKPIT VIEW (O)</button>
+            <button id="pause-hudmode-button" class="secondary-button" type="button">HUD MODE (U)</button>
+            <button id="pause-modbay-button" class="secondary-button" type="button">MOD BAY</button>
+            <button id="pause-crew-button" class="secondary-button" type="button">CREW ALLY</button>
+            <button id="pause-replay-button" class="secondary-button" type="button">REPLAY (H)</button>
+            <button id="pause-jukebox-button" class="secondary-button" type="button">JUKEBOX (K)</button>
+            <button id="pause-roof-button" class="secondary-button" type="button">ROOF / LIGHTS (L)</button>
+            <button id="pause-pinkslip-button" class="secondary-button" type="button">PINK-SLIP DUEL</button>
+            <button id="pause-rescue-button" class="secondary-button" type="button">RESCUE FLIGHT</button>
+          </div>
           <div class="pause-controls-ref">
-            <span><kbd>WASD</kbd> MOVE</span><span><kbd>F</kbd> CAR</span><span><kbd>E</kbd> USE</span><span><kbd>N</kbd> PHONE</span><span><kbd>M</kbd> MAP</span><span><kbd>U</kbd> ZEN</span>
+            <span><kbd>WASD</kbd> MOVE</span><span><kbd>F</kbd> CAR</span><span><kbd>E</kbd> USE</span><span><kbd>O</kbd> VIEW</span><span><kbd>M</kbd> MAP</span><span><kbd>U</kbd> ZEN</span>
           </div>
           <div id="pause-hint" class="pause-hint">Press ESC to return to the streets.</div>
         </div>
@@ -737,8 +833,13 @@
             <div class="settings-title">CAREER, STYLE &amp; CLOUD</div>
             <div id="career-cash" class="setting-value tabular-nums">$2,450</div>
           </div>
-          <div class="terminal-banner career-banner">
-            <img src="./assets/images/career_lounge_banner.jpg" alt="Palm Mirage Penthouse Trophy Lounge and Showroom" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          <div class="activities-banner-row">
+            <div class="terminal-banner career-banner activities-banner">
+              <img src="./assets/images/career_lounge_banner.jpg" alt="Palm Mirage Penthouse Trophy Lounge and Showroom" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            </div>
+            <div class="terminal-banner activities-banner">
+              <img src="./assets/images/neon_dice_lounge_card.jpg" alt="Mirage Dice 85 velvet high-roller table overlooking twilight bay" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            </div>
           </div>
           <div class="terminal-tabs career-tabs" role="tablist" aria-label="Career sections">
             <button id="career-tab-career" class="shop-btn active" type="button" role="tab" aria-selected="true">CAREER &amp; MEDALS</button>
@@ -781,8 +882,13 @@
       <section id="mission-brief-screen" class="screen-layer hidden" role="dialog" aria-modal="true" aria-label="Mission Offer">
         <div class="pause-card">
           <div class="edition-tag"><span></span> CONTRACT OFFER</div>
-          <div class="brief-banner">
-            <img src="./assets/images/solara_night_cruise_banner.jpg" alt="Retro sports coupe cruising wet neon palm boulevard at twilight" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          <div class="activities-banner-row brief-banner-row">
+            <div class="brief-banner">
+              <img src="./assets/images/solara_night_cruise_banner.jpg" alt="Retro sports coupe cruising wet neon palm boulevard at twilight" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            </div>
+            <div class="brief-banner">
+              <img src="./assets/images/syndicate_showdown_banner.jpg" alt="Armored sedan beneath glowing harbor gantry crane with patrol boat searchlight" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            </div>
           </div>
           <h1 id="brief-title">PALM MIRAGE CONTRACT</h1>
           <p id="brief-copy">Run the coastal route through all checkpoints before the clock runs down.</p>
@@ -833,6 +939,7 @@
           <button class="touch-btn" data-touch="map" type="button">MAP</button>
           <button class="touch-btn" data-touch="phone" type="button">PHN</button>
           <button class="touch-btn" data-touch="career" type="button">STY</button>
+          <button class="touch-btn" data-touch="view" type="button">VIEW</button>
           <button class="touch-btn" data-touch="radio" type="button">FM</button>
         </div>
       </div>
@@ -927,6 +1034,24 @@
       </div>
     </div>
 
+    <div id="replay-overlay" class="replay-overlay hidden" role="region" aria-label="Stunt Highlight Replay">
+      <div class="replay-top">
+        <span class="replay-badge">● STUNT REPLAY</span>
+        <span id="replay-tag-label" class="replay-tag-label">HIGHLIGHT</span>
+        <span id="replay-time-label" class="replay-time-label tabular-nums">0.0s / 6.0s</span>
+      </div>
+      <div class="replay-bar">
+        <button id="replay-play-btn" class="shop-btn active" type="button">PAUSE</button>
+        <div class="replay-speed-group" role="group" aria-label="Playback speed">
+          <button class="shop-btn" type="button" data-replay-speed="0.25">0.25×</button>
+          <button class="shop-btn active" type="button" data-replay-speed="0.5">0.5×</button>
+          <button class="shop-btn" type="button" data-replay-speed="1">1×</button>
+        </div>
+        <input id="replay-scrubber" class="replay-scrubber" type="range" min="0" max="1000" value="0" aria-label="Replay timeline scrubber" />
+        <button id="replay-exit-btn" class="shop-btn" type="button">EXIT (ESC)</button>
+      </div>
+    </div>
+
     <div id="polaroid-gallery-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="polaroid-gallery-title">
       <div class="modal-card polaroid-gallery-card">
         <div class="polaroid-gallery-head">
@@ -935,6 +1060,7 @@
             <p id="polaroid-gallery-count" class="polaroid-gallery-count">0 / 18 prints</p>
           </div>
           <div class="polaroid-head-actions">
+            <button id="polaroid-postcard-export-btn" class="secondary-button" type="button">Export Postcard</button>
             <button id="polaroid-sort-btn" class="secondary-button" type="button">Sort: Newest</button>
             <button id="polaroid-slideshow-btn" class="secondary-button" type="button">Slideshow</button>
             <button id="polaroid-gallery-close" class="secondary-button" type="button">Close</button>
@@ -950,9 +1076,27 @@
           </div>
         </div>
         <div id="polaroid-gallery-filters" class="polaroid-gallery-filters" role="group" aria-label="Filter snapshots"></div>
+        <div id="postcard-badge-shelf" class="postcard-badge-shelf" aria-label="Postcard badges"></div>
         <p id="polaroid-gallery-empty" class="polaroid-gallery-empty">No prints yet — press P to frame a shot.</p>
         <div id="polaroid-gallery-grid" class="polaroid-gallery-grid"></div>
       </div>
+    </div>
+
+    <div id="jukebox-overlay" class="jukebox-overlay hidden" role="dialog" aria-label="1985 Cassette Deck Jukebox">
+      <div class="jukebox-head">
+        <div>
+          <strong class="jukebox-title">CASSETTE DECK 85</strong>
+          <span id="jukebox-track-label" class="jukebox-track-label">Neon Sunset Side A · 0:00</span>
+        </div>
+        <button id="jukebox-close-btn" class="shop-btn" type="button">CLOSE</button>
+      </div>
+      <div class="jukebox-controls">
+        <button id="jukebox-play-btn" class="shop-btn active" type="button">PLAY</button>
+        <button id="jukebox-next-btn" class="shop-btn" type="button">NEXT</button>
+        <button id="jukebox-shuffle-btn" class="shop-btn" type="button">SHUFFLE</button>
+        <button id="jukebox-repeat-btn" class="shop-btn active" type="button">REPEAT</button>
+      </div>
+      <div id="jukebox-tape-list" class="jukebox-tape-list"></div>
     </div>
   </body>
 </html>

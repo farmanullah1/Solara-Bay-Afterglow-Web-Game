@@ -36,11 +36,21 @@ export class AudioSystem {
 
     this.engineOsc = null;
     this.engineSubOsc = null;
+    this.engineHarmonicOsc = null;
+    this.engineFilter = null;
+    this.engineTurboOsc = null;
+    this.engineTurboGain = null;
     this.engineGain = null;
+    this._lastGear = 1;
+    this._shiftDropTimer = 0;
     this.sirenOsc1 = null;
     this.sirenOsc2 = null;
     this.sirenGain = null;
     this.sirenTone = 0;
+    this.sirenMode = 'wail';
+    this.rotorOsc = null;
+    this.rotorGain = null;
+    this.rotorPhase = 0;
     this.lastEngineSpeed = 0;
     this.lastEnginePitch = 110;
     this.screechOsc = null;
@@ -73,6 +83,7 @@ export class AudioSystem {
     if (this.paused) {
       this.stopEngine();
       this.setSiren(false);
+      this.setChopperRotor(false);
       this.setTireScreech(false);
     }
   }
@@ -113,8 +124,8 @@ export class AudioSystem {
     return this.vehicleMuted;
   }
 
-  // Engine sound: pitch scales with normalized RPM and vehicle class pitchScale
-  setEngine(speed, active, rpm = null, pitchScale = 1.0) {
+  // Engine sound: multi-harmonic pitch scales with normalized RPM, gear shift drop, and turbo level
+  setEngine(speed, active, rpm = null, pitchScale = 1.0, opts = {}) {
     if (!this.enabled || this.paused || !ctx || !ensureStarted()) return;
 
     if (!this.engineOsc) {
@@ -122,30 +133,70 @@ export class AudioSystem {
       this.engineOsc.type = 'sawtooth';
       this.engineSubOsc = ctx.createOscillator();
       this.engineSubOsc.type = 'triangle';
+      this.engineHarmonicOsc = ctx.createOscillator();
+      this.engineHarmonicOsc.type = 'sawtooth';
       this.engineGain = ctx.createGain();
       this.engineGain.gain.value = 0;
-      this.engineOsc.connect(this.engineGain);
-      this.engineSubOsc.connect(this.engineGain);
+
+      if (typeof ctx.createBiquadFilter === 'function') {
+        this.engineFilter = ctx.createBiquadFilter();
+        this.engineFilter.type = 'lowpass';
+        this.engineFilter.frequency.value = 620;
+        this.engineFilter.Q.value = 1.8;
+        this.engineOsc.connect(this.engineFilter);
+        this.engineSubOsc.connect(this.engineFilter);
+        this.engineHarmonicOsc.connect(this.engineFilter);
+        this.engineFilter.connect(this.engineGain);
+      } else {
+        this.engineOsc.connect(this.engineGain);
+        this.engineSubOsc.connect(this.engineGain);
+        this.engineHarmonicOsc.connect(this.engineGain);
+      }
+
+      this.engineTurboOsc = ctx.createOscillator();
+      this.engineTurboOsc.type = 'sine';
+      this.engineTurboGain = ctx.createGain();
+      this.engineTurboGain.gain.value = 0;
+      this.engineTurboOsc.connect(this.engineTurboGain);
+      this.engineTurboGain.connect(this._getVehicleOut());
+
       this.engineGain.connect(this._getVehicleOut());
       this.engineOsc.start();
       this.engineSubOsc.start();
+      this.engineHarmonicOsc.start();
+      this.engineTurboOsc.start();
     }
 
-    const normRpm = rpm !== null && Number.isFinite(rpm)
-      ? Math.max(0.08, Math.min(1.0, rpm))
-      : Math.min(1.0, Math.abs(speed) / 42);
+    const gear = Number(opts?.gear) || Math.max(1, Math.min(6, 1 + Math.floor(Math.abs(speed) / 9)));
+    if (gear > this._lastGear) this._shiftDropTimer = 0.14;
+    this._lastGear = gear;
+    if (this._shiftDropTimer > 0) this._shiftDropTimer = Math.max(0, this._shiftDropTimer - 0.016);
 
-    if (active && (Math.abs(speed) > 0.25 || normRpm > 0.1)) {
-      const base = 68 * (pitchScale || 1.0);
-      const pitch = base + normRpm * 175 * (pitchScale || 1.0) + Math.abs(speed) * 1.4;
-      this.lastEnginePitch = pitch;
-      this.engineOsc.frequency.setTargetAtTime(pitch, ctx.currentTime || 0, 0.05);
-      this.engineSubOsc.frequency.setTargetAtTime(pitch * 0.5, ctx.currentTime || 0, 0.05);
-      const targetGain = 0.028 + normRpm * 0.11;
-      this.engineGain.gain.setTargetAtTime(Math.min(0.16, targetGain), ctx.currentTime || 0, 0.05);
+    const h = computeEngineHarmonics({
+      speed,
+      rpm,
+      gear,
+      pitchScale,
+      boosting: Boolean(opts?.boosting),
+      turboLevel: Number(opts?.turboLevel) || 0,
+      shiftDrop: this._shiftDropTimer > 0 ? this._shiftDropTimer / 0.14 : 0,
+    });
+
+    const now = ctx.currentTime || 0;
+    if (active && (Math.abs(speed) > 0.25 || (rpm !== null && rpm > 0.1))) {
+      this.lastEngineSpeed = Math.abs(speed);
+      this.lastEnginePitch = h.fundamentalHz;
+      this.engineOsc.frequency.setTargetAtTime(h.fundamentalHz, now, 0.045);
+      this.engineSubOsc.frequency.setTargetAtTime(h.subHz, now, 0.045);
+      this.engineHarmonicOsc?.frequency?.setTargetAtTime?.(h.harmonicHz, now, 0.045);
+      this.engineFilter?.frequency?.setTargetAtTime?.(h.filterCutoffHz, now, 0.05);
+      this.engineGain.gain.setTargetAtTime(h.gain, now, 0.045);
+      this.engineTurboOsc?.frequency?.setTargetAtTime?.(h.turboWhineHz, now, 0.05);
+      this.engineTurboGain?.gain?.setTargetAtTime?.(h.turboGain, now, 0.05);
     } else {
       this.lastEnginePitch = 0;
-      this.engineGain.gain.setTargetAtTime(0, ctx.currentTime || 0, 0.1);
+      this.engineGain.gain.setTargetAtTime(0, now, 0.1);
+      this.engineTurboGain?.gain?.setTargetAtTime?.(0, now, 0.1);
     }
   }
 
@@ -153,9 +204,12 @@ export class AudioSystem {
     if (this.engineGain && ctx) {
       this.engineGain.gain.setTargetAtTime(0, ctx.currentTime || 0, 0.1);
     }
+    if (this.engineTurboGain && ctx) {
+      this.engineTurboGain.gain.setTargetAtTime(0, ctx.currentTime || 0, 0.08);
+    }
   }
 
-  // Siren sound: alternating high/low tones
+  // Siren sound: alternating high/low tones with Doppler & distance-based wail/yelp
   setSiren(active) {
     if (!this.enabled || !ctx) return;
     if (active && (this.paused || !ensureStarted())) return;
@@ -165,7 +219,7 @@ export class AudioSystem {
         this.sirenOsc1 = ctx.createOscillator();
         this.sirenOsc1.type = 'square';
         this.sirenOsc2 = ctx.createOscillator();
-        this.sirenOsc2.type = 'square';
+        this.sirenOsc2.type = 'sawtooth';
         this.sirenGain = ctx.createGain();
         this.sirenGain.gain.value = 0;
         this.sirenOsc1.connect(this.sirenGain);
@@ -174,25 +228,89 @@ export class AudioSystem {
         this.sirenOsc1.start();
         this.sirenOsc2.start();
       }
-      this.sirenGain.gain.setTargetAtTime(0.075, ctx.currentTime || 0, 0.05);
+      this.sirenGain.gain.setTargetAtTime(0.068, ctx.currentTime || 0, 0.05);
     } else if (this.sirenGain) {
       this.sirenGain.gain.setTargetAtTime(0, ctx.currentTime || 0, 0.1);
     }
   }
 
-  updateSiren(dt) {
+  updateSiren(dt, opts = {}) {
     if (!this.enabled || this.paused || !ctx || !this.sirenOsc1 || !this.sirenGain) return;
-    if (this.sirenGain.gain.value < 0.01) return;
+    if (this.sirenGain.gain.value < 0.005) return;
 
     const now = ctx.currentTime || 0;
     this.sirenTone += dt;
-    if (this.sirenTone > 0.35) {
-      this.sirenTone = 0;
-      const f1 = this.sirenOsc1.frequency.value === 800 ? 600 : 800;
-      const f2 = this.sirenOsc2.frequency.value === 600 ? 800 : 600;
-      this.sirenOsc1.frequency.setTargetAtTime(f1, now, 0.02);
-      this.sirenOsc2.frequency.setTargetAtTime(f2, now, 0.02);
+    const doppler = computeSirenDoppler({
+      distance: opts?.distance ?? 24,
+      closingSpeed: opts?.closingSpeed ?? 0,
+      wantedLevel: opts?.wantedLevel ?? 1,
+      timeSec: this.sirenTone,
+    });
+    this.sirenMode = doppler.mode;
+    this.sirenOsc1.frequency.setTargetAtTime(doppler.freqHz, now, 0.025);
+    this.sirenOsc2.frequency.setTargetAtTime(doppler.freqHz * 1.18, now, 0.025);
+    this.sirenGain.gain.setTargetAtTime(doppler.gain, now, 0.06);
+  }
+
+  setChopperRotor(active, distance = 35) {
+    if (!this.enabled || !ctx) return;
+    if (active && (this.paused || !ensureStarted())) return;
+    if (active) {
+      if (!this.rotorOsc) {
+        this.rotorOsc = ctx.createOscillator();
+        this.rotorOsc.type = 'triangle';
+        this.rotorOsc.frequency.value = 34;
+        this.rotorGain = ctx.createGain();
+        this.rotorGain.gain.value = 0;
+        this.rotorOsc.connect(this.rotorGain);
+        this.rotorGain.connect(this._getVehicleOut());
+        this.rotorOsc.start();
+      }
+      const distNorm = Math.max(0.15, Math.min(1, 1 - Number(distance) / 95));
+      this._rotorBaseGain = 0.022 + distNorm * 0.055;
+    } else if (this.rotorGain) {
+      this._rotorBaseGain = 0;
+      this.rotorGain.gain.setTargetAtTime(0, ctx.currentTime || 0, 0.14);
     }
+  }
+
+  updateChopperRotor(dt) {
+    if (!this.enabled || this.paused || !ctx || !this.rotorOsc || !this.rotorGain) return;
+    if (!this._rotorBaseGain) return;
+    this.rotorPhase += dt * 11.5;
+    const chop = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(this.rotorPhase), 2);
+    const now = ctx.currentTime || 0;
+    this.rotorOsc.frequency.setTargetAtTime(29 + chop * 11, now, 0.02);
+    this.rotorGain.gain.setTargetAtTime(this._rotorBaseGain * chop, now, 0.025);
+  }
+
+  playModRev() {
+    if (!this.enabled || this.paused || !ctx || !ensureStarted()) return;
+    const now = ctx.currentTime || 0;
+    const out = this._getVehicleOut();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(92, now);
+    osc.frequency.exponentialRampToValueAtTime(260, now + 0.16);
+    osc.frequency.exponentialRampToValueAtTime(118, now + 0.38);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.075, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    if (typeof ctx.createBiquadFilter === 'function') {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(420, now);
+      lp.frequency.exponentialRampToValueAtTime(1250, now + 0.16);
+      lp.frequency.exponentialRampToValueAtTime(460, now + 0.38);
+      osc.connect(lp);
+      lp.connect(gain);
+    } else {
+      osc.connect(gain);
+    }
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.44);
   }
 
   // Collision sound: noise burst via buffer (routed via vehicleBus)
@@ -365,6 +483,7 @@ export class AudioSystem {
     if (!this.enabled) {
       this.stopEngine();
       this.setSiren(false);
+      this.setChopperRotor(false);
       this.setTireScreech(false);
       this.stopAmbientSoundscape();
     }
@@ -473,6 +592,64 @@ export class AudioSystem {
   }
 }
 
+export function computeEngineHarmonics({
+  speed = 0,
+  rpm = null,
+  gear = 1,
+  pitchScale = 1.0,
+  boosting = false,
+  turboLevel = 0,
+  shiftDrop = 0,
+} = {}) {
+  const absSpd = Math.abs(Number(speed) || 0);
+  const scale = Number(pitchScale) || 1.0;
+  const g = Math.max(1, Math.min(6, Math.round(Number(gear) || 1)));
+  const normRpm = rpm !== null && Number.isFinite(rpm)
+    ? Math.max(0.08, Math.min(1.0, Number(rpm)))
+    : Math.min(1.0, absSpd / 42);
+  const drop = Math.max(0, Math.min(1, Number(shiftDrop) || 0));
+  const boostAdd = boosting ? 28 : 0;
+  const base = 66 * scale;
+  const fundamentalHz = Math.max(
+    42,
+    (base + normRpm * 168 * scale + absSpd * 1.15 + g * 4.5 + boostAdd) * (1 - drop * 0.16),
+  );
+  const turboActive = Math.max(0, Math.min(3, Number(turboLevel) || 0));
+  return {
+    fundamentalHz: Number(fundamentalHz.toFixed(2)),
+    subHz: Number((fundamentalHz * 0.5).toFixed(2)),
+    harmonicHz: Number((fundamentalHz * 1.498).toFixed(2)),
+    filterCutoffHz: Number((340 + normRpm * 980 + (boosting ? 320 : 0) + turboActive * 95).toFixed(1)),
+    gain: Number(Math.min(0.165, 0.028 + normRpm * 0.105 + (boosting ? 0.025 : 0)).toFixed(4)),
+    shiftDrop: drop,
+    turboWhineHz: Number((620 + normRpm * 1450 + turboActive * 180 + (boosting ? 380 : 0)).toFixed(1)),
+    turboGain: turboActive > 0 || boosting
+      ? Number(Math.min(0.036, (0.008 * turboActive + (boosting ? 0.014 : 0)) * normRpm).toFixed(4))
+      : 0,
+  };
+}
+
+export function computeSirenDoppler({ distance = 24, closingSpeed = 0, wantedLevel = 1, timeSec = 0 } = {}) {
+  const dist = Math.max(2, Number(distance) || 24);
+  const level = Math.max(0, Math.min(5, Math.round(Number(wantedLevel) || 0)));
+  if (level <= 0) return { mode: 'off', freqHz: 0, gain: 0, cycleHz: 0 };
+  const closeYelp = dist < 24 || level >= 4;
+  const mode = closeYelp ? 'yelp' : 'wail';
+  const cycleHz = closeYelp ? 3.2 : 0.72;
+  const wave = 0.5 + 0.5 * Math.sin(Number(timeSec) * Math.PI * 2 * cycleHz);
+  const baseFreq = closeYelp ? 680 + wave * 420 : 580 + wave * 340;
+  // Classic simplified acoustic Doppler shift clamped safely
+  const clampedClosing = Math.max(-45, Math.min(45, Number(closingSpeed) || 0));
+  const dopplerFactor = Math.max(0.86, Math.min(1.16, 340 / (340 - clampedClosing)));
+  const distAtten = Math.max(0.14, Math.min(1, 1 - Math.max(0, dist - 8) / 85));
+  return {
+    mode,
+    freqHz: Number((baseFreq * dopplerFactor).toFixed(1)),
+    gain: Number((0.02 + distAtten * 0.056).toFixed(4)),
+    cycleHz,
+  };
+}
+
 export function computeAmbientMix({ district = '', wetness = 0, dayFactor = 0.5, wantedLevel = 0, speedRatio = 0 } = {}) {
   const name = String(district || '').toUpperCase();
   const coastal = name.includes('MARINA') || name.includes('OCEAN') || name.includes('CORAL') || name.includes('BEACH');
@@ -487,6 +664,7 @@ export function computeAmbientMix({ district = '', wetness = 0, dayFactor = 0.5,
     surf: Math.min(1, (coastal ? 0.72 : 0.16) + wet * 0.32),
     crickets: Math.min(1, (bayou ? 0.85 : 0.12) * (0.4 + nightWeight * 0.75) * (1 - wet * 0.5)),
     distantSirens: Math.min(1, (city ? 0.35 : 0.1) * (0.35 + nightWeight * 0.65) + (heat > 0 ? 0.45 : 0)),
+    cityHum: Math.min(1, (city ? 0.65 : 0.22) * (0.45 + nightWeight * 0.45) + spd * 0.12),
     pursuitPulse: heat > 0 ? Math.min(1, 0.25 + heat * 0.15 + spd * 0.12) : 0,
   };
 }

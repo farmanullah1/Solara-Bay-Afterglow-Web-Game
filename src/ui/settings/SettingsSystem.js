@@ -7,6 +7,74 @@ import { BRAND } from '../../data/brand.js';
 export const SETTINGS_STORAGE_KEY = 'solara-bay-settings-v2';
 export const SAFE_MODE_STORAGE_KEY = 'solara-bay-safe-mode-v1';
 
+export const WORLD_REALISM_TOGGLE_KEYS = Object.freeze([
+  'fuelEnabled',
+  'smokeDamageEnabled',
+  'autoPromptsEnabled',
+  'trafficSignalsEnabled',
+  'stormPowerFlickerEnabled',
+  'windSwayEnabled',
+  'storefrontPropsEnabled',
+  'safehousePhotoWallEnabled',
+  'hydroplaningEnabled',
+  'headlightsAutoEnabled',
+  'coastalLifeEnabled',
+  'jukeboxAutoPlayEnabled',
+  'pinkSlipHardMode',
+  'dinerBuffsEnabled',
+]);
+
+export const REALISM_PRESETS = Object.freeze({
+  arcade: Object.freeze({
+    fuelEnabled: false,
+    smokeDamageEnabled: false,
+    autoPromptsEnabled: true,
+    trafficSignalsEnabled: true,
+    stormPowerFlickerEnabled: true,
+    windSwayEnabled: true,
+    storefrontPropsEnabled: true,
+    safehousePhotoWallEnabled: true,
+    hydroplaningEnabled: false,
+    headlightsAutoEnabled: true,
+    coastalLifeEnabled: true,
+    jukeboxAutoPlayEnabled: false,
+    pinkSlipHardMode: false,
+    dinerBuffsEnabled: true,
+  }),
+  balanced: Object.freeze({
+    fuelEnabled: true,
+    smokeDamageEnabled: true,
+    autoPromptsEnabled: true,
+    trafficSignalsEnabled: true,
+    stormPowerFlickerEnabled: true,
+    windSwayEnabled: true,
+    storefrontPropsEnabled: true,
+    safehousePhotoWallEnabled: true,
+    hydroplaningEnabled: true,
+    headlightsAutoEnabled: true,
+    coastalLifeEnabled: true,
+    jukeboxAutoPlayEnabled: false,
+    pinkSlipHardMode: false,
+    dinerBuffsEnabled: true,
+  }),
+  sim: Object.freeze({
+    fuelEnabled: true,
+    smokeDamageEnabled: true,
+    autoPromptsEnabled: false,
+    trafficSignalsEnabled: true,
+    stormPowerFlickerEnabled: true,
+    windSwayEnabled: true,
+    storefrontPropsEnabled: true,
+    safehousePhotoWallEnabled: true,
+    hydroplaningEnabled: true,
+    headlightsAutoEnabled: false,
+    coastalLifeEnabled: true,
+    jukeboxAutoPlayEnabled: true,
+    pinkSlipHardMode: true,
+    dinerBuffsEnabled: true,
+  }),
+});
+
 export const CONTROLS_CARD_DEFS = Object.freeze([
   { action: 'move_forward', label: 'Move', keyFallback: 'W/A/S/D', gamepad: 'L-Stick' },
   { action: 'interact', label: 'Interact', keyFallback: 'E', gamepad: 'X / Square' },
@@ -175,6 +243,9 @@ export class SettingsSystem {
       crosshairStyle: 'cross',
       speedUnit: 'kmh',
       waypoints3dEnabled: true,
+      realismPreset: 'balanced',
+      hydroplaningStrength: 55,
+      ...REALISM_PRESETS.balanced,
     };
     this._listeningAction = null;
     this.activeTab = 'graphics';
@@ -232,7 +303,7 @@ export class SettingsSystem {
   }
 
   setActiveTab(tabId = 'graphics') {
-    const valid = tabId === 'audio' || tabId === 'controls' || tabId === 'save' ? tabId : 'graphics';
+    const valid = tabId === 'audio' || tabId === 'controls' || tabId === 'realism' || tabId === 'save' ? tabId : 'graphics';
     this.activeTab = valid;
     const panel = this.panel || (typeof document !== 'undefined' ? document.getElementById('settings-screen') : null);
     if (!panel || typeof panel.querySelectorAll !== 'function') return valid;
@@ -247,6 +318,43 @@ export class SettingsSystem {
     return valid;
   }
 
+  applyRealismPreset(presetId, { persist = true } = {}) {
+    const key = Object.prototype.hasOwnProperty.call(REALISM_PRESETS, presetId) ? presetId : 'balanced';
+    this.settings.realismPreset = key;
+    Object.assign(this.settings, REALISM_PRESETS[key]);
+    this._syncRealismUI();
+    this._applyRealism();
+    if (persist) this.save();
+    return key;
+  }
+
+  _syncRealismUI() {
+    const panel = this.panel || (typeof document !== 'undefined' ? document.getElementById('settings-screen') : null);
+    if (!panel || typeof panel.querySelectorAll !== 'function') return;
+    for (const btn of panel.querySelectorAll('[data-realism-preset]')) {
+      const active = btn.dataset.realismPreset === (this.settings.realismPreset || 'balanced');
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    for (const input of panel.querySelectorAll('[data-realism-toggle]')) {
+      const key = input.dataset.realismToggle;
+      if (key && WORLD_REALISM_TOGGLE_KEYS.includes(key)) {
+        input.checked = Boolean(this.settings[key]);
+      }
+    }
+    const hydroSlider = panel.querySelector('#slider-hydroplaning-strength');
+    if (hydroSlider) hydroSlider.value = String(this.settings.hydroplaningStrength ?? 55);
+    const hydroVal = panel.querySelector('#setting-hydroplaning-strength');
+    if (hydroVal) hydroVal.textContent = `${this.settings.hydroplaningStrength ?? 55}%`;
+  }
+
+  _applyRealism() {
+    this.app?.applyRealismSettings?.(this.settings);
+    this.app?.worldBuilder?.getLivingCityDetails?.()?.setSettings?.(this.settings);
+    this.app?.worldBuilder?.getCoastalBoardwalkLife?.()?.setSettings?.(this.settings);
+    this.app?.fuelSystem?.setEnabled?.(Boolean(this.settings.fuelEnabled), Boolean(this.settings.smokeDamageEnabled));
+  }
+
   _bindUI() {
     const on = (el, evt, handler) => {
       if (el) el.addEventListener(evt, handler);
@@ -256,6 +364,27 @@ export class SettingsSystem {
       for (const tabBtn of this.panel.querySelectorAll('[data-settings-tab-btn]')) {
         on(tabBtn, 'click', () => this.setActiveTab(tabBtn.dataset.settingsTabBtn));
       }
+      for (const presetBtn of this.panel.querySelectorAll('[data-realism-preset]')) {
+        on(presetBtn, 'click', () => this.applyRealismPreset(presetBtn.dataset.realismPreset, { persist: true }));
+      }
+      for (const toggleEl of this.panel.querySelectorAll('[data-realism-toggle]')) {
+        on(toggleEl, 'change', (e) => {
+          const key = toggleEl.dataset.realismToggle;
+          if (!key || !WORLD_REALISM_TOGGLE_KEYS.includes(key)) return;
+          this.settings[key] = Boolean(e.target.checked);
+          this.settings.realismPreset = 'custom';
+          this._syncRealismUI();
+          this._applyRealism();
+          this.save();
+        });
+      }
+      const hydroSlider = this.panel.querySelector('#slider-hydroplaning-strength');
+      on(hydroSlider, 'input', (e) => {
+        this.settings.hydroplaningStrength = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+        this._syncRealismUI();
+        this._applyRealism();
+        this.save();
+      });
       this.setActiveTab(this.activeTab);
     }
 
@@ -789,6 +918,7 @@ export class SettingsSystem {
     }
     this.updateGamepadStatus();
     this.renderKeybindings();
+    this._syncRealismUI();
   }
 
   _downloadJson(filename, obj) {
@@ -872,6 +1002,7 @@ export class SettingsSystem {
     this._applyVisualMood();
     this._applyAdaptiveScaling();
     this._applyHudCustomization();
+    this._applyRealism();
   }
 
   _applyAdaptiveScaling() {

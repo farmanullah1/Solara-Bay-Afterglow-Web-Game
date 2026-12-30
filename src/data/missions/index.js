@@ -13,6 +13,7 @@ export const missions = {
   'mission.escort-protect': import('./escort-protect.js').then(m => m.escortProtect),
   'mission.city-race': import('./city-race.js').then(m => m.cityRace),
   'mission.heat-escape': import('./heat-escape.js').then(m => m.heatEscape),
+  'mission.syndicate-showdown': import('./syndicate-showdown.js').then(m => m.syndicateShowdown),
 };
 
 export async function getMission(id) {

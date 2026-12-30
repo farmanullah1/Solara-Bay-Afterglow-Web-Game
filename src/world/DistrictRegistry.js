@@ -217,6 +217,24 @@ export const INTERIOR_ENTRANCES = [
     radius: 5.5,
     color: 0xffb347,
   },
+  {
+    id: 'interior.pier-arcade',
+    name: 'Mirage Pier Arcade',
+    pos: [-112, 0, -28],
+    exitPos: [-107.2, 0, -28],
+    exitYaw: Math.PI / 2,
+    radius: 5.5,
+    color: 0x5eead4,
+  },
+  {
+    id: 'interior.coral-diner',
+    name: 'Coral Star 1985 Diner',
+    pos: [-22, 0, -34],
+    exitPos: [-22, 0, -29.2],
+    exitYaw: 0,
+    radius: 5.5,
+    color: 0xff3fa4,
+  },
 ];
 
 export function getDistrictDefinition(x, z) {

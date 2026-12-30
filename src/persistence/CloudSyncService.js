@@ -213,6 +213,112 @@ export class CloudSyncService {
       return { ok: false, improved: false };
     }
   }
+
+  async uploadGhostReplay(boardId, ghostData = {}) {
+    const st = await ensureFirebase();
+    if (!st.available || !st.db || !st.auth?.currentUser) {
+      throw new Error('Sign in with Google to share ghost replays.');
+    }
+    const now = Date.now();
+    if (now - this._lastWriteMs < 1000) {
+      throw new Error('Please wait a moment before sharing again.');
+    }
+    this._lastWriteMs = now;
+
+    const id = sanitizeGhostBoardId(boardId);
+    const totalSec = Number(ghostData.totalSec);
+    const sampleRateHz = Math.max(4, Math.min(12, Math.round(Number(ghostData.sampleRateHz) || 8)));
+    const encodedPath = String(ghostData.encodedPath || '').trim();
+    if (!Number.isFinite(totalSec) || totalSec < 3 || totalSec > 600) {
+      throw new Error('Invalid ghost run time.');
+    }
+    if (!encodedPath || encodedPath.length > 12000 || !/^[0-9,\-|]+$/.test(encodedPath)) {
+      throw new Error('Invalid ghost replay path.');
+    }
+
+    const uid = st.auth.currentUser.uid;
+    const path = `ghosts/${id}/entries/${uid}`;
+    const fs = await import('firebase/firestore');
+    const ref = fs.doc(st.db, 'ghosts', id, 'entries', uid);
+
+    try {
+      const snap = await fs.getDoc(ref);
+      const cleanName = sanitizeDisplayName(ghostData.displayName || st.auth.currentUser.displayName || 'MAKO');
+      const cleanVehicle = sanitizeVehicleLabel(ghostData.vehicleLabel || 'GT COUPE');
+      const roundedTime = Number(totalSec.toFixed(2));
+      if (snap.exists()) {
+        const prev = Number(snap.data()?.totalSec);
+        if (Number.isFinite(prev) && roundedTime >= prev) {
+          return { ok: true, improved: false, totalSec: prev };
+        }
+        await fs.updateDoc(ref, {
+          displayName: cleanName,
+          vehicleLabel: cleanVehicle,
+          totalSec: roundedTime,
+          sampleRateHz,
+          encodedPath,
+          updatedAt: fs.serverTimestamp(),
+        });
+      } else {
+        await fs.setDoc(ref, {
+          ownerId: uid,
+          boardId: id,
+          displayName: cleanName,
+          vehicleLabel: cleanVehicle,
+          totalSec: roundedTime,
+          sampleRateHz,
+          encodedPath,
+          createdAt: fs.serverTimestamp(),
+          updatedAt: fs.serverTimestamp(),
+        });
+      }
+      return { ok: true, improved: true, totalSec: roundedTime };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+      return { ok: false, improved: false };
+    }
+  }
+
+  async listGhostBoard(boardId, limitCount = 10) {
+    const st = await ensureFirebase();
+    if (!st.available || !st.db) return [];
+    const id = sanitizeGhostBoardId(boardId);
+    const capped = Math.max(1, Math.min(25, Math.floor(Number(limitCount) || 10)));
+    const path = `ghosts/${id}/entries`;
+    const fs = await import('firebase/firestore');
+    try {
+      const q = fs.query(
+        fs.collection(st.db, 'ghosts', id, 'entries'),
+        fs.where('boardId', '==', id),
+        fs.orderBy('totalSec', 'asc'),
+        fs.limit(capped),
+      );
+      const snap = await fs.getDocs(q);
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, path);
+      return [];
+    }
+  }
+
+  async fetchGhostReplay(boardId, userId) {
+    const st = await ensureFirebase();
+    if (!st.available || !st.db || !userId) return null;
+    const id = sanitizeGhostBoardId(boardId);
+    const path = `ghosts/${id}/entries/${userId}`;
+    const fs = await import('firebase/firestore');
+    try {
+      const snap = await fs.getDoc(fs.doc(st.db, 'ghosts', id, 'entries', userId));
+      return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, path);
+      return null;
+    }
+  }
+}
+
+export function sanitizeGhostBoardId(boardId) {
+  return boardId === 'street-races' ? 'street-races' : 'dyno-quarter-mile';
 }
 
 function existingSnapSafeOp(err) {

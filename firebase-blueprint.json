@@ -67,7 +67,7 @@
         "boardId": {
           "type": "string",
           "description": "Leaderboard identifier matching parent path boardId.",
-          "enum": ["dyno-quarter-mile", "career-earnings", "stunt-master", "drift-king"]
+          "enum": ["dyno-quarter-mile", "career-earnings", "stunt-master", "drift-king", "speed-traps", "street-races", "vault-heist"]
         },
         "displayName": {
           "type": "string",
@@ -98,6 +98,64 @@
         }
       },
       "required": ["ownerId", "boardId", "displayName", "score", "vehicleOrStyle", "createdAt", "updatedAt"]
+    },
+    "GhostReplay": {
+      "title": "GhostReplay",
+      "description": "Compact quantized time-trial ghost replay (zero PII, max 12 KB path string) readable publicly and writable only by its verified owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "boardId": {
+          "type": "string",
+          "description": "Time-trial board identifier matching parent path.",
+          "enum": ["dyno-quarter-mile", "street-races"]
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Short public handle (no email or phone).",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-\\. ]+$"
+        },
+        "vehicleLabel": {
+          "type": "string",
+          "description": "Vehicle name used for the run.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "totalSec": {
+          "type": "number",
+          "description": "Completed run duration in seconds (3 to 600)."
+        },
+        "sampleRateHz": {
+          "type": "number",
+          "description": "Fixed sampling frequency (4 to 12 Hz)."
+        },
+        "encodedPath": {
+          "type": "string",
+          "description": "Compact quantized path string x,z,yaw|...",
+          "minLength": 1,
+          "maxLength": 12000,
+          "pattern": "^[0-9,\\-|]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when ghost record was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when ghost PB was updated."
+        }
+      },
+      "required": ["ownerId", "boardId", "displayName", "vehicleLabel", "totalSec", "sampleRateHz", "encodedPath", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -108,6 +166,10 @@
     "/leaderboards/{boardId}/entries/{userId}": {
       "schema": { "$ref": "#/entities/LeaderboardEntry" },
       "description": "Publicly readable top-25 global leaderboards, writable only by each entry's verified owner."
+    },
+    "/ghosts/{boardId}/entries/{userId}": {
+      "schema": { "$ref": "#/entities/GhostReplay" },
+      "description": "Publicly readable compact time-trial ghost replays, writable only by each entry's verified owner."
     }
   }
 }

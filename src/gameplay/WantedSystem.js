@@ -413,6 +413,23 @@ export class WantedSystem {
     const names = ['CLEAN', 'HEAT 1', 'HEAT 2', 'HEAT 3', 'HEAT 4', 'HEAT 5'];
     return names[clamp(this.level, 0, 5)];
   }
+
+  getTacticalResponse(levelOverride = null) {
+    const lv = clamp(Math.round(levelOverride ?? this.level), 0, 5);
+    const profile = DISPATCH_PROFILES[lv] || DISPATCH_PROFILES[0];
+    const tactics = ['standby', 'patrol', 'box-in', 'pit-maneuver', 'spike-blockade', 'swat-air-support'];
+    return {
+      level: lv,
+      tactic: tactics[lv],
+      units: profile.units,
+      speedScale: profile.speedScale,
+      roadblocks: profile.roadblocks,
+      spikeStrips: lv >= 4,
+      airSupport: lv >= 5,
+      aggressionMult: Number((1 + lv * 0.14).toFixed(2)),
+      label: profile.label,
+    };
+  }
 }
 
 export const wantedSystem = new WantedSystem();

@@ -2146,7 +2146,9 @@ export class VehicleController {
     forwardSpeed *= Math.exp(-drag * safeDt);
     forwardSpeed = clamp(forwardSpeed, this.def.reverseMax, this.def.maxSpeed * boostMult);
 
-    const baseGrip = (handbrake ? (susp.driftGrip || 2.1) : (susp.lateralGrip || 8.0)) * computeWetGripScale(wetness);
+    const baseGrip = (handbrake ? (susp.driftGrip || 2.1) : (susp.lateralGrip || 8.0))
+      * computeWetGripScale(wetness)
+      * clamp(Number.isFinite(this._extraGripMult) ? this._extraGripMult : 1.0, 0.35, 1.25);
     lateralSpeed *= Math.exp(-baseGrip * safeDt);
 
     this.state.steer = lerp(this.state.steer, steerInput, expBlend(this.def.steerRate * 1.4, safeDt));

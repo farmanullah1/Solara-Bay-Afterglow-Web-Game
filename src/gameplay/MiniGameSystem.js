@@ -31,7 +31,34 @@ export const MINIGAME_DEFS = Object.freeze({
     cost: 0,
     baseReward: 450,
   },
+  'dice-85': {
+    id: 'dice-85',
+    title: 'MIRAGE DICE 85',
+    subtitle: 'Pick Under 7 (2×), Lucky 7 (5×), or Over 7 (2×) · Roll Twin Dice',
+    cost: 0,
+    baseReward: 500,
+  },
+  'ring-toss-85': {
+    id: 'ring-toss-85',
+    title: 'RING TOSS 85 · PIER BOOTH',
+    subtitle: 'Time Your Ring Toss Onto Neon Bottles · Gold Center = 3× Tickets',
+    cost: 20,
+    baseReward: 250,
+  },
+  'claw-catch-85': {
+    id: 'claw-catch-85',
+    title: 'CLAW CATCH 85 · ARCADE BOOTH',
+    subtitle: 'Move the Gantry & Drop the Claw · Grab Neon Plushies for Tickets',
+    cost: 15,
+    baseReward: 200,
+  },
 });
+
+export const CARNIVAL_PRIZES = Object.freeze([
+  { id: 'prize.cash-600', label: '$600 Cash Bundle', costTickets: 120, kind: 'cash', amount: 600 },
+  { id: 'prize.gold-foil', label: 'Gold Foil Paint Voucher', costTickets: 260, kind: 'paint', value: 'gold-foil' },
+  { id: 'prize.free-tune', label: 'Free Mod Bay Tune Voucher', costTickets: 180, kind: 'tune', value: 'stage-voucher' },
+]);
 
 export function shouldPauseForMiniGame(state) {
   return Boolean(state && state.activeGame !== null && state.activeGame !== undefined);
@@ -48,6 +75,10 @@ export class MiniGameSystem {
       rangeBestScore: 0,
       rcBestTime: null,
       blackjackProfit: 0,
+      diceProfit: 0,
+      tickets: 0,
+      unlockedPrizes: [],
+      clawGrabs: 0,
       plays: 0,
     };
 
@@ -134,6 +165,18 @@ export class MiniGameSystem {
   _syncBlackjackControls() {
     const host = this._bjControlsEl;
     if (!host) return;
+    if (this.activeGame === 'dice-85' && this._state) {
+      this._syncDiceControls();
+      return;
+    }
+    if (this.activeGame === 'ring-toss-85' && this._state) {
+      this._syncRingTossControls();
+      return;
+    }
+    if (this.activeGame === 'claw-catch-85' && this._state) {
+      this._syncClawControls();
+      return;
+    }
     if (this.activeGame !== 'blackjack' || !this._state?.engine) {
       host.classList.add('hidden');
       host.innerHTML = '';
@@ -355,7 +398,296 @@ export class MiniGameSystem {
         score: this.records.blackjackProfit || 0,
         engine: new BlackjackEngine(50),
       };
+    } else if (gameId === 'dice-85') {
+      this._state = {
+        score: this.records.diceProfit || 0,
+        stake: 50,
+        dieA: 3,
+        dieB: 4,
+        lastPick: null,
+        lastNet: 0,
+        lastMsg: 'Choose a stake and call Under 7, Lucky 7, or Over 7',
+      };
+    } else if (gameId === 'ring-toss-85') {
+      this._state = {
+        score: this.records.tickets || 0,
+        ringsLeft: 5,
+        streak: 0,
+        aimPhase: 0,
+        power: 0.65,
+        lastRingX: 320,
+        lastRingY: 185,
+        lastResult: 'Align aim and toss at the glowing gold bottle!',
+      };
+    } else if (gameId === 'claw-catch-85') {
+      this._state = {
+        score: this.records.tickets || 0,
+        clawX: 320,
+        clawDir: 1,
+        triesLeft: 3,
+        lastMsg: 'Press Drop Claw when aligned with a glowing plushie!',
+        prizes: [
+          { x: 160, label: 'FLAMINGO', tickets: 45, rarity: 'common', color: '#ff3fa4' },
+          { x: 320, label: 'GOLD SHARK', tickets: 120, rarity: 'rare', color: '#fde047' },
+          { x: 480, label: 'TURBO PALM', tickets: 65, rarity: 'uncommon', color: '#34d399' },
+        ],
+      };
     }
+  }
+
+  _syncDiceControls() {
+    const host = this._bjControlsEl;
+    if (!host || this.activeGame !== 'dice-85' || !this._state) return;
+    const st = this._state;
+    const cash = this.app?.economy ? this.app.economy.getCash() : 9999;
+    host.classList.remove('hidden');
+    host.innerHTML = '';
+    const makeBtn = (label, primary, disabled, onClick) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = primary ? 'btn-primary' : 'btn-secondary';
+      btn.textContent = label;
+      btn.disabled = Boolean(disabled);
+      btn.addEventListener('click', onClick);
+      host.appendChild(btn);
+    };
+    for (const amt of [25, 50, 100, 250]) {
+      makeBtn(`$${amt}`, st.stake === amt, cash < amt, () => {
+        st.stake = amt;
+        this._syncDiceControls();
+      });
+    }
+    const callBet = (pick, label) => {
+      makeBtn(label, true, cash < st.stake, () => {
+        this.rollDice85(pick, st.stake);
+        this._syncDiceControls();
+        this._draw();
+      });
+    };
+    callBet('under', 'Under 7 (2×)');
+    callBet('seven', 'Lucky 7 (5×)');
+    callBet('over', 'Over 7 (2×)');
+    makeBtn('Exit', false, false, () => this.stop(false));
+  }
+
+  rollDice85(pick = 'over', stake = 50, rng = Math.random) {
+    if (this.activeGame !== 'dice-85' || !this._state) return null;
+    const cleanStake = Math.max(10, Math.round(Number(stake) || 50));
+    const cleanPick = pick === 'under' || pick === 'seven' || pick === 'over' ? pick : 'over';
+    if (this.app?.economy && !this.app.economy.spendCash(cleanStake, 'dice-85:bet')) {
+      this.app.hud?.toast?.(`NEED $${cleanStake} TO ROLL`);
+      return null;
+    }
+    const dieA = 1 + Math.floor(rng() * 6);
+    const dieB = 1 + Math.floor(rng() * 6);
+    const sum = dieA + dieB;
+    let won = false;
+    let mult = 0;
+    if (cleanPick === 'under' && sum < 7) { won = true; mult = 2; }
+    else if (cleanPick === 'over' && sum > 7) { won = true; mult = 2; }
+    else if (cleanPick === 'seven' && sum === 7) { won = true; mult = 5; }
+    const payout = won ? cleanStake * mult : 0;
+    const net = payout - cleanStake;
+    if (payout > 0 && this.app?.economy) {
+      this.app.economy.addCash(payout, 'dice-85:payout');
+    }
+    if (this.app?.playerState && this.app?.economy) {
+      this.app.playerState.cash = this.app.economy.getCash();
+    }
+    this.records.diceProfit = Number(this.records.diceProfit || 0) + net;
+    this._state.dieA = dieA;
+    this._state.dieB = dieB;
+    this._state.lastPick = cleanPick;
+    this._state.lastNet = net;
+    this._state.score = this.records.diceProfit;
+    this._state.lastMsg = won
+      ? `ROLLED ${sum} · WIN +$${net} (${mult}×)`
+      : `ROLLED ${sum} · HOUSE WINS -$${cleanStake}`;
+    audio.playBeep(won ? 880 : 220, won ? 'triangle' : 'sawtooth', 0.12);
+    return { dieA, dieB, sum, pick: cleanPick, stake: cleanStake, won, payout, net };
+  }
+
+  _syncRingTossControls() {
+    const host = this._bjControlsEl;
+    if (!host || this.activeGame !== 'ring-toss-85' || !this._state) return;
+    const st = this._state;
+    host.classList.remove('hidden');
+    host.innerHTML = '';
+    const makeBtn = (label, primary, disabled, onClick) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = primary ? 'btn-primary' : 'btn-secondary';
+      btn.textContent = label;
+      btn.disabled = Boolean(disabled);
+      btn.addEventListener('click', onClick);
+      host.appendChild(btn);
+    };
+    const aimOffset = Math.sin(st.aimPhase || 0) * 0.9;
+    makeBtn(st.ringsLeft > 0 ? `Toss Ring (${st.ringsLeft} left)` : 'Out of Rings', true, st.ringsLeft <= 0, () => {
+      this.tossRing85(aimOffset, 0.7);
+      this._syncRingTossControls();
+      this._draw();
+    });
+    makeBtn('Buy 5 Rings ($20)', false, st.ringsLeft > 0, () => {
+      if (this.app?.economy && !this.app.economy.spendCash(20, 'ring-toss:refill')) {
+        this.app.hud?.toast?.('NEED $20 FOR 5 RINGS');
+        return;
+      }
+      st.ringsLeft = 5;
+      st.lastResult = 'Fresh stack of 5 neon rings!';
+      this._syncRingTossControls();
+      this._draw();
+    });
+    for (const prize of CARNIVAL_PRIZES) {
+      const owned = Array.isArray(this.records.unlockedPrizes) && this.records.unlockedPrizes.includes(prize.id);
+      const canBuy = (this.records.tickets || 0) >= prize.costTickets && (prize.kind === 'cash' || !owned);
+      makeBtn(
+        owned && prize.kind !== 'cash' ? `${prize.label} (CLAIMED)` : `${prize.label} · ${prize.costTickets}T`,
+        false,
+        !canBuy,
+        () => {
+          const res = this.redeemCarnivalPrize(prize.id, this.app?.economy || null);
+          if (res.ok) this.app?.hud?.toast?.(`REDEEMED ${prize.label.toUpperCase()}`);
+          this._syncRingTossControls();
+          this._draw();
+        },
+      );
+    }
+    makeBtn('Exit', false, false, () => this.stop(false));
+  }
+
+  tossRing85(aimOffset = 0, power = 0.7) {
+    if (this.activeGame !== 'ring-toss-85' || !this._state) return null;
+    const st = this._state;
+    if (st.ringsLeft <= 0) {
+      return { ok: false, reason: 'no_rings', ticketsEarned: 0, totalTickets: this.records.tickets || 0 };
+    }
+    st.ringsLeft -= 1;
+    const off = Math.max(-1, Math.min(1, Number(aimOffset) || 0));
+    const pwr = Math.max(0, Math.min(1, Number(power) || 0.7));
+    const dist = Math.abs(off) + Math.abs(pwr - 0.72) * 0.45;
+    let tier = 'miss';
+    let baseTickets = 0;
+    if (dist <= 0.16) {
+      tier = 'gold';
+      baseTickets = 60;
+    } else if (dist <= 0.42) {
+      tier = 'inner';
+      baseTickets = 30;
+    } else if (dist <= 0.68) {
+      tier = 'outer';
+      baseTickets = 12;
+    }
+    if (baseTickets > 0) {
+      st.streak = (st.streak || 0) + 1;
+    } else {
+      st.streak = 0;
+    }
+    const streakBonus = baseTickets > 0 ? Math.min(3, Math.floor((st.streak - 1) / 2)) * 10 : 0;
+    const ticketsEarned = (tier === 'gold' ? baseTickets * 3 : baseTickets) + streakBonus;
+    this.records.tickets = Math.max(0, (Number(this.records.tickets) || 0) + ticketsEarned);
+    st.score = this.records.tickets;
+    st.lastRingX = 320 + off * 185;
+    st.lastRingY = 185 + (0.72 - pwr) * 110;
+    st.lastResult = tier === 'gold'
+      ? `GOLD BOTTLE 3×! +${ticketsEarned} TICKETS`
+      : baseTickets > 0
+        ? `RINGER (${tier.toUpperCase()})! +${ticketsEarned} TICKETS`
+        : 'BOUNCED OFF! TRY AGAIN';
+    audio.playBeep(baseTickets > 0 ? (tier === 'gold' ? 980 : 720) : 200, baseTickets > 0 ? 'triangle' : 'sawtooth', 0.11);
+    return {
+      ok: true,
+      tier,
+      streak: st.streak,
+      ticketsEarned,
+      totalTickets: this.records.tickets,
+      ringsLeft: st.ringsLeft,
+    };
+  }
+
+  redeemCarnivalPrize(prizeId, economy = null) {
+    const prize = CARNIVAL_PRIZES.find((p) => p.id === prizeId);
+    if (!prize) return { ok: false, reason: 'missing' };
+    const tickets = Number(this.records.tickets) || 0;
+    if (tickets < prize.costTickets) return { ok: false, reason: 'insufficient_tickets' };
+    if (!Array.isArray(this.records.unlockedPrizes)) this.records.unlockedPrizes = [];
+    if (prize.kind !== 'cash' && this.records.unlockedPrizes.includes(prize.id)) {
+      return { ok: false, reason: 'already_claimed' };
+    }
+    this.records.tickets = tickets - prize.costTickets;
+    if (prize.kind === 'cash') {
+      economy?.addCash?.(prize.amount, `carnival:${prize.id}`);
+      if (this.app?.playerState && economy?.getCash) {
+        this.app.playerState.cash = economy.getCash();
+      }
+    } else {
+      this.records.unlockedPrizes.push(prize.id);
+    }
+    if (this._state && this.activeGame === 'ring-toss-85') {
+      this._state.score = this.records.tickets;
+    }
+    audio.playBeep(920, 'triangle', 0.14);
+    return { ok: true, prize, remainingTickets: this.records.tickets };
+  }
+
+  _syncClawControls() {
+    const host = this._bjControlsEl;
+    if (!host || this.activeGame !== 'claw-catch-85' || !this._state) return;
+    const st = this._state;
+    host.classList.remove('hidden');
+    host.innerHTML = '';
+    const makeBtn = (label, primary, disabled, onClick) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = primary ? 'btn-primary' : 'btn-secondary';
+      btn.textContent = label;
+      btn.disabled = Boolean(disabled);
+      btn.addEventListener('click', onClick);
+      host.appendChild(btn);
+    };
+    makeBtn(st.triesLeft > 0 ? `Drop Claw (${st.triesLeft} left)` : 'Out of Tries', true, st.triesLeft <= 0, () => {
+      this.dropClaw85(st.clawX);
+      this._syncClawControls();
+      this._draw();
+    });
+    makeBtn('Buy 3 Tries ($15)', false, st.triesLeft > 0, () => {
+      if (this.app?.economy && !this.app.economy.spendCash(15, 'claw:refill')) {
+        this.app.hud?.toast?.('NEED $15 FOR 3 TRIES');
+        return;
+      }
+      st.triesLeft = 3;
+      st.lastMsg = 'Fresh claw tokens loaded!';
+      this._syncClawControls();
+      this._draw();
+    });
+    makeBtn('Exit', false, false, () => this.stop(false));
+  }
+
+  dropClaw85(x = null) {
+    if (this.activeGame !== 'claw-catch-85' || !this._state) return null;
+    const st = this._state;
+    if (st.triesLeft <= 0) return { ok: false, reason: 'no_tries', ticketsEarned: 0 };
+    st.triesLeft -= 1;
+    const dropX = x === null ? st.clawX : Number(x) || 320;
+    let grabbed = null;
+    for (const p of st.prizes) {
+      if (Math.abs(dropX - p.x) <= 34) {
+        grabbed = p;
+        break;
+      }
+    }
+    const ticketsEarned = grabbed ? grabbed.tickets : 0;
+    if (grabbed) {
+      this.records.tickets = (Number(this.records.tickets) || 0) + ticketsEarned;
+      this.records.clawGrabs = (Number(this.records.clawGrabs) || 0) + 1;
+      st.score = this.records.tickets;
+      st.lastMsg = `GRABBED ${grabbed.label}! +${ticketsEarned} TICKETS`;
+      audio.playBeep(920, 'triangle', 0.14);
+    } else {
+      st.lastMsg = 'SLIPPED OFF! TRY AGAIN';
+      audio.playBeep(200, 'sawtooth', 0.1);
+    }
+    return { ok: true, grabbed, ticketsEarned, totalTickets: this.records.tickets, triesLeft: st.triesLeft };
   }
 
   _onKeyDown(e) {
@@ -516,6 +848,12 @@ export class MiniGameSystem {
       if (st.timeLeft <= 0) {
         return this.stop(st.gateIndex > 0);
       }
+    } else if (this.activeGame === 'ring-toss-85') {
+      st.aimPhase = (st.aimPhase || 0) + safeDt * 2.15;
+    } else if (this.activeGame === 'claw-catch-85') {
+      st.clawX += st.clawDir * 190 * safeDt;
+      if (st.clawX > 540) { st.clawX = 540; st.clawDir = -1; }
+      if (st.clawX < 100) { st.clawX = 100; st.clawDir = 1; }
     }
     return null;
   }
@@ -527,6 +865,124 @@ export class MiniGameSystem {
 
     if (this.activeGame === 'blackjack' && st.engine) {
       this._drawBlackjack(ctx, st.engine.getSnapshot());
+      return;
+    }
+    if (this.activeGame === 'dice-85') {
+      ctx.fillStyle = '#0d2621';
+      ctx.fillRect(0, 0, 640, 380);
+      ctx.strokeStyle = 'rgba(94, 234, 212, 0.35)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(24, 24, 592, 332);
+      const drawDie = (x, y, val) => {
+        ctx.fillStyle = '#f8f3e6';
+        ctx.fillRect(x, y, 92, 92);
+        ctx.strokeStyle = '#142033';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x, y, 92, 92);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '800 44px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(val), x + 46, y + 48);
+      };
+      drawDie(200, 120, st.dieA);
+      drawDie(348, 120, st.dieB);
+      ctx.fillStyle = '#fde047';
+      ctx.font = '700 20px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(st.lastMsg || 'CALL THE ROLL', 320, 272);
+      if (this._scoreEl) {
+        const profit = Number(this.records.diceProfit || 0);
+        this._scoreEl.textContent = `P/L ${profit >= 0 ? '+' : ''}$${profit}`;
+      }
+      if (this._timerEl) this._timerEl.textContent = `STAKE $${st.stake}`;
+      return;
+    }
+    if (this.activeGame === 'ring-toss-85') {
+      ctx.fillStyle = '#120b24';
+      ctx.fillRect(0, 0, 640, 380);
+      ctx.strokeStyle = '#ff3fa4';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(20, 20, 600, 340);
+
+      // Carnival bottles rack (gold center = 3x tickets)
+      const bottles = [
+        { x: 150, y: 185, color: '#38bdf8', label: '12T' },
+        { x: 235, y: 185, color: '#34d399', label: '30T' },
+        { x: 320, y: 185, color: '#fde047', label: 'GOLD 3×' },
+        { x: 405, y: 185, color: '#34d399', label: '30T' },
+        { x: 490, y: 185, color: '#38bdf8', label: '12T' },
+      ];
+      for (const b of bottles) {
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 20, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.label, b.x, b.y + 38);
+      }
+
+      // Oscillating aim reticle
+      const aimX = 320 + Math.sin(st.aimPhase || 0) * 165;
+      ctx.strokeStyle = '#00f0ff';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(aimX, 185, 28, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Last thrown ring
+      ctx.strokeStyle = '#ff3fa4';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(st.lastRingX || 320, st.lastRingY || 185, 24, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 18px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(st.lastResult || 'TOSS THE RING!', 320, 310);
+
+      if (this._scoreEl) this._scoreEl.textContent = `TICKETS ${this.records.tickets || 0}`;
+      if (this._timerEl) this._timerEl.textContent = `RINGS ${st.ringsLeft}`;
+      return;
+    }
+    if (this.activeGame === 'claw-catch-85') {
+      ctx.fillStyle = '#0c1326';
+      ctx.fillRect(0, 0, 640, 380);
+      ctx.strokeStyle = '#5eead4';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(20, 20, 600, 340);
+
+      // Overhead gantry & claw cable
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(st.clawX, 24);
+      ctx.lineTo(st.clawX, 118);
+      ctx.stroke();
+      ctx.fillStyle = '#00f0ff';
+      ctx.fillRect(st.clawX - 18, 114, 36, 10);
+
+      // Plushies on floor
+      for (const p of st.prizes) {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, 255, 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '700 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${p.label} (${p.tickets}T)`, p.x, 296);
+      }
+
+      ctx.fillStyle = '#fde047';
+      ctx.font = '700 17px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(st.lastMsg || 'DROP THE CLAW!', 320, 336);
+      if (this._scoreEl) this._scoreEl.textContent = `TICKETS ${this.records.tickets || 0}`;
+      if (this._timerEl) this._timerEl.textContent = `TRIES ${st.triesLeft}`;
       return;
     }
 
@@ -819,6 +1275,10 @@ export class MiniGameSystem {
       rangeBestScore: Number.isFinite(r.rangeBestScore) ? Math.max(0, Math.round(r.rangeBestScore)) : 0,
       rcBestTime: Number.isFinite(r.rcBestTime) ? Math.max(0, Number(r.rcBestTime)) : null,
       blackjackProfit: Number.isFinite(r.blackjackProfit) ? Math.round(r.blackjackProfit) : 0,
+      diceProfit: Number.isFinite(r.diceProfit) ? Math.round(r.diceProfit) : 0,
+      tickets: Number.isFinite(r.tickets) ? Math.max(0, Math.round(r.tickets)) : 0,
+      unlockedPrizes: Array.isArray(r.unlockedPrizes) ? r.unlockedPrizes.map(String) : [],
+      clawGrabs: Number.isFinite(r.clawGrabs) ? Math.max(0, Math.round(r.clawGrabs)) : 0,
       plays: Number.isFinite(r.plays) ? Math.max(0, Math.round(r.plays)) : 0,
     };
   }

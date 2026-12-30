@@ -34,6 +34,10 @@ service cloud.firestore {
       return boardId in ['dyno-quarter-mile', 'career-earnings', 'stunt-master', 'drift-king', 'speed-traps', 'street-races', 'vault-heist'];
     }
 
+    function isValidGhostBoardId(boardId) {
+      return boardId in ['dyno-quarter-mile', 'street-races'];
+    }
+
     function isValidCloudSave(data, userId, slotId) {
       return data.keys().hasAll([
           'ownerId', 'slot', 'schemaVersion', 'summaryCash',
@@ -70,6 +74,31 @@ service cloud.firestore {
         && (boardId != 'dyno-quarter-mile' || (data.score >= 3 && data.score <= 120))
         && data.vehicleOrStyle is string
         && data.vehicleOrStyle.size() >= 1 && data.vehicleOrStyle.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidGhostReplay(data, boardId, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'boardId', 'displayName', 'vehicleLabel',
+          'totalSec', 'sampleRateHz', 'encodedPath', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'boardId', 'displayName', 'vehicleLabel',
+          'totalSec', 'sampleRateHz', 'encodedPath', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.boardId is string && data.boardId == boardId && isValidGhostBoardId(data.boardId)
+        && data.displayName is string
+        && data.displayName.size() >= 1 && data.displayName.size() <= 24
+        && data.displayName.matches('^[a-zA-Z0-9_\\-\\. ]+$')
+        && data.vehicleLabel is string
+        && data.vehicleLabel.size() >= 1 && data.vehicleLabel.size() <= 32
+        && data.totalSec is number && data.totalSec >= 3 && data.totalSec <= 600
+        && data.sampleRateHz is number && data.sampleRateHz >= 4 && data.sampleRateHz <= 12
+        && data.encodedPath is string
+        && data.encodedPath.size() >= 1 && data.encodedPath.size() <= 12000
+        && data.encodedPath.matches('^[0-9,\\-|]+$')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp && data.updatedAt == request.time;
     }
@@ -123,6 +152,32 @@ service cloud.firestore {
         ]);
 
       allow delete: if isVerified() && isValidBoardId(boardId) && isValidId(userId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Public zero-PII compact ghost replays; owner-only verified writes
+    match /ghosts/{boardId}/entries/{userId} {
+      allow get: if isValidGhostBoardId(boardId) && isValidId(userId)
+        && isValidGhostBoardId(existing().boardId);
+
+      allow list: if isValidGhostBoardId(boardId)
+        && existing().boardId == boardId;
+
+      allow create: if isVerified() && isValidGhostBoardId(boardId) && isValidId(userId)
+        && isValidGhostReplay(incoming(), boardId, userId)
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerified() && isValidGhostBoardId(boardId) && isValidId(userId)
+        && isValidGhostReplay(incoming(), boardId, userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().boardId == existing().boardId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'vehicleLabel', 'totalSec', 'sampleRateHz', 'encodedPath', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidGhostBoardId(boardId) && isValidId(userId)
         && existing().ownerId == request.auth.uid;
     }
   }

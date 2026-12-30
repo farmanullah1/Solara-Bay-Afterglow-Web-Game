@@ -33,6 +33,10 @@ export const SIXTY_MPH_MS = 26.8224;
 export const DYNO_TRIAL_BONUS = 350;
 export const DYNO_START_POS = Object.freeze({ x: -102, y: 0, z: 102, yaw: Math.PI });
 export const DYNO_TURN_GATE = Object.freeze({ x: -102, z: -98 });
+export const MOD_BAY_SPOTS = Object.freeze([
+  { id: 'modbay.auto-works', name: "Sal's Mod Bay", x: -96, z: 6, radius: 6.5 },
+  { id: 'modbay.coral-bay', name: 'Coral Bay Mod Bay', x: 64, z: 42, radius: 6.5 },
+]);
 
 export function computeDynoStep({
   prevX,
@@ -181,6 +185,8 @@ export class ShopController {
     this.applyStyleVisual(defId, res.style);
     if (patch.hornTone !== undefined && typeof audio.playHorn === 'function') {
       audio.playHorn(res.style.hornTone);
+    } else if (typeof audio.playModRev === 'function') {
+      audio.playModRev();
     } else {
       audio.playBeep(780, 'triangle', 0.11);
     }
@@ -1022,6 +1028,7 @@ export class ShopController {
       bestSec: best ? best.bestQuarterMileSec : null,
       bestZeroSixtySec: best ? best.bestZeroSixtySec : null,
     };
+    app.ghostSystem?.startRun?.('dyno-quarter-mile');
     app.hud.updateDynoTrialHud?.(this.dynoTrial);
     app.hud.toast(best ? '1/4-MILE DYNO LIVE · CHASE YOUR CYAN PB GHOST!' : '1/4-MILE DYNO TRIAL LIVE · FLOOR IT NORTH ALONG STRIP!');
     eventBus.emit('vehicle:entered', { vehicleId: defId, mode: 'car' });
@@ -1061,10 +1068,26 @@ export class ShopController {
       }
     }
 
+    const ghostTick = app.ghostSystem?.recordTick?.(dt, { x: curX, z: curZ }, app.carState.yaw || 0, {
+      distMeters: step.distanceMeters,
+      totalDistMeters: QUARTER_MILE_METERS,
+    });
+    if (ghostTick?.split && app.updateGhostSplitBadge) {
+      app.updateGhostSplitBadge(ghostTick.split);
+    }
+
     app.hud.updateDynoTrialHud?.(this.dynoTrial);
 
     if (step.finished) {
       const defId = this.dynoTrial.defId;
+      const ghostRes = app.ghostSystem?.finishRun?.(step.elapsedSec, {
+        displayName: app.careerCloud?.authUser?.displayName || 'MAKO',
+        vehicleLabel: app.carState?.defName || defId,
+      });
+      if (ghostRes && app.hotContracts?.recordEvent) {
+        app.hotContracts.recordEvent('ghost', 1);
+      }
+      app.updateGhostSplitBadge?.(null);
       const res = app.economy.recordDynoRun(defId, step.elapsedSec, step.zeroSixtySec, DYNO_TRIAL_BONUS);
       app.playerState.cash = app.economy.getCash();
       if (app.careerStats) {
@@ -1296,8 +1319,24 @@ export class ShopController {
     app.vehicle.repair(paintDef ? paintDef.color : def.color);
     app.playerState.cash = app.economy.getCash();
     app.hud.toast(`VEHICLE REPAIRED · $${cost}`);
+    audio.playModRev?.();
     app.hud.update(app.playerState, app.carState, app.mission, app.districtFor(app.getFocusPosition()));
     app.saveGame();
+  }
+
+  findNearbyModBay(pos, radiusScale = 1.0) {
+    if (!pos) return null;
+    for (const bay of MOD_BAY_SPOTS) {
+      const d = Math.hypot((pos.x || 0) - bay.x, (pos.z || 0) - bay.z);
+      if (d <= bay.radius * radiusScale) return bay;
+    }
+    return null;
+  }
+
+  openModBay(bay = null) {
+    const label = bay?.name || 'Drive-In Mod Bay';
+    this.openVehicleShop();
+    this.app.hud?.toast?.(`${label.toUpperCase()} · LIVE CUSTOMIZER`);
   }
 
   dispose() {

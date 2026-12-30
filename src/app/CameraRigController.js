@@ -38,6 +38,23 @@ export class CameraRigController {
     this._animOpts.slipAngleDeg = app.playerState.inVehicle ? (app.carState.slipAngleDeg || 0) : 0;
     this._animOpts.boosting = Boolean(app.playerState.inVehicle && (app.carState?.boosting || app._nitroFlameTimer > 0));
 
+    const inRide = Boolean(app.playerState.inVehicle || app.playerState.inBoat || app.playerState.inPlane);
+    if (app.cockpitMode && inRide && app.renderer?.camera) {
+      const eyeY = app.playerState.inPlane ? 1.75 : (app.playerState.inBoat ? 1.45 : 1.18);
+      const fwdX = Math.sin(yaw);
+      const fwdZ = Math.cos(yaw);
+      const camX = target.x + fwdX * 0.45;
+      const camZ = target.z + fwdZ * 0.45;
+      this._showcaseCamPos.set(camX, target.y + eyeY, camZ);
+      this._showcaseLookAt.set(target.x + fwdX * 18, target.y + eyeY - 0.12, target.z + fwdZ * 18);
+      const alpha = 1 - Math.exp(-16 * Math.max(0.001, dt));
+      app.renderer.camera.position.lerp(this._showcaseCamPos, alpha);
+      app.renderer.camera.lookAt(this._showcaseLookAt);
+      app.input.cameraYaw = yaw;
+      app.input.cameraPitch = 0;
+      return;
+    }
+
     app.cameraController.update(dt, target, yaw, speed, this._animOpts);
     if (!app.input.pointerLocked) {
       app.input.cameraYaw = app.cameraController.yaw;

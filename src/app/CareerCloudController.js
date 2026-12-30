@@ -51,6 +51,9 @@ export class CareerCloudController {
     this.cloudBusy = false;
     this.boardRows = [];
     this.boardLoaded = false;
+    this.ghostBoardId = 'dyno-quarter-mile';
+    this.ghostRows = [];
+    this.ghostStatus = 'Load challengers to race a cloud pace car.';
     this.hasUnreadBadge = false;
     this._unsubAuth = null;
     this._bound = false;
@@ -690,6 +693,118 @@ export class CareerCloudController {
     });
     table.appendChild(tbody);
     body.appendChild(table);
+
+    // Live Ghost Challenger Picker
+    const ghostSec = el('div', 'style-section ghost-challenger-section');
+    ghostSec.appendChild(el('div', 'style-section-title', 'Ghost Replay Challengers'));
+    ghostSec.appendChild(el('div', 'medal-desc', this.ghostStatus));
+
+    const ghostBar = el('div', 'style-grid');
+    ghostBar.style.margin = '8px 0';
+    for (const [gid, glabel] of [['dyno-quarter-mile', '1/4-MILE DYNO'], ['street-races', 'STREET CIRCUIT']]) {
+      const gb = el('button', `shop-btn${this.ghostBoardId === gid ? ' active-part' : ''}`, glabel);
+      gb.type = 'button';
+      gb.addEventListener('click', () => {
+        this.ghostBoardId = gid;
+        this.refreshGhostBoard().catch(() => {});
+      });
+      ghostBar.appendChild(gb);
+    }
+    const loadGhostsBtn = el('button', 'shop-btn', 'LOAD CHALLENGERS');
+    loadGhostsBtn.type = 'button';
+    loadGhostsBtn.disabled = this.cloudBusy;
+    loadGhostsBtn.addEventListener('click', () => this.refreshGhostBoard().catch(() => {}));
+    const sharePbBtn = el('button', 'shop-btn', 'SHARE PB');
+    sharePbBtn.type = 'button';
+    sharePbBtn.disabled = this.cloudBusy || !this.authUser;
+    sharePbBtn.addEventListener('click', () => this.shareLocalGhostPB().catch(() => {}));
+    ghostBar.append(loadGhostsBtn, sharePbBtn);
+    ghostSec.appendChild(ghostBar);
+
+    if (this.ghostRows.length > 0) {
+      const list = el('div', 'medal-list');
+      for (const row of this.ghostRows) {
+        const gRow = el('div', 'cloud-status-bar');
+        const info = el('span', '', `${row.displayName || 'RIVAL'} · ${row.vehicleLabel || 'GT COUPE'} · ${Number(row.totalSec || 0).toFixed(2)}s`);
+        const raceBtn = el('button', 'shop-btn', 'RACE GHOST');
+        raceBtn.type = 'button';
+        raceBtn.disabled = this.cloudBusy;
+        raceBtn.addEventListener('click', () => this.raceGhostChallenger(row));
+        gRow.append(info, raceBtn);
+        list.appendChild(gRow);
+      }
+      ghostSec.appendChild(list);
+    }
+    body.appendChild(ghostSec);
+  }
+
+  async refreshGhostBoard() {
+    this.cloudBusy = true;
+    this.ghostStatus = 'Fetching ghost challengers...';
+    this.render();
+    try {
+      this.ghostRows = await this.cloud.listGhostBoard(this.ghostBoardId, 10);
+      this.ghostStatus = this.ghostRows.length
+        ? `${this.ghostRows.length} ghost challenger${this.ghostRows.length === 1 ? '' : 's'} ready.`
+        : 'No cloud ghosts uploaded for this board yet.';
+    } catch (err) {
+      this.ghostRows = [];
+      this.ghostStatus = `Ghost board unavailable: ${String(err?.message || 'Offline')}`;
+    } finally {
+      this.cloudBusy = false;
+      this.render();
+    }
+  }
+
+  async raceGhostChallenger(row) {
+    if (!row) return;
+    this.cloudBusy = true;
+    this.render();
+    try {
+      const full = row.encodedPath
+        ? row
+        : await this.cloud.fetchGhostReplay(this.ghostBoardId, row.userId);
+      const ok = this.app.ghostSystem?.setChallengerGhost?.(this.ghostBoardId, full);
+      if (ok) {
+        this.ghostStatus = `Armed challenger: ${full.displayName || 'RIVAL'} (${Number(full.totalSec || 0).toFixed(2)}s)`;
+        this.app.hud?.toast?.(`GHOST ARMED · ${String(full.displayName || 'RIVAL').toUpperCase()}`);
+        this.app.hotContracts?.recordEvent?.('ghost', 0);
+      } else {
+        this.ghostStatus = 'Ghost replay data invalid or empty.';
+      }
+    } catch (err) {
+      this.ghostStatus = `Could not load ghost: ${String(err?.message || 'Offline')}`;
+    } finally {
+      this.cloudBusy = false;
+      this.render();
+    }
+  }
+
+  async shareLocalGhostPB() {
+    const local = this.app.ghostSystem?.getLocalGhost?.(this.ghostBoardId);
+    if (!local) {
+      this.ghostStatus = 'Set a local Personal Best run before sharing.';
+      this.render();
+      return;
+    }
+    this.cloudBusy = true;
+    this.render();
+    try {
+      await this.cloud.uploadGhostReplay(this.ghostBoardId, {
+        displayName: this.authUser?.displayName || local.displayName || 'MAKO',
+        vehicleLabel: local.vehicleLabel || this.app.carState?.defName || 'GT COUPE',
+        totalSec: local.totalSec,
+        sampleRateHz: local.sampleRateHz,
+        encodedPath: local.encodedPath,
+      });
+      this.ghostStatus = `Shared PB (${Number(local.totalSec).toFixed(2)}s) to cloud board!`;
+      this.app.hud?.toast?.('GHOST PB SHARED');
+      await this.refreshGhostBoard();
+    } catch (err) {
+      this.ghostStatus = `Share failed: ${String(err?.message || 'Try again')}`;
+      this.cloudBusy = false;
+      this.render();
+    }
   }
 
   async backupActiveSlot() {

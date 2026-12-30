@@ -10,6 +10,10 @@ export const HOT_CONTRACT_POOL = Object.freeze([
   { id: 'hc.drift', title: 'Neon Sideways Drift', desc: 'Bank 2 drift combos', eventKey: 'drift', target: 2, cash: 400, rep: 30 },
   { id: 'hc.event', title: 'Street Heat Specialist', desc: 'Complete 1 live street event or stunt', eventKey: 'event', target: 1, cash: 450, rep: 35 },
   { id: 'hc.race', title: 'Vice Circuit Podium', desc: 'Finish 1 street, air, or sea race', eventKey: 'race', target: 1, cash: 550, rep: 45 },
+  { id: 'hc.fuel', title: 'Mirage Pit Stop', desc: 'Refuel your ride at any coastal gas station', eventKey: 'fuel', target: 1, cash: 260, rep: 20 },
+  { id: 'hc.carnival', title: 'Boardwalk Ringer', desc: 'Score a ringer at Ring Toss 85 on the Pier', eventKey: 'carnival', target: 1, cash: 380, rep: 30 },
+  { id: 'hc.ghost', title: 'Chasing Afterimages', desc: 'Complete 1 timed Ghost Replay challenge', eventKey: 'ghost', target: 1, cash: 500, rep: 40 },
+  { id: 'hc.roadblock', title: 'Barricade Runner', desc: 'Thread past a Heat 2+ police roadblock', eventKey: 'roadblock', target: 1, cash: 600, rep: 50 },
 ]);
 
 export function getDayStamp(dateObj = new Date()) {

@@ -27,6 +27,10 @@ import { CityLandmarksExtras } from './CityLandmarksExtras.js';
 import { StreetDetailKit } from './StreetDetailKit.js';
 import { HarborAndAvenueDetails } from './HarborAndAvenueDetails.js';
 import { BoardwalkAndSkylineDetails } from './BoardwalkAndSkylineDetails.js';
+import { CoastalLifeAndPolish } from './CoastalLifeAndPolish.js';
+import { WetNightLifeDetails } from './WetNightLifeDetails.js';
+import { LivingCityDetails } from './LivingCityDetails.js';
+import { CoastalBoardwalkLife } from './CoastalBoardwalkLife.js';
 
 const WORLD_SIZE = 252;
 const ROAD_GAP = 30;
@@ -1529,6 +1533,14 @@ export class WorldBuilder {
     this.worldGroup.userData.harborAndAvenueDetails = this.harborAndAvenueDetails;
     this.boardwalkAndSkylineDetails = new BoardwalkAndSkylineDetails(this.worldGroup).build();
     this.worldGroup.userData.boardwalkAndSkylineDetails = this.boardwalkAndSkylineDetails;
+    this.coastalLifeAndPolish = new CoastalLifeAndPolish(this.worldGroup).build();
+    this.worldGroup.userData.coastalLifeAndPolish = this.coastalLifeAndPolish;
+    this.wetNightLifeDetails = new WetNightLifeDetails(this.worldGroup).build();
+    this.worldGroup.userData.wetNightLifeDetails = this.wetNightLifeDetails;
+    this.livingCityDetails = new LivingCityDetails(this.worldGroup);
+    this.worldGroup.userData.livingCityDetails = this.livingCityDetails;
+    this.coastalBoardwalkLife = new CoastalBoardwalkLife(this.worldGroup);
+    this.worldGroup.userData.coastalBoardwalkLife = this.coastalBoardwalkLife;
 
     // Genuine THREE.LOD hero environment structures (LOD0 detail / LOD1 mid / LOD2 simplified impostor)
     const heroSpecs = [
@@ -1669,6 +1681,10 @@ export class WorldBuilder {
     this.streetDetailKit?.setQuality(normalized);
     this.harborAndAvenueDetails?.setQuality(normalized);
     this.boardwalkAndSkylineDetails?.setQuality(normalized);
+    this.coastalLifeAndPolish?.setQuality(normalized);
+    this.wetNightLifeDetails?.setQuality(normalized);
+    this.livingCityDetails?.setQuality(normalized);
+    this.coastalBoardwalkLife?.setQuality(normalized);
   }
 
   updateAtmosphereVisuals(timeSec = 0, dayFactor = 0.5, wetness = 0, overcast = 0, moodCfg = null) {
@@ -1872,6 +1888,10 @@ export class WorldBuilder {
   getStreetDetailKit() { return this.streetDetailKit || null; }
   getHarborAndAvenueDetails() { return this.harborAndAvenueDetails || null; }
   getBoardwalkAndSkylineDetails() { return this.boardwalkAndSkylineDetails || null; }
+  getCoastalLifeAndPolish() { return this.coastalLifeAndPolish || null; }
+  getWetNightLifeDetails() { return this.wetNightLifeDetails || null; }
+  getLivingCityDetails() { return this.livingCityDetails || null; }
+  getCoastalBoardwalkLife() { return this.coastalBoardwalkLife || null; }
   getWaterUniforms() { return this.worldGroup.userData && this.worldGroup.userData.waterUniforms; }
   getStreetlightLights() { return this.worldGroup.userData && this.worldGroup.userData.streetlightLights; }
   getTrafficLights() { return this.worldGroup.userData && this.worldGroup.userData.trafficLights; }
@@ -1909,6 +1929,14 @@ export class WorldBuilder {
     this.harborAndAvenueDetails = null;
     this.boardwalkAndSkylineDetails?.dispose?.();
     this.boardwalkAndSkylineDetails = null;
+    this.coastalLifeAndPolish?.dispose?.();
+    this.coastalLifeAndPolish = null;
+    this.wetNightLifeDetails?.dispose?.();
+    this.wetNightLifeDetails = null;
+    this.livingCityDetails?.dispose?.();
+    this.livingCityDetails = null;
+    this.coastalBoardwalkLife?.dispose?.();
+    this.coastalBoardwalkLife = null;
     disposeObject3DResources(this.worldGroup);
   }
 }

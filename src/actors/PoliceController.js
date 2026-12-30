@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp } from '../engine/Time.js';
 import { AI_STATES, canPerceiveTarget } from './AgentPerception.js';
+import { computePitIntercept } from '../gameplay/TacticalPursuitSystem.js';
 import { eventBus } from '../app/EventBus.js';
 
 export function isPointInSpotlightCone(targetPos, chopperPos, spotTargetPos, coneRadius = 11.5) {
@@ -384,6 +385,10 @@ export class PoliceUnit {
     const aimPos = this._aim.copy(targetPos);
     if (this.state === 'intercept' && targetVel) {
       aimPos.addScaledVector(targetVel, 0.75);
+    } else if (heatLevel >= 2 && targetVel && this.mesh?.position) {
+      const pit = computePitIntercept(this.mesh.position, targetPos, targetVel, heatLevel);
+      aimPos.x = pit.x;
+      aimPos.z = pit.z;
     }
     this._targetPosVec.copy(aimPos);
     this.targetPos = this._targetPosVec;

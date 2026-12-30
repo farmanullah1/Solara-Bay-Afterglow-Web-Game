@@ -179,7 +179,7 @@ test('EmpireSystem handles purchase, upgrade, daily accrual, vault cap, collecti
 });
 
 test('MiniGameSystem and SaveManager v3 handle Palm Mirage records, stuntJumps, and retroFilter', () => {
-  assert.equal(Object.keys(MINIGAME_DEFS).length, 4);
+  assert.equal(Object.keys(MINIGAME_DEFS).length, 7);
   const mg = new MiniGameSystem(null);
   assert.equal(mg.start('arcade'), true);
   assert.equal(mg.isActive(), true);
@@ -2646,8 +2646,8 @@ test('Round 11 wave: optimized district/banner imagery, soaring coastal seagulls
   const { AmbientTrafficLife } = await import('../src/world/AmbientTrafficLife.js');
   const { KodakGradeShader } = await import('../src/engine/PostProcessor.js');
 
-  // 1. All 7 district art cards + Career banner exist and are optimized (< 350KB)
-  assert.equal(DISTRICT_ART_CARDS.length, 10);
+  // 1. All 11 district art cards + Career banner exist and are optimized (< 350KB)
+  assert.equal(DISTRICT_ART_CARDS.length, 11);
   const pathsToCheck = [
     ...DISTRICT_ART_CARDS.map((c) => c.img.replace('./', 'public/')),
     'public/assets/images/career_lounge_banner.jpg',
@@ -3352,4 +3352,658 @@ test('Round 20 wave: BoardwalkAndSkylineDetails, new artwork banners, interactiv
   assert.ok(gameAppSrc.includes('getBoardwalkAndSkylineDetails'));
   assert.ok(gameAppSrc.includes('bindButtonKey(ui.radioBadge'));
 });
+
+test('Round 21 wave: new vehicles, boss mission, pier arcade interior, dice-85 betting, rival crew, tactical police, CoastalLifeAndPolish, cockpit view, and artwork', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { vehicleCatalog } = await import('../src/data/vehicles/vehicle-catalog.js');
+  const { getMissionIds, getMission } = await import('../src/data/missions/index.js');
+  const { INTERIOR_ENTRANCES } = await import('../src/world/DistrictRegistry.js');
+  const { STREET_EVENT_DEFS } = await import('../src/gameplay/StreetEventSystem.js');
+  const { WantedSystem } = await import('../src/gameplay/WantedSystem.js');
+  const { CoastalLifeAndPolish, REFLECTOR_SPOTS, COAST_ROCK_SPOTS, SKY_LANTERN_SPOTS } = await import('../src/world/CoastalLifeAndPolish.js');
+  const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+  const { DISTRICT_ART_CARDS, DISCOVERABLE_LOCATIONS } = await import('../src/ui/map/MapSystem.js');
+  const { GameApp } = await import('../src/app/GameApp.js');
+
+  // 1. Three new vehicles across land, sea, and air
+  assert.equal(vehicleCatalog['vehicle.interceptor']?.class, 'pursuit');
+  assert.equal(vehicleCatalog['vehicle.hydrofoil']?.class, 'boat');
+  assert.equal(vehicleCatalog['vehicle.seaplane']?.class, 'aircraft');
+
+  // 2. Syndicate Showdown finale boss mission
+  assert.ok(getMissionIds().includes('mission.syndicate-showdown'));
+  const showdown = await getMission('mission.syndicate-showdown');
+  assert.ok(showdown);
+  assert.equal(showdown.rewards.cash, 18500);
+  const bossObj = showdown.objectives.find((o) => o.targetId === 'target.viktor-reyes');
+  assert.ok(bossObj && bossObj.targetHp === 420);
+
+  // 3. Mirage Pier Arcade enterable interior entrance
+  const pierEnt = INTERIOR_ENTRANCES.find((e) => e.id === 'interior.pier-arcade');
+  assert.ok(pierEnt);
+  assert.deepEqual(pierEnt.pos, [-112, 0, -28]);
+
+  // 4. Mirage Dice 85 betting mini-game & save/load round-trip
+  assert.ok(MINIGAME_DEFS['dice-85']);
+  const mg = new MiniGameSystem(null);
+  assert.equal(mg.start('dice-85'), true);
+  const seq = [0.5, 0.34]; // 4 + 3 = 7
+  let si = 0;
+  const rollWin = mg.rollDice85('seven', 50, () => seq[si++ % seq.length]);
+  assert.equal(rollWin.sum, 7);
+  assert.equal(rollWin.won, true);
+  assert.equal(rollWin.payout, 250);
+  assert.equal(rollWin.net, 200);
+  assert.equal(mg.records.diceProfit, 200);
+  const rollLose = mg.rollDice85('under', 40, () => 0.9); // 6 + 6 = 12
+  assert.equal(rollLose.won, false);
+  assert.equal(rollLose.net, -40);
+  const saved = mg.toSaveData();
+  assert.equal(saved.miniGameRecords.diceProfit, 160);
+  const mg2 = new MiniGameSystem(null);
+  mg2.fromSaveData(saved);
+  assert.equal(mg2.records.diceProfit, 160);
+  mg.stop(false);
+
+  // 5. Rival street crew ambush event
+  assert.ok(STREET_EVENT_DEFS.some((ev) => ev.id === 'event.rival-crew-ambush'));
+
+  // 6. Smarter tactical police escalation
+  const ws = new WantedSystem();
+  const r2 = ws.getTacticalResponse(2);
+  assert.equal(r2.tactic, 'box-in');
+  assert.equal(r2.airSupport, false);
+  const r5 = ws.getTacticalResponse(5);
+  assert.equal(r5.tactic, 'swat-air-support');
+  assert.equal(r5.spikeStrips, true);
+  assert.equal(r5.airSupport, true);
+
+  // 7. CoastalLifeAndPolish builds, animates, switches quality, and disposes cleanly
+  assert.equal(REFLECTOR_SPOTS.length, 24);
+  assert.equal(COAST_ROCK_SPOTS.length, 10);
+  assert.equal(SKY_LANTERN_SPOTS.length, 4);
+  const scene = new THREE.Scene();
+  const clap = new CoastalLifeAndPolish(scene).build();
+  assert.ok(clap.arcade);
+  assert.equal(clap.reflectorMesh.count, 24);
+  assert.equal(clap.rockMesh.count, 10);
+  assert.ok(clap.gunboat);
+  assert.equal(clap.lanterns.length, 4);
+
+  const gx0 = clap.gunboat.group.position.x;
+  clap.update({ timeSec: 1.8, dayFactor: 0.15, reducedMotion: false });
+  assert.notEqual(clap.gunboat.group.position.x, gx0);
+
+  clap.setQuality('low');
+  assert.equal(clap.lanterns[0].mesh.visible, false);
+  clap.setQuality('medium');
+  clap.update({ timeSec: 2.0, dayFactor: 0.25, reducedMotion: false });
+  assert.equal(clap.lanterns[0].mesh.visible, true);
+
+  clap.dispose();
+  assert.equal(clap.arcade, null);
+  assert.equal(clap.reflectorMesh, null);
+  assert.equal(clap.rockMesh, null);
+  assert.equal(clap.gunboat, null);
+  assert.equal(clap.lanterns.length, 0);
+  for (const val of Object.values(clap.getState())) assert.equal(val, 0);
+
+  // 8. MapSystem art card & discoverable landmarks
+  assert.ok(DISTRICT_ART_CARDS.some((c) => c.id === 'MIRAGE ARCADE'));
+  const arcadeLand = DISCOVERABLE_LOCATIONS.find((l) => l.id === 'landmark.pier-arcade');
+  const dockLand = DISCOVERABLE_LOCATIONS.find((l) => l.id === 'landmark.syndicate-dock');
+  assert.ok(arcadeLand && arcadeLand.reward === 125);
+  assert.ok(dockLand && dockLand.reward === 175);
+
+  // 9. All 3 new Round 21 showcase JPEGs exist and are optimized (< 350 KB)
+  for (const fname of [
+    'mirage_pier_arcade_card.jpg',
+    'syndicate_showdown_banner.jpg',
+    'neon_dice_lounge_card.jpg',
+  ]) {
+    const stat = fs.statSync(path.resolve('public/assets/images', fname));
+    assert.ok(stat.size > 20_000 && stat.size < 350_000, `Unexpected size for ${fname}: ${stat.size}`);
+  }
+
+  // 10. HTML, WorldBuilder, and GameApp contracts for cockpit view, quick-hub & mobile view toggle
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  for (const token of [
+    'id="cockpit-overlay"',
+    'id="pause-cockpit-button"',
+    'neon_dice_lounge_card.jpg',
+    'syndicate_showdown_banner.jpg',
+    'data-touch="view"',
+  ]) {
+    assert.ok(html.includes(token), `Missing Round 21 HTML token: ${token}`);
+  }
+
+  assert.equal(typeof WorldBuilder.prototype.getCoastalLifeAndPolish, 'function');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  assert.ok(gameAppSrc.includes('getCoastalLifeAndPolish'));
+
+  const fakeApp = Object.create(GameApp.prototype);
+  fakeApp.cockpitMode = false;
+  fakeApp.hud = { toast: () => {} };
+  assert.equal(fakeApp.toggleCockpitView(), true);
+  assert.equal(fakeApp.cockpitMode, true);
+  assert.equal(fakeApp.toggleCockpitView(false), false);
+  assert.equal(fakeApp.cockpitMode, false);
+});
+
+test('Round 22 wave: dynamic audio harmonics/Doppler, tactical pursuit barricades/PIT, crew allies, ghost replays, mod bays, 3D cockpit rig, wet-night life, smart HUD, and rules sync', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { computeEngineHarmonics, computeSirenDoppler, computeAmbientMix } = await import('../src/audio/AudioSystem.js');
+  const { TacticalPursuitSystem, computePitIntercept } = await import('../src/gameplay/TacticalPursuitSystem.js');
+  const { CrewAllySystem, CREW_ROSTER_DEFS } = await import('../src/gameplay/CrewAllySystem.js');
+  const {
+    GhostReplaySystem,
+    encodeGhostPath,
+    decodeGhostPath,
+    sampleGhostAtTime,
+    computeSplitDelta,
+  } = await import('../src/gameplay/GhostReplaySystem.js');
+  const { ShopController, MOD_BAY_SPOTS } = await import('../src/app/ShopController.js');
+  const { CockpitRig } = await import('../src/world/CockpitRig.js');
+  const { WetNightLifeDetails, STROLLER_COUNT } = await import('../src/world/WetNightLifeDetails.js');
+  const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+  const { GameApp } = await import('../src/app/GameApp.js');
+  const { sanitizeGhostBoardId } = await import('../src/persistence/CloudSyncService.js');
+
+  // 1. Dynamic engine harmonics, Doppler siren, and urban cityHum ambient mix
+  const hCalm = computeEngineHarmonics({ speed: 12, rpm: 0.35, gear: 2, turboLevel: 0 });
+  const hBoost = computeEngineHarmonics({ speed: 46, rpm: 0.92, gear: 5, boosting: true, turboLevel: 3 });
+  assert.ok(hBoost.fundamentalHz > hCalm.fundamentalHz);
+  assert.ok(hBoost.turboGain > 0);
+  const sWail = computeSirenDoppler({ distance: 45, closingSpeed: 0, wantedLevel: 2, timeSec: 0.25 });
+  const sYelp = computeSirenDoppler({ distance: 12, closingSpeed: 20, wantedLevel: 4, timeSec: 0.25 });
+  assert.equal(sWail.mode, 'wail');
+  assert.equal(sYelp.mode, 'yelp');
+  assert.ok(sYelp.gain > sWail.gain);
+  assert.ok(computeAmbientMix({ district: 'DOWNTOWN', dayFactor: 0.1 }).cityHum > 0.5);
+
+  // 2. TacticalPursuitSystem PIT intercept, barricades, flares & Heat 5 chopper lock
+  const pit2 = computePitIntercept({ x: 5, z: 0 }, { x: 0, z: 0 }, { x: 0, z: 18 }, 2);
+  const pit4 = computePitIntercept({ x: 5, z: 0 }, { x: 0, z: 0 }, { x: 0, z: 18 }, 4);
+  assert.equal(pit2.mode, 'box-in');
+  assert.equal(pit4.mode, 'pit-maneuver');
+  const scene = new THREE.Scene();
+  const tac = new TacticalPursuitSystem(scene);
+  const s5 = tac.update(0.1, {
+    wantedLevel: 5,
+    playerPos: { x: 0, z: 0 },
+    playerVel: { x: 0, z: 14 },
+    spotlightLocked: true,
+    inVehicle: true,
+  });
+  assert.equal(s5.tactic, 'swat-air-support');
+  assert.equal(s5.roadblockCount, 1);
+  assert.equal(s5.flareCount, 1);
+  assert.ok(s5.chopperLockIntensity > 0);
+  tac.update(0.1, { wantedLevel: 0, playerPos: { x: 0, z: 0 }, inVehicle: false });
+  assert.equal(tac.roadblocks.length, 0);
+  tac.dispose();
+
+  // 3. CrewAllySystem recruitment, combat fire, save/load round-trip & dispose
+  assert.equal(CREW_ROSTER_DEFS.length, 2);
+  const econ = new EconomySystem(4000);
+  const crew = new CrewAllySystem(scene);
+  const hired = crew.recruit('ally.javi', econ, { x: 0, z: 0 });
+  assert.equal(hired.success, true);
+  let dmgTaken = 0;
+  const mockHostile = { x: 5, z: 0, alive: true, onAllyHit: (d) => { dmgTaken += d; } };
+  crew.update(0.05, { playerPos: { x: 0, z: 0 }, hostiles: [mockHostile] });
+  assert.ok(dmgTaken > 0);
+  const savedCrew = crew.toSaveData();
+  const crew2 = new CrewAllySystem(null);
+  crew2.fromSaveData(savedCrew);
+  assert.equal(crew2.getRecruitedAllies().length, 1);
+  crew.dispose();
+
+  // 4. GhostReplaySystem encode/decode, interpolation, split delta, run lifecycle & sanitizer
+  const rawSamples = [
+    { x: 0, z: 0, yaw: 0 },
+    { x: 2.4, z: -12.6, yaw: 0.12 },
+    { x: 5.0, z: -26.0, yaw: 0.25 },
+  ];
+  const enc = encodeGhostPath(rawSamples);
+  assert.ok(enc.length > 0 && /^[0-9,\-|]+$/.test(enc));
+  const dec = decodeGhostPath(enc, 8);
+  assert.equal(dec.length, 3);
+  const mid = sampleGhostAtTime(dec, dec[1].t * 0.5);
+  assert.ok(mid.z < -4 && mid.z > -8);
+  const sp = computeSplitDelta(4.5, 200, 400, 10.0);
+  assert.equal(sp.ahead, true);
+  assert.equal(sp.label, '-0.50s');
+  const gr = new GhostReplaySystem(scene);
+  gr.startRun('dyno-quarter-mile');
+  gr.recordTick(0.1, { x: -102, z: 100 }, Math.PI);
+  gr.recordTick(0.15, { x: -102, z: 80 }, Math.PI);
+  const fin = gr.finishRun(9.4, { displayName: 'MAKO', vehicleLabel: 'VIPER' });
+  assert.equal(fin.isPersonalBest, true);
+  assert.equal(sanitizeGhostBoardId('street-races'), 'street-races');
+  assert.equal(sanitizeGhostBoardId('invalid'), 'dyno-quarter-mile');
+  gr.dispose();
+
+  // 5. Drive-In Mod Bay locations & proximity detection
+  assert.equal(MOD_BAY_SPOTS.length, 2);
+  const fakeShop = Object.create(ShopController.prototype);
+  const foundBay = fakeShop.findNearbyModBay({ x: -95, z: 7 });
+  assert.ok(foundBay && foundBay.id === 'modbay.auto-works');
+
+  // 6. 3D CockpitRig steering wheel, dial needles, mirror police flash, rain streaks & dispose
+  const cam = new THREE.PerspectiveCamera();
+  const rig = new CockpitRig(cam);
+  rig.update({ active: true, speed: 30, maxSpeed: 50, rpm: 0.8, steerAngle: 0.4, wetness: 0.7, wantedLevel: 3, timeSec: 1.2 });
+  assert.equal(rig.root.visible, true);
+  assert.notEqual(rig.wheelGroup.rotation.z, 0);
+  assert.equal(rig.rainPlane.visible, true);
+  rig.setQuality('low');
+  rig.update({ active: true, wetness: 0.9 });
+  assert.equal(rig.rainPlane.visible, false);
+  rig.dispose();
+  assert.equal(rig.wheelGroup, null);
+
+  // 7. WetNightLifeDetails builds, animates, switches quality & disposes cleanly
+  const wnl = new WetNightLifeDetails(scene).build();
+  assert.equal(wnl.modBays.length, 2);
+  assert.equal(wnl.cruisers.length, 4);
+  assert.equal(wnl.strollerBodyMesh.count, STROLLER_COUNT);
+  const cx0 = wnl.cruisers[0].group.position.x;
+  wnl.update({ timeSec: 2.5, dayFactor: 0.15, wetness: 0.85, reducedMotion: false });
+  assert.notEqual(wnl.cruisers[0].group.position.x, cx0);
+  assert.equal(wnl.wetSheenMeshes[0].mesh.visible, true);
+  wnl.setQuality('low');
+  assert.equal(wnl.cruisers[0].group.visible, false);
+  wnl.dispose();
+  for (const val of Object.values(wnl.getState())) assert.equal(val, 0);
+
+  // 8. Smart HUD Mode cycling & auto-fade
+  const fakeApp = Object.create(GameApp.prototype);
+  fakeApp.hud = { toast: () => {} };
+  assert.equal(fakeApp.setHudMode('smart'), 'smart');
+  assert.equal(fakeApp.updateSmartHudAutoFade(0.1, { speed: 10 }), false);
+  for (let i = 0; i < 45; i++) fakeApp.updateSmartHudAutoFade(0.1, { speed: 12 });
+  assert.equal(fakeApp._hudCalm, true);
+  assert.equal(fakeApp.updateSmartHudAutoFade(0.1, { wantedLevel: 2 }), false);
+  assert.equal(fakeApp.cycleHudMode(), 'minimal');
+  assert.equal(fakeApp.cycleHudMode(), 'diegetic');
+
+  // 9. Blueprint, Firestore Rules, HTML, WorldBuilder contracts
+  const bp = JSON.parse(fs.readFileSync(path.resolve('firebase-blueprint.json'), 'utf8'));
+  assert.equal(bp.entities.LeaderboardEntry.properties.boardId.enum.length, 7);
+  assert.ok(bp.entities.GhostReplay && bp.firestore['/ghosts/{boardId}/entries/{userId}']);
+  const rules = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
+  assert.ok(rules.includes('match /ghosts/{boardId}/entries/{userId}'));
+  assert.ok(rules.includes('isValidGhostReplay'));
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  for (const tok of ['id="ghost-split-badge"', 'id="pause-hudmode-button"', 'id="pause-modbay-button"', 'id="pause-crew-button"']) {
+    assert.ok(html.includes(tok), `Missing Round 22 HTML token: ${tok}`);
+  }
+  assert.equal(typeof WorldBuilder.prototype.getWetNightLifeDetails, 'function');
+});
+
+test('Round 23 wave: realism/world settings presets & toggles, fuel & smoke damage, slow-mo stunt replay, ring toss carnival & prize booth, 10 daily bounties, living city details, and ghost challenger picker', async () => {
+  const { WORLD_REALISM_TOGGLE_KEYS, REALISM_PRESETS } = await import('../src/ui/settings/SettingsSystem.js');
+  const { GAS_STATION_SPOTS, computeFuelBurnRate, getDamageSmokeState, FuelAndDamageSystem } = await import('../src/gameplay/FuelAndDamageSystem.js');
+  const { StuntReplaySystem, REPLAY_MAX_SAMPLES } = await import('../src/gameplay/StuntReplaySystem.js');
+  const { CARNIVAL_PRIZES, MiniGameSystem: MGClass, MINIGAME_DEFS: MGDefs } = await import('../src/gameplay/MiniGameSystem.js');
+  const { HOT_CONTRACT_POOL } = await import('../src/gameplay/HotContractSystem.js');
+  const { LivingCityDetails } = await import('../src/world/LivingCityDetails.js');
+
+  // 1. Settings presets & 8 toggles
+  assert.equal(WORLD_REALISM_TOGGLE_KEYS.length, 14);
+  assert.equal(REALISM_PRESETS.arcade.fuelEnabled, false);
+  assert.equal(REALISM_PRESETS.balanced.fuelEnabled, true);
+  assert.equal(REALISM_PRESETS.sim.autoPromptsEnabled, false);
+
+  // 2. Fuel & engine smoke damage
+  assert.ok(GAS_STATION_SPOTS.length >= 3);
+  assert.ok(computeFuelBurnRate(40, 1, true) > computeFuelBurnRate(20, 0.5, false));
+  assert.equal(getDamageSmokeState(90), 'none');
+  assert.equal(getDamageSmokeState(60), 'steam');
+  assert.equal(getDamageSmokeState(35), 'smoke');
+  assert.equal(getDamageSmokeState(15), 'critical');
+  const fuelSys = new FuelAndDamageSystem(null);
+  fuelSys.setFuel('coupe', 0.5);
+  const s1 = fuelSys.stepVehicle({ vehicleId: 'coupe', speedAbs: 40, throttleAbs: 1, boostActive: true, healthPct: 20, dt: 0.25 });
+  assert.equal(s1.empty, true);
+  assert.equal(s1.throttleMult, 0.22);
+  assert.equal(s1.smokeState, 'critical');
+  let cash = 200;
+  const mockEcon = { get cash() { return cash; }, spend(n) { cash -= n; }, addCash(n) { cash += n; }, getCash() { return cash; }, spendCash(n) { if (cash < n) return false; cash -= n; return true; } };
+  const ref = fuelSys.refuelAtStation('coupe', mockEcon);
+  assert.equal(ref.refueled, true);
+  assert.equal(fuelSys.getFuel('coupe'), 100);
+  fuelSys.dispose();
+
+  // 3. Stunt replay camera & ring buffer
+  const rep = new StuntReplaySystem();
+  for (let i = 0; i < 40; i++) {
+    rep.captureFrame({ x: i * 1.2, y: 0, z: i * 0.4, yaw: 0.2, speed: 28, tag: i === 20 ? 'AIR STUNT' : null }, 0.05);
+  }
+  assert.ok(rep.samples.length <= REPLAY_MAX_SAMPLES && rep.samples.length >= 30);
+  const openRes = rep.openReplay();
+  assert.equal(openRes.opened, true);
+  assert.equal(openRes.tag, 'AIR STUNT');
+  assert.equal(rep.setSpeedScale(0.25), 0.25);
+  const pose = rep.stepPlayback(0.05);
+  assert.ok(pose && Number.isFinite(pose.camPos.x) && Number.isFinite(pose.lookAt.z));
+  rep.scrubTo(0.8);
+  assert.ok(rep.getProgressRatio() > 0.75);
+  rep.closeReplay();
+
+  // 4. Ring Toss 85 carnival game & prize booth persistence
+  assert.ok(MGDefs['ring-toss-85']);
+  assert.ok(CARNIVAL_PRIZES.length >= 3);
+  const mg = new MGClass(null);
+  assert.equal(mg.start('ring-toss-85'), true);
+  const goldHit = mg.tossRing85(0, 0.72);
+  assert.equal(goldHit.ok, true);
+  assert.equal(goldHit.tier, 'gold');
+  assert.ok(goldHit.ticketsEarned >= 180);
+  const prizeRes = mg.redeemCarnivalPrize('prize.cash-600', mockEcon);
+  assert.equal(prizeRes.ok, true);
+  const savedRecs = mg.toSaveData();
+  const mg2 = new MGClass(null);
+  mg2.fromSaveData(savedRecs);
+  assert.equal(mg2.records.tickets, mg.records.tickets);
+  mg.stop(false);
+
+  // 5. Daily bounty pool expanded to 10
+  assert.equal(HOT_CONTRACT_POOL.length, 10);
+  for (const id of ['hc.fuel', 'hc.carnival', 'hc.ghost', 'hc.roadblock']) {
+    assert.ok(HOT_CONTRACT_POOL.some((c) => c.id === id), `Missing bounty ${id}`);
+  }
+
+  // 6. Toggleable LivingCityDetails & storm power flicker
+  const lcd = new LivingCityDetails(null);
+  lcd.setSettings({ trafficSignalsEnabled: false, windSwayEnabled: false, storefrontPropsEnabled: false, safehousePhotoWallEnabled: false });
+  assert.equal(lcd._signalGroup.visible, false);
+  assert.equal(lcd._palmGroup.visible, false);
+  assert.equal(lcd._storefrontGroup.visible, false);
+  assert.equal(lcd._photoWallGroup.visible, false);
+  lcd.setSettings({ trafficSignalsEnabled: true, windSwayEnabled: true, storefrontPropsEnabled: true, safehousePhotoWallEnabled: true, stormPowerFlickerEnabled: true });
+  lcd.setQuality('low');
+  assert.equal(lcd._fogGroup.visible, false);
+  lcd.setQuality('high');
+  assert.equal(lcd._fogGroup.visible, true);
+  const upd = lcd.update(0.15, { stormIntensity: 0.9 });
+  assert.ok(upd.flickerFactor >= 0.35 && upd.flickerFactor <= 1);
+  lcd.dispose();
+
+  // 7. Integration contracts (HTML, CSS, WorldBuilder, GameApp, CareerCloudController)
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  for (const tok of ['data-settings-tab-btn="realism"', 'data-settings-tab="realism"', 'data-realism-preset="arcade"', 'data-realism-toggle="safehousePhotoWallEnabled"', 'id="fuel-readout"', 'id="replay-overlay"', 'id="pause-replay-button"']) {
+    assert.ok(html.includes(tok), `Missing Round 23 HTML token: ${tok}`);
+  }
+  const cloudSrc = fs.readFileSync(path.resolve('src/app/CareerCloudController.js'), 'utf8');
+  assert.ok(cloudSrc.includes('refreshGhostBoard') && cloudSrc.includes('raceGhostChallenger') && cloudSrc.includes('shareLocalGhostPB'));
+  const shopSrc = fs.readFileSync(path.resolve('src/app/ShopController.js'), 'utf8');
+  assert.ok(shopSrc.includes("ghostSystem?.startRun?.('dyno-quarter-mile')"));
+  const appSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  assert.ok(appSrc.includes('toggleStuntReplay') && appSrc.includes("ghostSystem?.startRun?.('street-races')"));
+  const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+  assert.equal(typeof WorldBuilder.prototype.getLivingCityDetails, 'function');
+});
+
+test('Round 24 wave: 14 realism toggles, pink-slip duels & unique cars, coast guard heli rescue, cassette jukebox, wet hydroplaning & pop-up lights/roof, boardwalk life/diner/vending, claw-catch-85, and postcard badges', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { WORLD_REALISM_TOGGLE_KEYS, REALISM_PRESETS } = await import('../src/ui/settings/SettingsSystem.js');
+  const { vehicleCatalog } = await import('../src/data/vehicles/vehicle-catalog.js');
+  const { INTERIOR_ENTRANCES } = await import('../src/world/DistrictRegistry.js');
+  const { PINK_SLIP_RIVALS, PinkSlipDuelSystem } = await import('../src/gameplay/PinkSlipDuelSystem.js');
+  const { ROOFTOP_HELIPAD_SPOT, DISTRESS_FLARE_SPOTS, CoastGuardRescueSystem } = await import('../src/gameplay/CoastGuardRescueSystem.js');
+  const { TAPE_TRACK_PROFILES, CassetteJukeboxSystem } = await import('../src/gameplay/CassetteJukeboxSystem.js');
+  const { computeWetGripPhysics, VehicleHardwareController } = await import('../src/gameplay/VehicleHardwareAndGrip.js');
+  const { VENDING_MACHINE_SPOTS, DINER_MEALS, CoastalBoardwalkLife } = await import('../src/world/CoastalBoardwalkLife.js');
+  const { MiniGameSystem: MGClass, MINIGAME_DEFS: MGDefs } = await import('../src/gameplay/MiniGameSystem.js');
+  const { POSTCARD_BADGE_DEFS, evaluatePostcardBadges, composePostcardDataUrl } = await import('../src/gameplay/PostcardBadgeSystem.js');
+  const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+
+  // 1. Expanded Settings toggles & presets
+  assert.equal(WORLD_REALISM_TOGGLE_KEYS.length, 14);
+  for (const key of ['hydroplaningEnabled', 'headlightsAutoEnabled', 'coastalLifeEnabled', 'jukeboxAutoPlayEnabled', 'pinkSlipHardMode', 'dinerBuffsEnabled']) {
+    assert.ok(WORLD_REALISM_TOGGLE_KEYS.includes(key), `Missing toggle key ${key}`);
+  }
+  assert.equal(REALISM_PRESETS.arcade.hydroplaningEnabled, false);
+  assert.equal(REALISM_PRESETS.sim.pinkSlipHardMode, true);
+  assert.equal(REALISM_PRESETS.sim.headlightsAutoEnabled, false);
+
+  // 2. Pink-Slip reward vehicles & Coral Star Diner interior
+  const catalogIds = Object.keys(vehicleCatalog);
+  for (const vid of ['vehicle.pink-sunset', 'vehicle.pink-obsidian', 'vehicle.pink-cobalt']) {
+    assert.ok(catalogIds.includes(vid), `Missing reward vehicle ${vid}`);
+  }
+  assert.ok(INTERIOR_ENTRANCES.some((e) => e.id === 'interior.coral-diner'));
+
+  // 3. Pink-Slip Duel System
+  assert.equal(PINK_SLIP_RIVALS.length, 3);
+  let wallet = 5000;
+  const mockEcon = {
+    get cash() { return wallet; },
+    getCash() { return wallet; },
+    spendCash(n) { if (wallet < n) return false; wallet -= n; return true; },
+    addCash(n) { wallet += n; },
+  };
+  const duels = new PinkSlipDuelSystem();
+  duels.cancelDuel();
+  duels.setHardMode(false);
+  const startNormal = duels.startDuel('duel.rico-sunset', mockEcon);
+  assert.equal(startNormal.ok, true);
+  assert.equal(startNormal.duel.feePaid, 600);
+  let finalDuelRes = null;
+  for (const wp of startNormal.duel.waypoints) {
+    finalDuelRes = duels.update(0.1, wp);
+  }
+  assert.ok(finalDuelRes?.completed?.won === true);
+  assert.equal(duels.getRivals().find((r) => r.id === 'duel.rico-sunset').carUnlocked, true);
+  duels.setHardMode(true);
+  const startHard = duels.startDuel('duel.jax-causeway', mockEcon);
+  assert.equal(startHard.ok, true);
+  assert.equal(startHard.duel.feePaid, Math.round(1100 * 1.4));
+  duels.cancelDuel();
+
+  // 4. Coast Guard Rescue System
+  assert.equal(ROOFTOP_HELIPAD_SPOT.id, 'helipad.mirage-tower');
+  assert.equal(DISTRESS_FLARE_SPOTS.length, 3);
+  assert.equal(CoastGuardRescueSystem.prototype.isNearHelipad({ x: 42, z: -14 }), true);
+  const cg = new CoastGuardRescueSystem();
+  const rStart = cg.startRescue('flare.reef-1');
+  assert.equal(rStart.ok, true);
+  const flare = DISTRESS_FLARE_SPOTS[0];
+  let hoisted = false;
+  for (let i = 0; i < 20; i++) {
+    const u = cg.update(0.2, { x: flare.x, z: flare.z }, 8, 0);
+    if (u?.hoisted) hoisted = true;
+  }
+  assert.equal(hoisted, true);
+  const rDone = cg.update(0.2, { x: ROOFTOP_HELIPAD_SPOT.x, z: ROOFTOP_HELIPAD_SPOT.z }, 5, 0);
+  assert.equal(rDone?.completed?.success, true);
+
+  // 5. Cassette Deck Jukebox
+  assert.equal(Object.keys(TAPE_TRACK_PROFILES).length, 8);
+  const juke = new CassetteJukeboxSystem();
+  const mockHunt = { collected: new Set(['tape.strip-01', 'tape.marina-02']) };
+  assert.equal(juke.getUnlockedTapes(mockHunt).length, 2);
+  juke.setShuffle(false);
+  juke.setRepeat(true);
+  assert.equal(juke.play('tape.strip-01', mockHunt)?.id, 'tape.strip-01');
+  assert.equal(juke.next(mockHunt)?.id, 'tape.marina-02');
+  juke.update(0.2);
+  assert.ok(juke.elapsedSec > 0);
+  juke.dispose();
+
+  // 6. Wet hydroplaning & vehicle hardware (pop-up lights + convertible roof)
+  const dry = computeWetGripPhysics({ speedAbs: 45, wetness: 0, hydroplaningEnabled: true, hydroplaningStrength: 70 });
+  assert.equal(dry.gripMultiplier, 1.0);
+  assert.equal(dry.hydroplaning, false);
+  const wet = computeWetGripPhysics({ speedAbs: 45, wetness: 1, hydroplaningEnabled: true, hydroplaningStrength: 85, inPuddle: true });
+  assert.ok(wet.gripMultiplier < 0.8);
+  assert.equal(wet.hydroplaning, true);
+  const vh = new VehicleHardwareController();
+  assert.equal(vh.toggleHeadlights(), true);
+  assert.equal(vh.toggleRoof(), true);
+  const vhState = vh.update(0.2, { dayFactor: 0.8, speedAbs: 40, wetness: 0.9, settings: { headlightsAutoEnabled: false, hydroplaningEnabled: true, hydroplaningStrength: 75 } });
+  assert.ok(vhState.headlightAnim > 0.5 && vhState.roofAnim > 0.5);
+
+  // 7. Boardwalk life, helipad beacon, diner meals & vending machines
+  assert.equal(VENDING_MACHINE_SPOTS.length, 4);
+  assert.equal(DINER_MEALS.length, 2);
+  const life = new CoastalBoardwalkLife(null);
+  life.setSettings({ coastalLifeEnabled: false, dinerBuffsEnabled: true });
+  assert.equal(life._lifeGroup.visible, false);
+  life.setSettings({ coastalLifeEnabled: true });
+  life.setQuality('low');
+  assert.equal(life._lifeGroup.visible, false);
+  life.setQuality('high');
+  assert.equal(life._lifeGroup.visible, true);
+  const player = { health: 40, armor: 0 };
+  assert.equal(life.useVendingMachine('vending.strip', mockEcon, player).ok, true);
+  assert.ok(player.health > 40);
+  assert.equal(life.buyDinerMeal('meal.combo', mockEcon, player).ok, true);
+  assert.equal(player.health, 100);
+  assert.equal(player.armor, 20);
+  life.update(0.12);
+  life.dispose();
+
+  // 8. Claw Catch 85 mini-game & persistence
+  assert.ok(MGDefs['claw-catch-85']);
+  const mg = new MGClass(null);
+  assert.equal(mg.start('claw-catch-85'), true);
+  const grab = mg.dropClaw85(320);
+  assert.equal(grab.ok, true);
+  assert.ok(grab.ticketsEarned > 0);
+  assert.ok(mg.records.clawGrabs >= 1);
+  const savedMG = mg.toSaveData();
+  const mg2 = new MGClass(null);
+  mg2.fromSaveData(savedMG);
+  assert.equal(mg2.records.clawGrabs, mg.records.clawGrabs);
+  mg.stop(false);
+
+  // 9. Postcard badges & headless postcard export fallback
+  assert.equal(POSTCARD_BADGE_DEFS.length, 6);
+  const badgeRes = evaluatePostcardBadges({
+    pinkSlipWins: 1,
+    rescuedTotal: 1,
+    tapesCollected: 4,
+    clawGrabs: 1,
+    stormRider: true,
+    dinerVisits: 1,
+  });
+  assert.equal(badgeRes.unlockedCount, 6);
+  const cardRes = composePostcardDataUrl({ caption: 'Test Card', district: 'Ocean Mirage Strip' });
+  assert.equal(cardRes.ok, false);
+  assert.equal(cardRes.reason, 'no_canvas_env');
+
+  // 10. HTML, WorldBuilder, and GameApp integration contracts
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  for (const tok of [
+    'id="slider-hydroplaning-strength"',
+    'data-realism-toggle="dinerBuffsEnabled"',
+    'id="jukebox-overlay"',
+    'id="pause-jukebox-button"',
+    'id="pause-roof-button"',
+    'id="pause-pinkslip-button"',
+    'id="pause-rescue-button"',
+    'id="polaroid-postcard-export-btn"',
+    'id="postcard-badge-shelf"',
+  ]) {
+    assert.ok(html.includes(tok), `Missing Round 24 HTML token: ${tok}`);
+  }
+  assert.equal(typeof WorldBuilder.prototype.getCoastalBoardwalkLife, 'function');
+  const appSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  for (const fn of ['toggleJukebox', 'toggleRoofAndLights', 'startNextPinkSlipDuel', 'startCoastGuardRescue', 'exportCurrentPostcard']) {
+    assert.ok(appSrc.includes(fn), `Missing GameApp handler: ${fn}`);
+  }
+});
+
+test('Round 24 polish & deep wiring: Economy grantVehicle, Coral Star Diner interior, rescue waypoints, hydroplaning physics hook, vending prompts, jukebox auto-play, and live postcard frame capture', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { EconomySystem } = await import('../src/gameplay/economy/EconomySystem.js');
+  const { CoastGuardRescueSystem, ROOFTOP_HELIPAD_SPOT } = await import('../src/gameplay/CoastGuardRescueSystem.js');
+  const { HUD } = await import('../src/ui/HUD.js');
+
+  // 1. Pink-slip reward cars actually unlock into ownedVehicles via grantVehicle
+  const econ = new EconomySystem();
+  const startCash = econ.getCash();
+  assert.equal(econ.ownsVehicle('vehicle.pink-sunset'), false);
+  const g1 = econ.grantVehicle('vehicle.pink-sunset');
+  assert.equal(g1.success, true);
+  assert.equal(g1.alreadyOwned, false);
+  assert.equal(econ.ownsVehicle('vehicle.pink-sunset'), true);
+  assert.equal(econ.getCash(), startCash);
+  const g2 = econ.grantVehicle('vehicle.pink-sunset');
+  assert.equal(g2.success, true);
+  assert.equal(g2.alreadyOwned, true);
+
+  // 2. Coast Guard rescue waypoints for flare hoist and helipad return
+  const cg = new CoastGuardRescueSystem();
+  assert.equal(cg.getWaypoint(), null);
+  cg.startRescue('flare.reef-1');
+  const flareWp = cg.getWaypoint();
+  assert.ok(flareWp && flareWp.label.includes('HOIST'));
+  cg.activeMission.phase = 'return';
+  const padWp = cg.getWaypoint();
+  assert.equal(padWp.id, ROOFTOP_HELIPAD_SPOT.id);
+  assert.equal(padWp.position.x, ROOFTOP_HELIPAD_SPOT.x);
+
+  // 3. Coral Star Diner & Claw Catch 85 interior stations
+  const imSrc = fs.readFileSync(path.resolve('src/world/InteriorManager.js'), 'utf8');
+  assert.ok(imSrc.includes("'interior.coral-diner':"));
+  assert.ok(imSrc.includes("action: 'diner-coffee'"));
+  assert.ok(imSrc.includes("action: 'diner-combo'"));
+  assert.ok(imSrc.includes("action: 'claw-catch-85'"));
+
+  // 4. Hydroplaning grip hook in VehiclePhysics (CharacterController.js)
+  const ccSrc = fs.readFileSync(path.resolve('src/actors/CharacterController.js'), 'utf8');
+  assert.ok(ccSrc.includes('this._extraGripMult'));
+
+  // 5. GameApp wiring contracts
+  const appSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  for (const needle of [
+    'jukeboxAutoPlayEnabled',
+    'buyDinerMeal',
+    'useVendingMachine',
+    'findNearbyVending',
+    'this.vehicle._extraGripMult',
+    'sourceImage: this.running ? liveCanvas : null',
+    'pink-slip-gate',
+    'this.coastGuardSystem?.getWaypoint?.()',
+    'PINK-SLIP DUEL ·',
+    'RESCUE ·',
+  ]) {
+    assert.ok(appSrc.includes(needle), `Missing GameApp wiring: ${needle}`);
+  }
+
+  // 6. HUD.updateMission custom subtitle/countLabel rendering
+  const el = () => ({ textContent: '', style: { width: '' }, classList: { toggle() {}, add() {}, remove() {} } });
+  const fakeUi = {
+    missionTitle: el(),
+    missionCopy: el(),
+    missionProgress: el(),
+    missionCount: el(),
+  };
+  const hud = new HUD(fakeUi);
+  const fakeMission = { isActive: () => false, isCompleted: () => false, getDefinition: () => null, state: { completed: 0 } };
+  hud.updateMission(fakeMission, {
+    title: 'DUEL · RICO VEGA',
+    subtitle: 'GATE 2/4 · RIVAL 31%',
+    progress: 0.5,
+    timeLeft: 19.2,
+    countLabel: 'PINK-SLIP DUEL · 20 SEC LEFT',
+  });
+  assert.equal(fakeUi.missionTitle.textContent, 'DUEL · RICO VEGA');
+  assert.equal(fakeUi.missionCopy.textContent, 'GATE 2/4 · RIVAL 31%');
+  assert.equal(fakeUi.missionProgress.style.width, '50.0%');
+  assert.equal(fakeUi.missionCount.textContent, 'PINK-SLIP DUEL · 20 SEC LEFT');
+});
+
+
+
 

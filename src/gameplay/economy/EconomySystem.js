@@ -262,6 +262,20 @@ export class EconomySystem {
     return { success: true, cost: price };
   }
 
+  grantVehicle(vehicleId) {
+    if (!vehicleId || typeof vehicleId !== 'string') return { success: false, reason: 'invalid' };
+    if (this.ownsVehicle(vehicleId)) return { success: true, alreadyOwned: true };
+    const def = getVehicleDef(vehicleId);
+    this.ownedVehicles[vehicleId] = {
+      health: def.health || 100,
+      paintId: null,
+      upgrades: {},
+      stored: false,
+      impounded: false,
+    };
+    return { success: true, alreadyOwned: false, vehicleId };
+  }
+
   setActiveVehicle(vehicleId) {
     if (!this.ownsVehicle(vehicleId)) return false;
     this.activeVehicleId = vehicleId;
