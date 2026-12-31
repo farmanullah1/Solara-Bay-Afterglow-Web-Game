@@ -24,7 +24,7 @@ import {
   STRIPE_OPTIONS,
   UNDERGLOW_OPTIONS,
 } from '../gameplay/economy/EconomySystem.js';
-import { sanitizeVehiclePlate } from '../persistence/SaveManager.js';
+import { sanitizeVehiclePlate } from '../persistence/SaveManager.ts';
 import { audio } from '../audio/AudioSystem.js';
 import { disposeObject3DResources } from '../world/WorldStreamer.js';
 

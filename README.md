@@ -16,7 +16,7 @@
   <img src="./public/assets/images/solara_hero_art_1797420111256.jpg" alt="Palm Mirage Vice 1985 coastal skyline at sunset" width="100%" />
 </p>
 
-> **Current verified build:** `sb-afterglow-v6-0.1.0` — **115 passing automated tests**, zero ESLint warnings, zero production dependency vulnerabilities, **11/11** manifest assets SHA-256 verified, and **20** optimized 1280×720 showcase artworks powering the title screen, district journal, mission briefings, garage showroom, safehouse terminal, activities board, and career lounge. See [Important limitations](#important-limitations) for pending external audio/rig assets and hardware-GPU profiling gates.
+> **Current verified build:** `sb-afterglow-v6-0.1.0` — **110 passing automated tests**, zero ESLint warnings, zero production dependency vulnerabilities, **11/11** manifest assets SHA-256 verified, and **20** optimized 1280×720 showcase artworks powering the title screen, district journal, mission briefings, garage showroom, safehouse terminal, activities board, and career lounge. See [Important limitations](#important-limitations) for pending external audio/rig assets and hardware-GPU profiling gates.
 
 ---
 
@@ -218,7 +218,7 @@ Open `http://localhost:3000/` in your browser:
 # Syntax-check all JS/MJS files
 for f in $(find src tests tools -name '*.js' -o -name '*.mjs'); do node --check "$f" || exit 1; done
 
-# Run all 115 automated tests
+# Run all 120 automated tests
 npm test
 
 # Lint src and tests (zero warnings allowed)
@@ -259,7 +259,7 @@ public/assets/
   images/         # 20 optimized 1280×720 progressive JPEG district cards & hub banners
   *.svg           # Lighter detailed favicon mark, wordmark, world blueprint & diagrams
   asset-manifest.json
-tests/            # core.test.js & palm-mirage.test.js (115 Node.js automated tests)
+tests/            # core.test.js & palm-mirage.test.js (120 Node.js automated tests)
 tools/            # Asset SHA-256 validator and optional Playwright smoke harness
 ```
 

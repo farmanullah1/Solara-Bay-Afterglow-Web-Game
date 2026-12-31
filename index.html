@@ -9,6 +9,7 @@
     <link rel="preload" as="image" href="./assets/images/solara_hero_art_1797420111256.jpg" />
     <style>:root{--start-image:url("./assets/images/solara_hero_art_1797420111256.jpg")}</style>
     <link rel="icon" type="image/svg+xml" href="./assets/solara-mark.svg" />
+    <link rel="manifest" href="/manifest.json" />
   </head>
   <body>
     <div id="game-shell">
@@ -976,6 +977,11 @@
 
       <div id="loading-screen" class="loading-screen"><div class="loading-emblem">PM</div><span>TUNING PALM MIRAGE · 1985</span><div class="loading-track"><i></i></div></div>
     </div>
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(console.error);
+      }
+    </script>
     <script type="module" src="/src/main.js"></script>
     <div id="turf-raid-banner" class="turf-raid-banner hidden" role="status" aria-live="polite"></div>
 

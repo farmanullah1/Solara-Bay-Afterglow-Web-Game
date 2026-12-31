@@ -22,6 +22,6 @@
     "isolatedModules": true,
     "types": ["vite/client"]
   },
-  "include": ["src/**/*.js", "src/**/*.mjs", "tests/**/*.js", "vite.config.js"],
+  "include": ["src/**/*.js", "src/**/*.mjs", "src/**/*.ts", "src/**/*.tsx", "tests/**/*.js", "vite.config.js"],
   "exclude": ["node_modules", "dist", "public", "archive", "docs", "prompts", "tools"]
 }

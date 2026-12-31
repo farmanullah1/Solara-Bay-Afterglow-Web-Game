@@ -1,4 +1,4 @@
-import { readClientPref, writeClientPref } from '../persistence/SaveManager.js';
+import { readClientPref, writeClientPref } from '../persistence/SaveManager.ts';
 
 const STORAGE_KEY = 'palm-mirage-hot-contracts-v1';
 export const DAILY_SWEEP_BONUS = Object.freeze({ cash: 1000, rep: 100 });

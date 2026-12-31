@@ -44,7 +44,7 @@ const { MissionSystem } = await import('../src/gameplay/MissionSystem.js');
 const { EconomySystem } = await import('../src/gameplay/economy/EconomySystem.js');
 const { EmpireSystem, EMPIRE_FRONTS } = await import('../src/gameplay/economy/EmpireSystem.js');
 const { MiniGameSystem, MINIGAME_DEFS } = await import('../src/gameplay/MiniGameSystem.js');
-const { validateSaveData, CURRENT_SAVE_SCHEMA_VERSION } = await import('../src/persistence/SaveManager.js');
+const { validateSaveData, CURRENT_SAVE_SCHEMA_VERSION } = await import('../src/persistence/SaveManager.ts');
 
 test('Palm Mirage 1985 vehicle catalog and mesh factory build new vehicle classes', () => {
   for (const id of ['vehicle.coupe', 'vehicle.sedan', 'vehicle.sport', 'vehicle.muscle', 'vehicle.motorcycle', 'vehicle.golf-cart', 'vehicle.flatbed']) {
@@ -438,7 +438,7 @@ test('PhoneController Corrupt Precinct Bribe, Remote Impound Tow, and District S
 });
 
 test('Custom License Plates, 1/4-Mile Dyno Trial, and SaveManager v3 schema round-trip', async () => {
-  const { sanitizeVehiclePlate } = await import('../src/persistence/SaveManager.js');
+  const { sanitizeVehiclePlate } = await import('../src/persistence/SaveManager.ts');
   const { CUSTOM_PLATE_FEE } = await import('../src/gameplay/economy/EconomySystem.js');
   const { computeDynoStep, QUARTER_MILE_METERS, SIXTY_MPH_MS, DYNO_TRIAL_BONUS } = await import('../src/app/ShopController.js');
   const { eventBus } = await import('../src/app/EventBus.ts');
@@ -696,7 +696,7 @@ test('Wave 2: SaveStateMapper, EventBus 39 contracts, 5-star chopper spotlight l
 
 test('Wave 2: Neon Blackjack 1985 rules, vehicle styles persistence, and dyno PB ghost replay', async () => {
   const { BlackjackEngine, scoreHand, resolveRound, BLACKJACK_PHASES } = await import('../src/gameplay/BlackjackEngine.js');
-  const { sanitizeVehicleStyle, sanitizeVehicleStyles, validateSaveData } = await import('../src/persistence/SaveManager.js');
+  const { sanitizeVehicleStyle, sanitizeVehicleStyles, validateSaveData } = await import('../src/persistence/SaveManager.ts');
   const { VEHICLE_STYLE_FEE } = await import('../src/gameplay/economy/EconomySystem.js');
   const { computeDynoGhostProgress, QUARTER_MILE_METERS } = await import('../src/app/ShopController.js');
 
@@ -1295,7 +1295,7 @@ test('Auto Shop body mods and Armory weapon customization apply discounts, free 
     computeEffectiveWeaponStats,
     sanitizeWeaponMod,
   } = await import('../src/data/economy/customization-catalog.js');
-  const { validateSaveData } = await import('../src/persistence/SaveManager.js');
+  const { validateSaveData } = await import('../src/persistence/SaveManager.ts');
   const { makeVehicleMesh, applyVehicleStyleToMesh } = await import('../src/actors/CharacterController.js');
   const { buildWeaponMesh, applyWeaponModsToMesh } = await import('../src/actors/CharacterModel.js');
   const { eventBus } = await import('../src/app/EventBus.ts');
@@ -1660,7 +1660,7 @@ test('All-pillar expansion: StreetEventSystem, character/boat styling, HUD confi
     sanitizeCloudSlot,
     buildCompactCloudPayload,
   } = await import('../src/persistence/CloudSyncService.js');
-  const { validateSaveData } = await import('../src/persistence/SaveManager.js');
+  const { validateSaveData } = await import('../src/persistence/SaveManager.ts');
 
   // 1. StreetEventSystem lifecycle
   const evScene = new THREE.Scene();
@@ -1833,7 +1833,7 @@ test('Next-wave upgrades: CityServicesSystem, upgraded StreetEventSystem combos/
   const { sanitizeSafehouseDecor, createDefaultSafehouseDecor } = await import('../src/data/economy/safehouse-decor-catalog.js');
   const { createInteriorManager } = await import('../src/world/InteriorSystem.js');
   const { evaluateCareerMedals, sanitizeCareerStats, sanitizeMedals, CAREER_MEDAL_DEFS } = await import('../src/gameplay/CareerSystem.js');
-  const { validateSaveData } = await import('../src/persistence/SaveManager.js');
+  const { validateSaveData } = await import('../src/persistence/SaveManager.ts');
   const { sanitizeBoardId, buildCompactCloudPayload } = await import('../src/persistence/CloudSyncService.js');
 
   // 1. CityServicesSystem: Pay 'n' Spray proximity/cooldown & Speed Radar Traps
@@ -2926,7 +2926,7 @@ test('Round 15 wave: pulsing neon district signs and interactive headlight-react
 
   // 7. WorldBuilder and GameApp integration hooks present
   assert.equal(typeof WorldBuilder.prototype.getNightNeonPuddles, 'function');
-  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.ts'), 'utf8');
   assert.ok(gameAppSrc.includes('getNightNeonPuddles'));
 });
 
@@ -2987,7 +2987,7 @@ test('Round 16 wave: Marina Ferris wheel, sky blimp, rooftop billboards, beach p
 
   // WorldBuilder and GameApp wiring present
   assert.equal(typeof WorldBuilder.prototype.getCityLandmarksExtras, 'function');
-  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.ts'), 'utf8');
   assert.ok(gameAppSrc.includes('getCityLandmarksExtras'));
 });
 
@@ -3151,7 +3151,7 @@ test('Round 18 wave: StreetDetailKit bollards, shelters, rooftops, sailboats, sp
 
   // WorldBuilder and GameApp integration hooks present
   assert.equal(typeof WorldBuilder.prototype.getStreetDetailKit, 'function');
-  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.ts'), 'utf8');
   assert.ok(gameAppSrc.includes('getStreetDetailKit'));
 });
 
@@ -3166,7 +3166,7 @@ test('Round 19 wave: HarborAndAvenueDetails, new artwork banners, minimal Zen HU
     CHANNEL_BUOY_SPOTS,
   } = await import('../src/world/HarborAndAvenueDetails.js');
   const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
-  const { GameApp } = await import('../src/app/GameApp.js');
+  const { GameApp } = await import('../src/app/GameApp.ts');
   const { DISTRICT_ART_CARDS, DISCOVERABLE_LOCATIONS } = await import('../src/ui/map/MapSystem.js');
 
   // 1. Spec counts
@@ -3266,7 +3266,7 @@ test('Round 19 wave: HarborAndAvenueDetails, new artwork banners, minimal Zen HU
 
   // 7. WorldBuilder and GameApp integration hooks present
   assert.equal(typeof WorldBuilder.prototype.getHarborAndAvenueDetails, 'function');
-  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.ts'), 'utf8');
   assert.ok(gameAppSrc.includes('getHarborAndAvenueDetails'));
 });
 
@@ -3348,7 +3348,7 @@ test('Round 20 wave: BoardwalkAndSkylineDetails, new artwork banners, interactiv
   assert.ok(hudSrc.includes('node._wpDm'));
 
   assert.equal(typeof WorldBuilder.prototype.getBoardwalkAndSkylineDetails, 'function');
-  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.ts'), 'utf8');
   assert.ok(gameAppSrc.includes('getBoardwalkAndSkylineDetails'));
   assert.ok(gameAppSrc.includes('bindButtonKey(ui.radioBadge'));
 });
@@ -3364,7 +3364,7 @@ test('Round 21 wave: new vehicles, boss mission, pier arcade interior, dice-85 b
   const { CoastalLifeAndPolish, REFLECTOR_SPOTS, COAST_ROCK_SPOTS, SKY_LANTERN_SPOTS } = await import('../src/world/CoastalLifeAndPolish.js');
   const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
   const { DISTRICT_ART_CARDS, DISCOVERABLE_LOCATIONS } = await import('../src/ui/map/MapSystem.js');
-  const { GameApp } = await import('../src/app/GameApp.js');
+  const { GameApp } = await import('../src/app/GameApp.ts');
 
   // 1. Three new vehicles across land, sea, and air
   assert.equal(vehicleCatalog['vehicle.interceptor']?.class, 'pursuit');
@@ -3479,7 +3479,7 @@ test('Round 21 wave: new vehicles, boss mission, pier arcade interior, dice-85 b
   }
 
   assert.equal(typeof WorldBuilder.prototype.getCoastalLifeAndPolish, 'function');
-  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  const gameAppSrc = fs.readFileSync(path.resolve('src/app/GameApp.ts'), 'utf8');
   assert.ok(gameAppSrc.includes('getCoastalLifeAndPolish'));
 
   const fakeApp = Object.create(GameApp.prototype);
@@ -3508,7 +3508,7 @@ test('Round 22 wave: dynamic audio harmonics/Doppler, tactical pursuit barricade
   const { CockpitRig } = await import('../src/world/CockpitRig.js');
   const { WetNightLifeDetails, STROLLER_COUNT } = await import('../src/world/WetNightLifeDetails.js');
   const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
-  const { GameApp } = await import('../src/app/GameApp.js');
+  const { GameApp } = await import('../src/app/GameApp.ts');
   const { sanitizeGhostBoardId } = await import('../src/persistence/CloudSyncService.js');
 
   // 1. Dynamic engine harmonics, Doppler siren, and urban cityHum ambient mix
@@ -3744,7 +3744,7 @@ test('Round 23 wave: realism/world settings presets & toggles, fuel & smoke dama
   assert.ok(cloudSrc.includes('refreshGhostBoard') && cloudSrc.includes('raceGhostChallenger') && cloudSrc.includes('shareLocalGhostPB'));
   const shopSrc = fs.readFileSync(path.resolve('src/app/ShopController.js'), 'utf8');
   assert.ok(shopSrc.includes("ghostSystem?.startRun?.('dyno-quarter-mile')"));
-  const appSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.resolve('src/app/GameApp.ts'), 'utf8');
   assert.ok(appSrc.includes('toggleStuntReplay') && appSrc.includes("ghostSystem?.startRun?.('street-races')"));
   const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
   assert.equal(typeof WorldBuilder.prototype.getLivingCityDetails, 'function');
@@ -3916,7 +3916,7 @@ test('Round 24 wave: 14 realism toggles, pink-slip duels & unique cars, coast gu
     assert.ok(html.includes(tok), `Missing Round 24 HTML token: ${tok}`);
   }
   assert.equal(typeof WorldBuilder.prototype.getCoastalBoardwalkLife, 'function');
-  const appSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.resolve('src/app/GameApp.ts'), 'utf8');
   for (const fn of ['toggleJukebox', 'toggleRoofAndLights', 'startNextPinkSlipDuel', 'startCoastGuardRescue', 'exportCurrentPostcard']) {
     assert.ok(appSrc.includes(fn), `Missing GameApp handler: ${fn}`);
   }
@@ -3965,7 +3965,7 @@ test('Round 24 polish & deep wiring: Economy grantVehicle, Coral Star Diner inte
   assert.ok(ccSrc.includes('this._extraGripMult'));
 
   // 5. GameApp wiring contracts
-  const appSrc = fs.readFileSync(path.resolve('src/app/GameApp.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.resolve('src/app/GameApp.ts'), 'utf8');
   for (const needle of [
     'jukeboxAutoPlayEnabled',
     'buyDinerMeal',

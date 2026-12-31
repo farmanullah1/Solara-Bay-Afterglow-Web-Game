@@ -1,7 +1,7 @@
 import { setManagedTextureAnisotropy } from '../../engine/ProceduralTextures.js';
 import { VISUAL_MOOD_IDS, VISUAL_MOODS } from '../../engine/DayNightSystem.js';
 import { REBINDABLE_ACTIONS, formatKeyCode } from '../../app/InputManager.js';
-import { readClientPref, removeClientPref, readJsonPref, writeJsonPref } from '../../persistence/SaveManager.js';
+import { readClientPref, removeClientPref, readJsonPref, writeJsonPref } from '../../persistence/SaveManager.ts';
 import { BRAND } from '../../data/brand.js';
 
 export const SETTINGS_STORAGE_KEY = 'solara-bay-settings-v2';

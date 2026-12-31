@@ -44,7 +44,7 @@ globalThis.window = globalThis.window || {
 const { EconomySystem } = await import('../src/gameplay/economy/EconomySystem.js');
 const { WantedSystem } = await import('../src/gameplay/WantedSystem.js');
 const { PhysicsWorld } = await import('../src/engine/PhysicsWorld.js');
-const { SaveManager, validateSaveData } = await import('../src/persistence/SaveManager.js');
+const { SaveManager, validateSaveData } = await import('../src/persistence/SaveManager.ts');
 const { CollectiblesSystem } = await import('../src/gameplay/CollectiblesSystem.js');
 const { CharacterController, VehicleController, makeHumanoid, makeCar } = await import('../src/actors/CharacterController.js');
 
@@ -1026,7 +1026,7 @@ test('Vehicle progressive damage, garage store/impound/release/upgrades, and Sav
   assert.ok(vc.def.maxSpeed > def.maxSpeed);
 
   // SaveManager v1 -> v3 migration
-  const { migrateSaveData } = await import('../src/persistence/SaveManager.js');
+  const { migrateSaveData } = await import('../src/persistence/SaveManager.ts');
   const migrated = migrateSaveData({
     schemaVersion: 1,
     cash: 1500,
@@ -2253,7 +2253,7 @@ test('ContentValidator validates and rejects malformed mission, activity, pickup
 });
 
 test('SaveManager v3 supports multi-slot IndexedDB/memory persistence, backup recovery, fragile locks, and strict JSON import', async () => {
-  const { CURRENT_SAVE_SCHEMA_VERSION, SAVE_SLOTS } = await import('../src/persistence/SaveManager.js');
+  const { CURRENT_SAVE_SCHEMA_VERSION, SAVE_SLOTS } = await import('../src/persistence/SaveManager.ts');
   assert.equal(CURRENT_SAVE_SCHEMA_VERSION, 3);
   assert.deepEqual(SAVE_SLOTS, ['autosave', 'slot1', 'slot2', 'slot3']);
 
@@ -2761,14 +2761,14 @@ test('Contract 14.1–14.5: EventBus validates schemas, Weather never overrides 
       if (entry.isDirectory()) walk(full);
       else if (entry.name.endsWith('.js')) {
         const rel = path.relative(process.cwd(), full).replace(/\\/g, '/');
-        if (rel === 'src/persistence/SaveManager.js') continue;
+        if (rel === 'src/persistence/SaveManager.ts') continue;
         const text = fs.readFileSync(full, 'utf8');
         if (text.includes('localStorage')) violations.push(rel);
       }
     }
   };
   walk(path.join(process.cwd(), 'src'));
-  assert.deepEqual(violations, [], `Direct localStorage usage must be centralized in SaveManager.js, found: ${violations.join(', ')}`);
+  assert.deepEqual(violations, [], `Direct localStorage usage must be centralized in SaveManager.ts, found: ${violations.join(', ')}`);
 });
 
 test('Golden Scenarios (seeded, build-stamped): Mission Run, Chase & Escape, Vehicle Theft & Repair, Save/Migration, and Chunk Transition', async () => {
@@ -2776,7 +2776,7 @@ test('Golden Scenarios (seeded, build-stamped): Mission Run, Chase & Escape, Veh
   const { getMission } = await import('../src/data/missions/index.js');
   const { MissionSystem } = await import('../src/gameplay/MissionSystem.js');
   const { HIDE_SPOTS } = await import('../src/gameplay/WantedSystem.js');
-  const { SaveManager, validateSaveData } = await import('../src/persistence/SaveManager.js');
+  const { SaveManager, validateSaveData } = await import('../src/persistence/SaveManager.ts');
   const { WorldStreamer } = await import('../src/world/WorldStreamer.js');
 
   const BUILD_HASH = 'sb-afterglow-v6-0.1.0';
@@ -3329,7 +3329,7 @@ test('Contact shadow discs share resources safely, and HUD drives ghost bars, lo
 });
 
 test('Polish systems: SaveManager v3 fields, WeaponWheel armor plate & SVG silhouettes, CombatSystem tips, HUD stagger bar, MapSystem journal, EventBus & PedestrianAI graph', async () => {
-  const { migrateSaveData, validateSaveData } = await import('../src/persistence/SaveManager.js');
+  const { migrateSaveData, validateSaveData } = await import('../src/persistence/SaveManager.ts');
   const { WeaponWheel, WHEEL_ICON_PATHS } = await import('../src/ui/WeaponWheel.js');
   const { CombatSystem } = await import('../src/gameplay/combat/CombatSystem.js');
   const { EconomySystem } = await import('../src/gameplay/economy/EconomySystem.js');
@@ -3559,7 +3559,7 @@ test('Regression 1.2: shouldBlockCombat and CombatSystem._isUiBlocking block all
 });
 
 test('Regression 1.4: SaveManager.parseAndValidateImport strips __proto__/constructor pollution keys cleanly', async () => {
-  const { SaveManager } = await import('../src/persistence/SaveManager.js');
+  const { SaveManager } = await import('../src/persistence/SaveManager.ts');
   const sm = new SaveManager('test-proto-safety-v1', { useIndexedDB: false });
   const malicious = '{"schemaVersion":3,"x":12,"z":24,"cash":900,"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted2":true}}}';
   try {

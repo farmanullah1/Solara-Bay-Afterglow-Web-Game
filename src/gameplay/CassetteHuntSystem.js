@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { readClientPref, writeClientPref } from '../persistence/SaveManager.js';
+import { readClientPref, writeClientPref } from '../persistence/SaveManager.ts';
 
 const STORAGE_KEY = 'palm-mirage-cassettes-v1';
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { readJsonPref, writeJsonPref } from '../persistence/SaveManager.js';
+import { readJsonPref, writeJsonPref } from '../persistence/SaveManager.ts';
 
 /**
  * Quantized ghost replay capture, compact serialization (≤ 12 KB, Firestore-safe),

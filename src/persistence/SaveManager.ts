@@ -1,4 +1,3 @@
-import { clampSavePosition } from './save-bounds.js';
 import {
   VALID_PAINT_FINISH_IDS,
   VALID_RIM_STYLE_IDS,
@@ -11,11 +10,11 @@ import {
 } from '../data/economy/customization-catalog.js';
 import { sanitizeCareerStats, sanitizeMedals } from '../gameplay/CareerSystem.js';
 import { sanitizeSafehouseDecor } from '../data/economy/safehouse-decor-catalog.js';
+import { clampSavePosition } from './save-bounds.js';
 
 export const CURRENT_SAVE_SCHEMA_VERSION = 3;
-export const SAVE_SLOTS = Object.freeze(['autosave', 'slot1', 'slot2', 'slot3']);
+export const SAVE_SLOTS: readonly SaveSlotId[] = Object.freeze(['autosave', 'slot1', 'slot2', 'slot3']);
 
-// FIXME(storage): see agent.md §9 — Legacy 'solara-bay-*' IndexedDB/localStorage keys retained intentionally for backward compatibility.
 const DB_NAME = 'solara-bay-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'saves';
@@ -25,25 +24,161 @@ const MAX_IMPORT_JSON_BYTES = 512 * 1024;
 const VALID_DIFFICULTIES = new Set(['easy', 'normal', 'hard']);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function stripDangerousKeys(value, depth = 0) {
+type SaveSlotId = 'autosave' | 'slot1' | 'slot2' | 'slot3';
+type Difficulty = 'easy' | 'normal' | 'hard';
+type AdsMode = 'toggle' | 'hold';
+type RetroFilter = 'full' | 'subtle' | 'off';
+
+interface VehicleOwnedRecord {
+  health: number;
+  paintId: string | null;
+  upgrades: Record<string, number>;
+  stored: boolean;
+  impounded: boolean;
+}
+
+interface WeaponAmmoRecord {
+  mag: number;
+  reserve: number;
+}
+
+interface MoneyLedgerEntry {
+  id: string;
+  ts: number;
+  delta: number;
+  balance: number;
+  reason: string;
+  key: string | null;
+}
+
+interface ActivityRecord {
+  completions: number;
+  bestTime: number | null;
+  bestRank: string | null;
+  lastPlayedAt: string | null;
+}
+
+interface EmpireFront {
+  owned: boolean;
+  tier: number;
+  vaultCash: number;
+  totalCollected: number;
+  completedAssetMissions: string[];
+}
+
+interface EmpireState {
+  daysElapsed: number;
+  fronts: Record<string, EmpireFront>;
+}
+
+interface MiniGameRecords {
+  arcadeHighScore: number;
+  rangeBestScore: number;
+  rcBestTime: number | null;
+  blackjackProfit: number;
+  plays: number;
+}
+
+interface VehicleStyle {
+  stripeId: string;
+  underglowId: string;
+  paintFinish: string;
+  rimStyle: string;
+  spoilerStyle: string;
+  windowTint: string;
+  hornTone: string;
+  ownedParts: Record<string, string[]>;
+}
+
+interface DynoRecord {
+  bestQuarterMileSec: number;
+  bestZeroSixtySec: number | null;
+}
+
+interface GamepadSettings {
+  deadzone: number;
+  sensitivity: number;
+}
+
+interface SaveData {
+  schemaVersion: number;
+  cash: number;
+  health: number;
+  armor: number;
+  x: number;
+  z: number;
+  yaw: number;
+  completed: number;
+  completedMissions: string[];
+  ownedWeapons: string[];
+  ownedOutfits: string[];
+  playerOutfit: string;
+  ownedVehicles: Record<string, VehicleOwnedRecord>;
+  activeVehicleId: string;
+  radioStation: string;
+  audioMix: Record<string, unknown> | null;
+  cameraVehicleDistance: number;
+  cameraAimSensitivity: number;
+  combatVisualIntensity: number;
+  equippedWeapon: string;
+  weaponAmmo: Record<string, WeaponAmmoRecord>;
+  difficulty: Difficulty;
+  storyFlags: Record<string, boolean>;
+  rewardOnceKeys: string[];
+  moneyLedger: MoneyLedgerEntry[];
+  collectedPickups: string[];
+  activityRecords: Record<string, ActivityRecord>;
+  unlockedDistricts: string[];
+  discoveredLocations: string[];
+  seenCombatTips: string[];
+  adsMode: AdsMode;
+  empireState: EmpireState;
+  miniGameRecords: MiniGameRecords;
+  vehiclePlates: Record<string, string>;
+  vehicleStyles: Record<string, VehicleStyle>;
+  weaponMods: Record<string, unknown>;
+  characterStyle: unknown;
+  boatStyle: unknown;
+  careerStats: unknown;
+  medals: unknown;
+  safehouseDecor: unknown;
+  dynoRecords: Record<string, DynoRecord>;
+  onboardingSeen: boolean;
+  bribeCooldownUntil: number;
+  stuntJumps: string[];
+  retroFilter: RetroFilter;
+  keybindings: Record<string, string>;
+  gamepadSettings: GamepadSettings;
+  savedAt: string;
+  slotId: SaveSlotId;
+}
+
+interface KVBackend {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<boolean>;
+  remove(key: string): Promise<boolean>;
+}
+
+function stripDangerousKeys(value: unknown, depth = 0): unknown {
   if (depth > 8 || value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) {
     return value.map((item) => stripDangerousKeys(item, depth + 1));
   }
-  const clean = {};
-  for (const key of Object.keys(value)) {
+  const clean: Record<string, unknown> = {};
+  const obj = value as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
     if (FORBIDDEN_KEYS.has(key)) continue;
-    clean[key] = stripDangerousKeys(value[key], depth + 1);
+    clean[key] = stripDangerousKeys(obj[key], depth + 1);
   }
   return clean;
 }
 
-const clampNum = (val, min, max, fallback) => {
+const clampNum = (val: unknown, min: number, max: number, fallback: number): number => {
   const n = Number(val);
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 };
 
-export function readClientPref(key, fallback = null) {
+export function readClientPref(key: string, fallback: string | null = null): string | null {
   if (typeof key !== 'string' || !key) return fallback;
   try {
     if (typeof localStorage !== 'undefined') {
@@ -56,7 +191,7 @@ export function readClientPref(key, fallback = null) {
   return fallback;
 }
 
-export function writeClientPref(key, value) {
+export function writeClientPref(key: string, value: unknown): boolean {
   if (typeof key !== 'string' || !key) return false;
   try {
     if (typeof localStorage !== 'undefined') {
@@ -69,7 +204,7 @@ export function writeClientPref(key, value) {
   return false;
 }
 
-export function removeClientPref(key) {
+export function removeClientPref(key: string): boolean {
   if (typeof key !== 'string' || !key) return false;
   try {
     if (typeof localStorage !== 'undefined') {
@@ -82,7 +217,7 @@ export function removeClientPref(key) {
   return false;
 }
 
-export function readJsonPref(key, fallback = null) {
+export function readJsonPref(key: string, fallback: unknown = null): unknown {
   const raw = readClientPref(key, null);
   if (!raw) return fallback;
   try {
@@ -92,7 +227,7 @@ export function readJsonPref(key, fallback = null) {
   }
 }
 
-export function writeJsonPref(key, value) {
+export function writeJsonPref(key: string, value: unknown): boolean {
   try {
     return writeClientPref(key, JSON.stringify(value));
   } catch {
@@ -100,10 +235,10 @@ export function writeJsonPref(key, value) {
   }
 }
 
-function sanitizeStringArray(arr, maxItems = 64, maxLen = 64, fallback = []) {
+function sanitizeStringArray(arr: unknown, maxItems = 64, maxLen = 64, fallback: string[] = []): string[] {
   if (!Array.isArray(arr)) return [...fallback];
-  const out = [];
-  const seen = new Set();
+  const out: string[] = [];
+  const seen = new Set<string>();
   for (let i = 0; i < arr.length && out.length < maxItems; i++) {
     const item = arr[i];
     if (typeof item !== 'string') continue;
@@ -115,25 +250,28 @@ function sanitizeStringArray(arr, maxItems = 64, maxLen = 64, fallback = []) {
   return out;
 }
 
-function sanitizeOwnedVehicles(rawMap) {
-  const out = {};
+function sanitizeOwnedVehicles(rawMap: unknown): Record<string, VehicleOwnedRecord> {
+  const out: Record<string, VehicleOwnedRecord> = {};
   if (rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)) {
-    for (const [id, rec] of Object.entries(rawMap)) {
+    const rawObj = rawMap as Record<string, unknown>;
+    for (const [id, rec] of Object.entries(rawObj)) {
       if (typeof id !== 'string' || id.length > 64 || !rec || typeof rec !== 'object') continue;
-      const upgrades = {};
-      if (rec.upgrades && typeof rec.upgrades === 'object') {
-        for (const [uType, lvl] of Object.entries(rec.upgrades)) {
+      const upgrades: Record<string, number> = {};
+      const recObj = rec as Record<string, unknown>;
+      if (recObj.upgrades && typeof recObj.upgrades === 'object') {
+        const upgradesRaw = recObj.upgrades as Record<string, unknown>;
+        for (const [uType, lvl] of Object.entries(upgradesRaw)) {
           if (typeof uType === 'string' && uType.length <= 32) {
             upgrades[uType] = clampNum(lvl, 0, 5, 0);
           }
         }
       }
       out[id] = {
-        health: clampNum(rec.health, 0, 200, 100),
-        paintId: typeof rec.paintId === 'string' && rec.paintId.length <= 32 ? rec.paintId : null,
+        health: clampNum(recObj.health, 0, 200, 100),
+        paintId: typeof recObj.paintId === 'string' && recObj.paintId.length <= 32 ? recObj.paintId : null,
         upgrades,
-        stored: Boolean(rec.stored),
-        impounded: Boolean(rec.impounded),
+        stored: Boolean(recObj.stored),
+        impounded: Boolean(recObj.impounded),
       };
     }
   }
@@ -143,24 +281,27 @@ function sanitizeOwnedVehicles(rawMap) {
   return out;
 }
 
-function sanitizeWeaponAmmo(rawAmmo) {
-  const out = {};
+function sanitizeWeaponAmmo(rawAmmo: unknown): Record<string, WeaponAmmoRecord> {
+  const out: Record<string, WeaponAmmoRecord> = {};
   if (!rawAmmo || typeof rawAmmo !== 'object' || Array.isArray(rawAmmo)) return out;
-  for (const [id, rec] of Object.entries(rawAmmo)) {
+  const rawObj = rawAmmo as Record<string, unknown>;
+  for (const [id, rec] of Object.entries(rawObj)) {
     if (typeof id !== 'string' || id.length > 64 || !rec || typeof rec !== 'object') continue;
+    const recObj = rec as Record<string, unknown>;
     out[id] = {
-      mag: Math.floor(clampNum(rec.mag, 0, 120, 0)),
-      reserve: Math.floor(clampNum(rec.reserve, 0, 600, 0)),
+      mag: Math.floor(clampNum(recObj.mag, 0, 120, 0)),
+      reserve: Math.floor(clampNum(recObj.reserve, 0, 600, 0)),
     };
   }
   return out;
 }
 
-function sanitizeBooleanMap(rawMap, maxKeys = 128) {
-  const out = {};
+function sanitizeBooleanMap(rawMap: unknown, maxKeys = 128): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
   if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
   let count = 0;
-  for (const [k, v] of Object.entries(rawMap)) {
+  const rawObj = rawMap as Record<string, unknown>;
+  for (const [k, v] of Object.entries(rawObj)) {
     if (count >= maxKeys) break;
     if (typeof k !== 'string' || !k || k.length > 64) continue;
     out[k] = Boolean(v);
@@ -169,49 +310,53 @@ function sanitizeBooleanMap(rawMap, maxKeys = 128) {
   return out;
 }
 
-function sanitizeMoneyLedger(rawLedger) {
+function sanitizeMoneyLedger(rawLedger: unknown): MoneyLedgerEntry[] {
   if (!Array.isArray(rawLedger)) return [];
-  const out = [];
+  const out: MoneyLedgerEntry[] = [];
   for (let i = Math.max(0, rawLedger.length - 100); i < rawLedger.length; i++) {
     const entry = rawLedger[i];
     if (!entry || typeof entry !== 'object') continue;
-    const delta = clampNum(entry.delta, -999999999, 999999999, 0);
-    const balance = clampNum(entry.balance, 0, 999999999, 0);
+    const entryObj = entry as Record<string, unknown>;
+    const delta = clampNum(entryObj.delta, -999999999, 999999999, 0);
+    const balance = clampNum(entryObj.balance, 0, 999999999, 0);
     out.push({
-      id: typeof entry.id === 'string' ? entry.id.slice(0, 64) : `tx.${i}`,
-      ts: clampNum(entry.ts, 0, 9999999999999, 0),
+      id: typeof entryObj.id === 'string' ? entryObj.id.slice(0, 64) : `tx.${i}`,
+      ts: clampNum(entryObj.ts, 0, 9999999999999, 0),
       delta,
       balance,
-      reason: typeof entry.reason === 'string' ? entry.reason.slice(0, 64) : 'adjustment',
-      key: typeof entry.key === 'string' ? entry.key.slice(0, 80) : null,
+      reason: typeof entryObj.reason === 'string' ? entryObj.reason.slice(0, 64) : 'adjustment',
+      key: typeof entryObj.key === 'string' ? entryObj.key.slice(0, 80) : null,
     });
   }
   return out;
 }
 
-function sanitizeActivityRecords(rawMap) {
-  const out = {};
+function sanitizeActivityRecords(rawMap: unknown): Record<string, ActivityRecord> {
+  const out: Record<string, ActivityRecord> = {};
   if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
   let count = 0;
-  for (const [id, rec] of Object.entries(rawMap)) {
+  const rawObj = rawMap as Record<string, unknown>;
+  for (const [id, rec] of Object.entries(rawObj)) {
     if (count >= 48) break;
     if (typeof id !== 'string' || !id || id.length > 64 || !rec || typeof rec !== 'object') continue;
+    const recObj = rec as Record<string, unknown>;
     out[id] = {
-      completions: Math.floor(clampNum(rec.completions, 0, 9999, 0)),
-      bestTime: rec.bestTime === null || rec.bestTime === undefined ? null : clampNum(rec.bestTime, 0.1, 3600, null),
-      bestRank: typeof rec.bestRank === 'string' && rec.bestRank.length <= 4 ? rec.bestRank : null,
-      lastPlayedAt: typeof rec.lastPlayedAt === 'string' ? rec.lastPlayedAt.slice(0, 40) : null,
+      completions: Math.floor(clampNum(recObj.completions, 0, 9999, 0)),
+      bestTime: recObj.bestTime === null || recObj.bestTime === undefined ? null : clampNum(recObj.bestTime as number, 0.1, 3600, 0),
+      bestRank: typeof recObj.bestRank === 'string' && recObj.bestRank.length <= 4 ? recObj.bestRank : null,
+      lastPlayedAt: typeof recObj.lastPlayedAt === 'string' ? recObj.lastPlayedAt.slice(0, 40) : null,
     };
     count++;
   }
   return out;
 }
 
-function sanitizeKeybindings(rawMap) {
-  const out = {};
+function sanitizeKeybindings(rawMap: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
   if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
   let count = 0;
-  for (const [action, code] of Object.entries(rawMap)) {
+  const rawObj = rawMap as Record<string, unknown>;
+  for (const [action, code] of Object.entries(rawObj)) {
     if (count >= 32) break;
     if (typeof action !== 'string' || typeof code !== 'string') continue;
     if (action.length > 32 || code.length > 32) continue;
@@ -221,24 +366,27 @@ function sanitizeKeybindings(rawMap) {
   return out;
 }
 
-function sanitizeSlotId(slotId) {
-  return SAVE_SLOTS.includes(slotId) ? slotId : 'autosave';
+function sanitizeSlotId(slotId: unknown): SaveSlotId {
+  return SAVE_SLOTS.includes(slotId as SaveSlotId) ? (slotId as SaveSlotId) : 'autosave';
 }
 
-function sanitizeEmpireState(raw) {
-  const safe = { daysElapsed: 0, fronts: {} };
+function sanitizeEmpireState(raw: unknown): EmpireState {
+  const safe: EmpireState = { daysElapsed: 0, fronts: {} };
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return safe;
-  safe.daysElapsed = Math.floor(clampNum(raw.daysElapsed, 0, 99999, 0));
-  if (raw.fronts && typeof raw.fronts === 'object' && !Array.isArray(raw.fronts)) {
+  const rawObj = raw as Record<string, unknown>;
+  safe.daysElapsed = Math.floor(clampNum(rawObj.daysElapsed, 0, 99999, 0));
+  if (rawObj.fronts && typeof rawObj.fronts === 'object' && !Array.isArray(rawObj.fronts)) {
     let count = 0;
-    for (const [id, st] of Object.entries(raw.fronts)) {
+    const frontsRaw = rawObj.fronts as Record<string, unknown>;
+    for (const [id, st] of Object.entries(frontsRaw)) {
       if (count >= 24 || typeof id !== 'string' || !id || id.length > 64 || !st || typeof st !== 'object') continue;
+      const stObj = st as Record<string, unknown>;
       safe.fronts[id] = {
-        owned: Boolean(st.owned),
-        tier: Math.floor(clampNum(st.tier, 1, 3, 1)),
-        vaultCash: Math.floor(clampNum(st.vaultCash, 0, 999999, 0)),
-        totalCollected: Math.floor(clampNum(st.totalCollected, 0, 99999999, 0)),
-        completedAssetMissions: sanitizeStringArray(st.completedAssetMissions, 16, 64),
+        owned: Boolean(stObj.owned),
+        tier: Math.floor(clampNum(stObj.tier, 1, 3, 1)),
+        vaultCash: Math.floor(clampNum(stObj.vaultCash, 0, 999999, 0)),
+        totalCollected: Math.floor(clampNum(stObj.totalCollected, 0, 99999999, 0)),
+        completedAssetMissions: sanitizeStringArray(stObj.completedAssetMissions, 16, 64),
       };
       count++;
     }
@@ -246,28 +394,30 @@ function sanitizeEmpireState(raw) {
   return safe;
 }
 
-function sanitizeMiniGameRecords(raw) {
+function sanitizeMiniGameRecords(raw: unknown): MiniGameRecords {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { arcadeHighScore: 0, rangeBestScore: 0, rcBestTime: null, blackjackProfit: 0, plays: 0 };
   }
+  const rawObj = raw as Record<string, unknown>;
   return {
-    arcadeHighScore: Math.floor(clampNum(raw.arcadeHighScore, 0, 9999999, 0)),
-    rangeBestScore: Math.floor(clampNum(raw.rangeBestScore, 0, 9999999, 0)),
-    rcBestTime: raw.rcBestTime === null || raw.rcBestTime === undefined
+    arcadeHighScore: Math.floor(clampNum(rawObj.arcadeHighScore, 0, 9999999, 0)),
+    rangeBestScore: Math.floor(clampNum(rawObj.rangeBestScore, 0, 9999999, 0)),
+    rcBestTime: rawObj.rcBestTime === null || rawObj.rcBestTime === undefined
       ? null
-      : clampNum(raw.rcBestTime, 0.1, 3600, null),
-    blackjackProfit: Math.floor(clampNum(raw.blackjackProfit, -9999999, 9999999, 0)),
-    plays: Math.floor(clampNum(raw.plays, 0, 999999, 0)),
+      : clampNum(rawObj.rcBestTime as number, 0.1, 3600, 0),
+    blackjackProfit: Math.floor(clampNum(rawObj.blackjackProfit, -9999999, 9999999, 0)),
+    plays: Math.floor(clampNum(rawObj.plays, 0, 999999, 0)),
   };
 }
 
 export const VALID_STRIPE_IDS = Object.freeze(['none', 'cyan', 'gold', 'magenta']);
 export const VALID_UNDERGLOW_IDS = Object.freeze(['none', 'cyan', 'magenta', 'amber', 'emerald']);
 
-function sanitizeOwnedPartsMap(raw) {
-  const out = {};
+function sanitizeOwnedPartsMap(raw: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-  const allowMap = {
+  const rawObj = raw as Record<string, unknown>;
+  const allowMap: Record<string, readonly string[]> = {
     stripeId: VALID_STRIPE_IDS,
     underglowId: VALID_UNDERGLOW_IDS,
     paintFinish: VALID_PAINT_FINISH_IDS,
@@ -277,14 +427,14 @@ function sanitizeOwnedPartsMap(raw) {
     hornTone: VALID_HORN_TONE_IDS,
   };
   for (const [key, validList] of Object.entries(allowMap)) {
-    const arr = raw[key];
+    const arr = rawObj[key];
     if (!Array.isArray(arr)) continue;
     out[key] = [...new Set(arr.filter((v) => typeof v === 'string' && validList.includes(v)))];
   }
   return out;
 }
 
-export function sanitizeVehicleStyle(raw) {
+export function sanitizeVehicleStyle(raw: unknown): VehicleStyle {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {
       stripeId: 'none',
@@ -297,13 +447,14 @@ export function sanitizeVehicleStyle(raw) {
       ownedParts: {},
     };
   }
-  const stripeId = VALID_STRIPE_IDS.includes(raw.stripeId) ? raw.stripeId : 'none';
-  const underglowId = VALID_UNDERGLOW_IDS.includes(raw.underglowId) ? raw.underglowId : 'none';
-  const paintFinish = VALID_PAINT_FINISH_IDS.includes(raw.paintFinish) ? raw.paintFinish : 'gloss';
-  const rimStyle = VALID_RIM_STYLE_IDS.includes(raw.rimStyle) ? raw.rimStyle : 'stock';
-  const spoilerStyle = VALID_SPOILER_STYLE_IDS.includes(raw.spoilerStyle) ? raw.spoilerStyle : 'none';
-  const windowTint = VALID_WINDOW_TINT_IDS.includes(raw.windowTint) ? raw.windowTint : 'clear';
-  const hornTone = VALID_HORN_TONE_IDS.includes(raw.hornTone) ? raw.hornTone : 'stock';
+  const rawObj = raw as Record<string, unknown>;
+  const stripeId = VALID_STRIPE_IDS.includes(rawObj.stripeId as string) ? (rawObj.stripeId as string) : 'none';
+  const underglowId = VALID_UNDERGLOW_IDS.includes(rawObj.underglowId as string) ? (rawObj.underglowId as string) : 'none';
+  const paintFinish = VALID_PAINT_FINISH_IDS.includes(rawObj.paintFinish as string) ? (rawObj.paintFinish as string) : 'gloss';
+  const rimStyle = VALID_RIM_STYLE_IDS.includes(rawObj.rimStyle as string) ? (rawObj.rimStyle as string) : 'stock';
+  const spoilerStyle = VALID_SPOILER_STYLE_IDS.includes(rawObj.spoilerStyle as string) ? (rawObj.spoilerStyle as string) : 'none';
+  const windowTint = VALID_WINDOW_TINT_IDS.includes(rawObj.windowTint as string) ? (rawObj.windowTint as string) : 'clear';
+  const hornTone = VALID_HORN_TONE_IDS.includes(rawObj.hornTone as string) ? (rawObj.hornTone as string) : 'stock';
   return {
     stripeId,
     underglowId,
@@ -312,15 +463,16 @@ export function sanitizeVehicleStyle(raw) {
     spoilerStyle,
     windowTint,
     hornTone,
-    ownedParts: sanitizeOwnedPartsMap(raw.ownedParts),
+    ownedParts: sanitizeOwnedPartsMap(rawObj.ownedParts),
   };
 }
 
-export function sanitizeVehicleStyles(rawMap) {
-  const out = {};
+export function sanitizeVehicleStyles(rawMap: unknown): Record<string, VehicleStyle> {
+  const out: Record<string, VehicleStyle> = {};
   if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
   let count = 0;
-  for (const [vehicleId, style] of Object.entries(rawMap)) {
+  const rawObj = rawMap as Record<string, unknown>;
+  for (const [vehicleId, style] of Object.entries(rawObj)) {
     if (count >= 24 || typeof vehicleId !== 'string' || !vehicleId || vehicleId.length > 64) continue;
     out[vehicleId] = sanitizeVehicleStyle(style);
     count++;
@@ -328,11 +480,12 @@ export function sanitizeVehicleStyles(rawMap) {
   return out;
 }
 
-export function sanitizeWeaponMods(rawMap) {
-  const out = {};
+export function sanitizeWeaponMods(rawMap: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
   if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
   let count = 0;
-  for (const [weaponId, mod] of Object.entries(rawMap)) {
+  const rawObj = rawMap as Record<string, unknown>;
+  for (const [weaponId, mod] of Object.entries(rawObj)) {
     if (count >= 32 || typeof weaponId !== 'string' || !weaponId || weaponId.length > 64) continue;
     out[weaponId] = sanitizeWeaponMod(mod);
     count++;
@@ -340,7 +493,7 @@ export function sanitizeWeaponMods(rawMap) {
   return out;
 }
 
-export function sanitizeVehiclePlate(rawPlate, fallback = 'PALM 85') {
+export function sanitizeVehiclePlate(rawPlate: unknown, fallback = 'PALM 85'): string {
   if (typeof rawPlate !== 'string') return fallback;
   const cleaned = rawPlate
     .toUpperCase()
@@ -350,11 +503,12 @@ export function sanitizeVehiclePlate(rawPlate, fallback = 'PALM 85') {
   return cleaned || fallback;
 }
 
-function sanitizeVehiclePlates(rawMap) {
-  const out = {};
+function sanitizeVehiclePlates(rawMap: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
   if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
   let count = 0;
-  for (const [vehicleId, plate] of Object.entries(rawMap)) {
+  const rawObj = rawMap as Record<string, unknown>;
+  for (const [vehicleId, plate] of Object.entries(rawObj)) {
     if (count >= 24 || typeof vehicleId !== 'string' || !vehicleId || vehicleId.length > 64) continue;
     const clean = sanitizeVehiclePlate(plate, '');
     if (clean) {
@@ -365,15 +519,17 @@ function sanitizeVehiclePlates(rawMap) {
   return out;
 }
 
-function sanitizeDynoRecords(rawMap) {
-  const out = {};
+function sanitizeDynoRecords(rawMap: unknown): Record<string, DynoRecord> {
+  const out: Record<string, DynoRecord> = {};
   if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
   let count = 0;
-  for (const [vehicleId, rec] of Object.entries(rawMap)) {
+  const rawObj = rawMap as Record<string, unknown>;
+  for (const [vehicleId, rec] of Object.entries(rawObj)) {
     if (count >= 24 || typeof vehicleId !== 'string' || !vehicleId || vehicleId.length > 64) continue;
     if (!rec || typeof rec !== 'object' || Array.isArray(rec)) continue;
-    const qm = Number(rec.bestQuarterMileSec);
-    const zs = Number(rec.bestZeroSixtySec);
+    const recObj = rec as Record<string, unknown>;
+    const qm = Number(recObj.bestQuarterMileSec);
+    const zs = Number(recObj.bestZeroSixtySec);
     if (!Number.isFinite(qm) || qm <= 0) continue;
     out[vehicleId] = {
       bestQuarterMileSec: clampNum(qm, 1.0, 180.0, 20.0),
@@ -384,38 +540,29 @@ function sanitizeDynoRecords(rawMap) {
   return out;
 }
 
-export function migrateSaveData(raw) {
+export function migrateSaveData(raw: unknown): SaveData | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const cleanRaw = stripDangerousKeys(raw);
-  const sourceVersion = clampNum(cleanRaw.schemaVersion, 1, 10, 1);
-  const migrated = { ...cleanRaw };
+  const cleanObj = cleanRaw as Record<string, unknown>;
+  const sourceVersion = clampNum(cleanObj.schemaVersion as number, 1, 10, 1);
+  const migrated = { ...(cleanRaw as Record<string, unknown>) } as Record<string, unknown>;
   if (sourceVersion < 2) {
-    migrated.ownedVehicles = sanitizeOwnedVehicles(raw.ownedVehicles);
-    migrated.activeVehicleId = typeof raw.activeVehicleId === 'string' ? raw.activeVehicleId : 'vehicle.coupe';
-    migrated.radioStation = typeof raw.radioStation === 'string' ? raw.radioStation : 'none';
+    migrated.ownedVehicles = sanitizeOwnedVehicles(cleanObj.ownedVehicles);
+    migrated.activeVehicleId = typeof cleanObj.activeVehicleId === 'string' ? cleanObj.activeVehicleId : 'vehicle.coupe';
+    migrated.radioStation = typeof cleanObj.radioStation === 'string' ? cleanObj.radioStation : 'none';
   }
   if (sourceVersion < 3) {
-    migrated.difficulty = VALID_DIFFICULTIES.has(raw.difficulty) ? raw.difficulty : 'normal';
-    migrated.storyFlags = sanitizeBooleanMap(raw.storyFlags);
-    migrated.rewardOnceKeys = sanitizeStringArray(raw.rewardOnceKeys, 256, 80);
-    migrated.moneyLedger = sanitizeMoneyLedger(raw.moneyLedger);
-    migrated.collectedPickups = sanitizeStringArray(raw.collectedPickups, 128, 64);
-    migrated.activityRecords = sanitizeActivityRecords(raw.activityRecords);
-    migrated.unlockedDistricts = sanitizeStringArray(raw.unlockedDistricts, 16, 64);
-    migrated.keybindings = sanitizeKeybindings(raw.keybindings);
-    migrated.gamepadSettings = {
-      deadzone: clampNum(raw.gamepadSettings?.deadzone, 0.05, 0.4, 0.16),
-      sensitivity: clampNum(raw.gamepadSettings?.sensitivity, 0.25, 2.5, 1.0),
-    };
+    migrated.difficulty = VALID_DIFFICULTIES.has(cleanObj.difficulty as string) ? (cleanObj.difficulty as Difficulty) : 'normal';
+    migrated.storyFlags = sanitizeBooleanMap(cleanObj.storyFlags);
   }
-  migrated.discoveredLocations = sanitizeStringArray(raw.discoveredLocations, 64, 64, ['safehouse.marina-loft', 'garage.main']);
-  migrated.seenCombatTips = sanitizeStringArray(raw.seenCombatTips, 32, 64);
-  migrated.adsMode = raw.adsMode === 'toggle' ? 'toggle' : 'hold';
+  migrated.discoveredLocations = sanitizeStringArray(cleanObj.discoveredLocations, 64, 64, ['safehouse.marina-loft', 'garage.main']);
+  migrated.seenCombatTips = sanitizeStringArray(cleanObj.seenCombatTips, 32, 64);
+  migrated.adsMode = cleanObj.adsMode === 'toggle' ? 'toggle' : 'hold';
   migrated.schemaVersion = CURRENT_SAVE_SCHEMA_VERSION;
-  return migrated;
+  return migrated as unknown as SaveData;
 }
 
-export function validateSaveData(raw) {
+export function validateSaveData(raw: unknown): SaveData | null {
   const migrated = migrateSaveData(raw);
   if (!migrated) return null;
 
@@ -424,9 +571,10 @@ export function validateSaveData(raw) {
   if (ownedWeapons.length === 0) ownedWeapons.push('weapon.bare-hands');
 
   const ownedOutfits = sanitizeStringArray(migrated.ownedOutfits, 16, 64, ['outfit.default', 'outfit.jacket']);
+  const outfitIdFallback = (migrated as unknown as Record<string, unknown>).outfitId;
   const playerOutfit = typeof migrated.playerOutfit === 'string' && migrated.playerOutfit.length <= 64
     ? migrated.playerOutfit
-    : (typeof migrated.outfitId === 'string' && migrated.outfitId.length <= 64 ? migrated.outfitId : 'outfit.default');
+    : (typeof outfitIdFallback === 'string' && outfitIdFallback.length <= 64 ? outfitIdFallback : 'outfit.default');
 
   const ownedVehicles = sanitizeOwnedVehicles(migrated.ownedVehicles);
   const activeVehicleId = typeof migrated.activeVehicleId === 'string' && ownedVehicles[migrated.activeVehicleId]
@@ -489,32 +637,39 @@ export function validateSaveData(raw) {
     },
     savedAt: typeof migrated.savedAt === 'string' ? migrated.savedAt.slice(0, 40) : new Date().toISOString(),
     slotId: sanitizeSlotId(migrated.slotId),
-  };
+  } as SaveData;
 }
 
-class MemoryKVBackend {
+class MemoryKVBackend implements KVBackend {
+  private map: Map<string, unknown>;
+
   constructor() {
     this.map = new Map();
   }
-  async get(key) {
+  async get(key: string): Promise<unknown> {
     return this.map.has(key) ? this.map.get(key) : null;
   }
-  async set(key, value) {
+  async set(key: string, value: unknown): Promise<boolean> {
     this.map.set(key, value);
+    return true;
   }
-  async remove(key) {
-    this.map.delete(key);
+  async remove(key: string): Promise<boolean> {
+    return this.map.delete(key);
   }
 }
 
-class IndexedDBBackend {
+class IndexedDBBackend implements KVBackend {
+  private dbName: string;
+  private storeName: string;
+  private _dbPromise: Promise<IDBDatabase> | null;
+
   constructor(dbName = DB_NAME, storeName = STORE_NAME) {
     this.dbName = dbName;
     this.storeName = storeName;
     this._dbPromise = null;
   }
 
-  _open() {
+  _open(): Promise<IDBDatabase> {
     if (this._dbPromise) return this._dbPromise;
     this._dbPromise = new Promise((resolve, reject) => {
       try {
@@ -534,7 +689,7 @@ class IndexedDBBackend {
     return this._dbPromise;
   }
 
-  async get(key) {
+  async get(key: string): Promise<unknown> {
     const db = await this._open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(this.storeName, 'readonly');
@@ -544,7 +699,7 @@ class IndexedDBBackend {
     });
   }
 
-  async set(key, value) {
+  async set(key: string, value: unknown): Promise<boolean> {
     const db = await this._open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(this.storeName, 'readwrite');
@@ -554,7 +709,7 @@ class IndexedDBBackend {
     });
   }
 
-  async remove(key) {
+  async remove(key: string): Promise<boolean> {
     const db = await this._open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(this.storeName, 'readwrite');
@@ -566,7 +721,19 @@ class IndexedDBBackend {
 }
 
 export class SaveManager {
-  constructor(storageKey = 'solara-bay-save-v1', options = {}) {
+  private storageKey: string;
+  private backupKey: string;
+  private enabled: boolean;
+  private activeSlot: SaveSlotId;
+  private _fragileLocks: Map<string, number>;
+  private _cache: Record<string, SaveData | null>;
+  private _metaCache: Record<string, unknown>;
+  private _pendingWrites: Promise<unknown>;
+  private _backend: KVBackend;
+  private _isMemoryBackend: boolean;
+  private _initialized: boolean;
+
+  constructor(storageKey = 'solara-bay-save-v1', options: { useIndexedDB?: boolean } = {}) {
     this.storageKey = storageKey;
     this.backupKey = `${storageKey}-bak`;
     this.enabled = true;
@@ -584,22 +751,22 @@ export class SaveManager {
     try {
       if (typeof localStorage !== 'undefined') {
         const storedSlot = localStorage.getItem(ACTIVE_SLOT_FLAG_KEY);
-        if (storedSlot && SAVE_SLOTS.includes(storedSlot)) {
-          this.activeSlot = storedSlot;
+        if (storedSlot && SAVE_SLOTS.includes(storedSlot as SaveSlotId)) {
+          this.activeSlot = storedSlot as SaveSlotId;
         }
       }
     } catch {}
   }
 
-  _slotKey(slotId, part) {
+  _slotKey(slotId: string, part: string): string {
     return `${this.storageKey}:${sanitizeSlotId(slotId)}:${part}`;
   }
 
-  getActiveSlot() {
+  getActiveSlot(): SaveSlotId {
     return this.activeSlot;
   }
 
-  setActiveSlot(slotId) {
+  setActiveSlot(slotId: string): SaveSlotId {
     const clean = sanitizeSlotId(slotId);
     this.activeSlot = clean;
     try {
@@ -610,31 +777,30 @@ export class SaveManager {
     return clean;
   }
 
-  // ---- Fragile Transition Autosave Lock ----
-  beginFragileTransition(reason = 'transition') {
+  beginFragileTransition(reason = 'transition'): void {
     const count = this._fragileLocks.get(reason) || 0;
     this._fragileLocks.set(reason, count + 1);
   }
 
-  endFragileTransition(reason = 'transition') {
+  endFragileTransition(reason = 'transition'): void {
     const count = this._fragileLocks.get(reason) || 0;
     if (count <= 1) this._fragileLocks.delete(reason);
     else this._fragileLocks.set(reason, count - 1);
   }
 
-  clearFragileTransitions() {
+  clearFragileTransitions(): void {
     this._fragileLocks.clear();
   }
 
-  canAutosave() {
+  canAutosave(): boolean {
     return this._fragileLocks.size === 0;
   }
 
-  getFragileLockReasons() {
+  getFragileLockReasons(): string[] {
     return Array.from(this._fragileLocks.keys());
   }
 
-  async init() {
+  async init(): Promise<void> {
     if (this._initialized) return;
     this._initialized = true;
     try {
@@ -652,13 +818,13 @@ export class SaveManager {
     }
   }
 
-  async _migrateFromLocalStorage() {
+  async _migrateFromLocalStorage(): Promise<boolean> {
     if (typeof localStorage === 'undefined') return false;
     try {
       if (localStorage.getItem(MIGRATED_FLAG_KEY) === '1') return false;
       const rawPrimary = localStorage.getItem(this.storageKey);
       const rawBackup = localStorage.getItem(this.backupKey);
-      let migratedData = null;
+      let migratedData: SaveData | null = null;
       if (rawPrimary) {
         migratedData = validateSaveData(JSON.parse(rawPrimary));
       }
@@ -684,23 +850,24 @@ export class SaveManager {
     }
   }
 
-  async saveSlotAsync(slotId = this.activeSlot, data, { force = false } = {}) {
+  async saveSlotAsync(slotId: SaveSlotId = this.activeSlot, data: unknown, { force = false } = {}): Promise<boolean> {
     const cleanSlot = sanitizeSlotId(slotId);
     if (!force && cleanSlot === 'autosave' && !this.canAutosave()) {
       return false;
     }
-    const validated = validateSaveData({ ...data, slotId: cleanSlot, savedAt: new Date().toISOString() });
+    const validated = validateSaveData({ ...(data as Record<string, unknown>), slotId: cleanSlot, savedAt: new Date().toISOString() });
     if (!validated) return false;
 
-    const writeOp = async () => {
+    const writeOp = async (): Promise<boolean> => {
       const primaryKey = this._slotKey(cleanSlot, 'primary');
       const metaKey = this._slotKey(cleanSlot, 'meta');
       const prevPrimary = await this._backend.get(primaryKey);
-      const prevMeta = (await this._backend.get(metaKey)) || { backupIndex: 0 };
-      const nextBackupIdx = ((prevMeta.backupIndex || 0) + 1) % 2;
+      const prevMeta = ((await this._backend.get(metaKey)) || { backupIndex: 0 }) as Record<string, unknown>;
+      const prevBackupIdx = Number((prevMeta as Record<string, unknown>).backupIndex || 0);
+      const nextBackupIdx = (prevBackupIdx + 1) % 2;
 
       if (prevPrimary) {
-        await this._backend.set(this._slotKey(cleanSlot, `backup_${prevMeta.backupIndex || 0}`), prevPrimary);
+        await this._backend.set(this._slotKey(cleanSlot, `backup_${prevBackupIdx}`), prevPrimary);
       }
 
       const payloadJson = JSON.stringify(validated);
@@ -723,7 +890,7 @@ export class SaveManager {
 
     this._pendingWrites = this._pendingWrites.then(writeOp, writeOp);
     try {
-      return await this._pendingWrites;
+      return Boolean(await this._pendingWrites);
     } catch (err) {
       console.warn('Could not write save slot:', err);
       this.enabled = false;
@@ -731,9 +898,9 @@ export class SaveManager {
     }
   }
 
-  async loadSlotAsync(slotId = this.activeSlot) {
+  async loadSlotAsync(slotId: SaveSlotId = this.activeSlot): Promise<SaveData | null> {
     const cleanSlot = sanitizeSlotId(slotId);
-    const tryParse = (rawStr) => {
+    const tryParse = (rawStr: unknown): SaveData | null => {
       if (!rawStr) return null;
       try {
         const parsed = typeof rawStr === 'string' ? JSON.parse(rawStr) : rawStr;
@@ -751,9 +918,8 @@ export class SaveManager {
         return primary;
       }
 
-      // Atomic backup recovery (check both rotating backups)
       const meta = await this._backend.get(this._slotKey(cleanSlot, 'meta'));
-      const lastIdx = meta ? ((meta.backupIndex + 1) % 2) : 0;
+      const lastIdx = meta ? (((meta as Record<string, unknown>).backupIndex as number) + 1) % 2 : 0;
       const order = [lastIdx, (lastIdx + 1) % 2];
       for (const idx of order) {
         const bakRaw = await this._backend.get(this._slotKey(cleanSlot, `backup_${idx}`));
@@ -771,13 +937,29 @@ export class SaveManager {
     return this._cache[cleanSlot] || null;
   }
 
-  async listSlotsAsync() {
-    const list = [];
+  async listSlotsAsync(): Promise<Array<{
+    slotId: string;
+    label: string;
+    empty: boolean;
+    savedAt: string | null;
+    cash: number | null;
+    completed: number;
+    difficulty: string;
+  }>> {
+    const list: Array<{
+      slotId: string;
+      label: string;
+      empty: boolean;
+      savedAt: string | null;
+      cash: number | null;
+      completed: number;
+      difficulty: string;
+    }> = [];
     for (const slotId of SAVE_SLOTS) {
-      let meta = this._metaCache[slotId] || null;
+      let meta: Record<string, unknown> | null = (this._metaCache[slotId] as Record<string, unknown> | null) || null;
       if (!meta) {
         try {
-          meta = await this._backend.get(this._slotKey(slotId, 'meta'));
+          meta = (await this._backend.get(this._slotKey(slotId, 'meta'))) as Record<string, unknown> | null;
         } catch {}
       }
       const data = meta ? null : await this.loadSlotAsync(slotId);
@@ -785,16 +967,16 @@ export class SaveManager {
         slotId,
         label: slotId === 'autosave' ? 'AUTOSAVE' : slotId.toUpperCase().replace('SLOT', 'SLOT '),
         empty: !meta && !data && !this._cache[slotId],
-        savedAt: meta?.savedAt || data?.savedAt || this._cache[slotId]?.savedAt || null,
-        cash: meta?.cash ?? data?.cash ?? this._cache[slotId]?.cash ?? null,
-        completed: meta?.completed ?? data?.completed ?? this._cache[slotId]?.completed ?? 0,
-        difficulty: meta?.difficulty || data?.difficulty || this._cache[slotId]?.difficulty || 'normal',
+        savedAt: ((meta as Record<string, unknown> | null)?.savedAt as string | null) || data?.savedAt || this._cache[slotId]?.savedAt || null,
+        cash: ((meta as Record<string, unknown> | null)?.cash as number | null) ?? data?.cash ?? this._cache[slotId]?.cash ?? null,
+        completed: ((meta as Record<string, unknown> | null)?.completed as number) ?? data?.completed ?? this._cache[slotId]?.completed ?? 0,
+        difficulty: ((meta as Record<string, unknown> | null)?.difficulty as string) || data?.difficulty || this._cache[slotId]?.difficulty || 'normal',
       });
     }
     return list;
   }
 
-  async deleteSlotAsync(slotId) {
+  async deleteSlotAsync(slotId: string): Promise<boolean> {
     const cleanSlot = sanitizeSlotId(slotId);
     delete this._cache[cleanSlot];
     delete this._metaCache[cleanSlot];
@@ -809,17 +991,17 @@ export class SaveManager {
     }
   }
 
-  autosave(data) {
+  autosave(data: unknown): boolean {
     if (!this.canAutosave()) return false;
     return this.save(data, { slotId: 'autosave', force: false });
   }
 
-  save(data, { slotId = this.activeSlot, force = true } = {}) {
+  save(data: unknown, { slotId = this.activeSlot, force = true } = {}): boolean {
     const cleanSlot = sanitizeSlotId(slotId);
     if (!force && cleanSlot === 'autosave' && !this.canAutosave()) {
       return false;
     }
-    const validated = validateSaveData({ ...data, slotId: cleanSlot, savedAt: new Date().toISOString() });
+    const validated = validateSaveData({ ...(data as Record<string, unknown>), slotId: cleanSlot, savedAt: new Date().toISOString() });
     if (!validated) return false;
     this._cache[cleanSlot] = validated;
     this._metaCache[cleanSlot] = {
@@ -832,7 +1014,6 @@ export class SaveManager {
     };
     this.saveSlotAsync(cleanSlot, validated, { force: true }).catch(() => {});
 
-    // Keep synchronous fallback in localStorage only if IndexedDB is unavailable in browser
     if (this._isMemoryBackend && typeof localStorage !== 'undefined') {
       try {
         const existing = localStorage.getItem(this.storageKey);
@@ -843,7 +1024,7 @@ export class SaveManager {
     return true;
   }
 
-  load(slotId = this.activeSlot) {
+  load(slotId: SaveSlotId = this.activeSlot): SaveData | null {
     const cleanSlot = sanitizeSlotId(slotId);
     if (this._cache[cleanSlot]) return this._cache[cleanSlot];
     try {
@@ -872,17 +1053,17 @@ export class SaveManager {
     }
   }
 
-  exportJson(slotId = this.activeSlot) {
+  exportJson(slotId: SaveSlotId = this.activeSlot): string | null {
     const data = this.load(slotId);
     return data ? JSON.stringify(data, null, 2) : null;
   }
 
-  async exportJsonAsync(slotId = this.activeSlot) {
+  async exportJsonAsync(slotId: SaveSlotId = this.activeSlot): Promise<string | null> {
     const data = (await this.loadSlotAsync(slotId)) || this.load(slotId);
     return data ? JSON.stringify(data, null, 2) : null;
   }
 
-  parseAndValidateImport(jsonString) {
+  parseAndValidateImport(jsonString: string): SaveData | null {
     if (typeof jsonString !== 'string' || !jsonString.trim()) return null;
     if (jsonString.length > MAX_IMPORT_JSON_BYTES) return null;
     try {
@@ -893,19 +1074,19 @@ export class SaveManager {
     }
   }
 
-  importJson(jsonString, slotId = this.activeSlot) {
+  importJson(jsonString: string, slotId: SaveSlotId = this.activeSlot): boolean {
     const validated = this.parseAndValidateImport(jsonString);
     if (!validated) return false;
     return this.save(validated, { slotId, force: true });
   }
 
-  async importJsonAsync(jsonString, slotId = this.activeSlot) {
+  async importJsonAsync(jsonString: string, slotId: SaveSlotId = this.activeSlot): Promise<boolean> {
     const validated = this.parseAndValidateImport(jsonString);
     if (!validated) return false;
     return this.saveSlotAsync(slotId, validated, { force: true });
   }
 
-  clear(slotId = null) {
+  clear(slotId: string | null = null): void {
     if (slotId) {
       this.deleteSlotAsync(slotId).catch(() => {});
       return;
@@ -923,11 +1104,17 @@ export class SaveManager {
     } catch {}
   }
 
-  readPref(key, fallback = null) { return readClientPref(key, fallback); }
-  writePref(key, value) { return writeClientPref(key, value); }
-  removePref(key) { return removeClientPref(key); }
-  readJsonPref(key, fallback = null) { return readJsonPref(key, fallback); }
-  writeJsonPref(key, value) { return writeJsonPref(key, value); }
+  readPref(key: string, fallback: string | null = null): string | null { return readClientPref(key, fallback); }
+  writePref(key: string, value: unknown): boolean { return writeClientPref(key, value); }
+  removePref(key: string): boolean { return removeClientPref(key); }
+  readJsonPref(key: string, fallback: unknown = null): unknown { return readJsonPref(key, fallback); }
+  writeJsonPref(key: string, value: unknown): boolean { return writeJsonPref(key, value); }
+
+  static readClientPref: typeof readClientPref;
+  static writeClientPref: typeof writeClientPref;
+  static removeClientPref: typeof removeClientPref;
+  static readJsonPref: typeof readJsonPref;
+  static writeJsonPref: typeof writeJsonPref;
 }
 
 SaveManager.readClientPref = readClientPref;

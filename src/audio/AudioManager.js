@@ -1,6 +1,6 @@
 import { audio } from './AudioSystem.js';
 import { eventBus } from '../app/EventBus.ts';
-import { readJsonPref, writeJsonPref } from '../persistence/SaveManager.js';
+import { readJsonPref, writeJsonPref } from '../persistence/SaveManager.ts';
 import {
   getMusic, getRadio, getAmbience, getPreset, getFootstepProfile, getReverbZone,
   audioCatalog, RADIO_STATION_LABELS,

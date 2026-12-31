@@ -1,5 +1,5 @@
 import './style.css';
-import { createApp } from './app/GameApp.js';
+import { createApp } from './app/GameApp.ts';
 import { DialogueSystem } from './ui/Dialogue.js';
 import { MapSystem } from './ui/map/MapSystem.js';
 import { SettingsSystem } from './ui/settings/SettingsSystem.js';

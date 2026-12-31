@@ -13,7 +13,7 @@ import {
   sanitizeWeaponMod,
 } from '../../data/economy/customization-catalog.js';
 
-import { sanitizeVehiclePlate, sanitizeVehicleStyle, sanitizeWeaponMods } from '../../persistence/SaveManager.js';
+import { sanitizeVehiclePlate, sanitizeVehicleStyle, sanitizeWeaponMods } from '../../persistence/SaveManager.ts';
 
 export const IMPOUND_RELEASE_FEE = 350;
 export const REMOTE_IMPOUND_TOW_FEE = 250;

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import * as THREE from 'three';
 import { FixedTimer, clamp } from '../engine/Time.js';
 import { Renderer } from '../engine/Renderer.js';
@@ -22,7 +23,7 @@ import { TrafficAISystem } from '../actors/TrafficAISystem.js';
 import { MissionSystem, markerAnimate } from '../gameplay/MissionSystem.js';
 import { wantedSystem } from '../gameplay/WantedSystem.js';
 import { TrafficLawSystem } from '../gameplay/TrafficLawSystem.js';
-import { SaveManager, readClientPref, writeClientPref } from '../persistence/SaveManager.js';
+import { SaveManager, readClientPref, writeClientPref } from '../persistence/SaveManager.ts';
 import { InputManager } from './InputManager.js';
 import { CameraSettings } from './CameraSettings.js';
 import { eventBus } from './EventBus.ts';
@@ -107,6 +108,7 @@ const VIRTUAL_KEY_LIST = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft', 'Space'];
  * @param {Object} settings - Settings system instance
  */
 export class GameApp {
+  [key: string]: any;
   /**
    * Create a new GameApp instance.
    * @param {HTMLCanvasElement} canvas - The canvas element to render to

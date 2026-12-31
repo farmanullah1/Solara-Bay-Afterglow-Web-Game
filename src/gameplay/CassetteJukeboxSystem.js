@@ -1,5 +1,5 @@
 import { CASSETTE_TAPES } from './CassetteHuntSystem.js';
-import { readJsonPref, writeJsonPref } from '../persistence/SaveManager.js';
+import { readJsonPref, writeJsonPref } from '../persistence/SaveManager.ts';
 
 const STORAGE_KEY = 'palm-mirage-jukebox-v1';
 
