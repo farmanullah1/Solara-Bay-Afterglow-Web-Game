@@ -4643,6 +4643,489 @@ test('Seamless multi-modal transitions: overhead clearance, prone chain, vault, 
   }
 });
 
+test('132: Laptop keyboard & trackpad controls, focus guards, context separation, and grouped controls UI', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { InputManager, DEFAULT_KEYBINDINGS, isTextEntryFocused } = await import('../src/app/InputManager.js');
+  const { BoatController, makeBoat } = await import('../src/actors/BoatController.js');
+  const { AircraftController, makePlane } = await import('../src/actors/AircraftController.js');
+  const { CombatSystem } = await import('../src/gameplay/combat/CombatSystem.js');
+  const { buildControlsCardGroups, buildControlsCardRows } = await import('../src/ui/settings/SettingsSystem.js');
+
+  // 1. Default laptop-safe key map (no P/F9, C/F2, H/Shift+H, [/]/B conflicts)
+  assert.equal(DEFAULT_KEYBINDINGS.aim_guard, 'KeyI');
+  assert.equal(DEFAULT_KEYBINDINGS.weapon_prev, 'BracketLeft');
+  assert.equal(DEFAULT_KEYBINDINGS.weapon_next, 'BracketRight');
+  assert.equal(DEFAULT_KEYBINDINGS.camera_look_left, 'Comma');
+  assert.equal(DEFAULT_KEYBINDINGS.camera_look_right, 'Period');
+  assert.equal(DEFAULT_KEYBINDINGS.quick_save, 'F9');
+  assert.equal(DEFAULT_KEYBINDINGS.crouch, 'KeyC');
+  assert.equal(DEFAULT_KEYBINDINGS.radio, 'KeyB');
+  assert.equal(DEFAULT_KEYBINDINGS.gps_pulse, 'Tab');
+
+  // 2. Text-entry focus guard ignores gameplay keys and skips preventDefault
+  assert.equal(isTextEntryFocused({ tagName: 'INPUT', type: 'text' }), true);
+  assert.equal(isTextEntryFocused({ tagName: 'TEXTAREA' }), true);
+  assert.equal(isTextEntryFocused({ tagName: 'SELECT' }), true);
+  assert.equal(isTextEntryFocused({ tagName: 'DIV', isContentEditable: true }), true);
+  assert.equal(isTextEntryFocused({ tagName: 'CANVAS' }), false);
+  assert.equal(isTextEntryFocused(null), false);
+
+  const inp = new InputManager({});
+  inp.setGameActive(true);
+  let prevented = false;
+  inp._onKeyDown({ code: 'KeyX', target: { tagName: 'INPUT', type: 'text' }, preventDefault() { prevented = true; } });
+  inp._onKeyDown({ code: 'Space', target: { tagName: 'INPUT', type: 'text' }, preventDefault() { prevented = true; } });
+  assert.equal(inp.walkToggled, false, 'Typing X in an input must not toggle walk');
+  assert.equal(inp.keys.Space, undefined, 'Typing Space in an input must not be captured as held key');
+  assert.equal(prevented, false, 'Typing Space in an input must not call preventDefault');
+
+  // Gameplay Space prevents default when active and not typing
+  inp._onKeyDown({ code: 'Space', target: { tagName: 'CANVAS' }, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(inp.keys.Space, true);
+  inp.clearHeldKeys();
+  assert.equal(Boolean(inp.keys.Space), false, 'clearHeldKeys must release held keys');
+
+  // 3. Keyboard camera yaw look (, / .) & aimGuardHeld (I)
+  inp.keys.Comma = true;
+  assert.equal(inp.cameraLookYawAxis(), -1);
+  inp.keys.Comma = false;
+  inp.keys.Period = true;
+  assert.equal(inp.cameraLookYawAxis(), 1);
+  inp.keys.Period = false;
+  inp.keys.KeyI = true;
+  assert.equal(inp.aimGuardHeld(), true);
+  inp.keys.KeyI = false;
+
+  // 4. Aircraft throttle vs pitch separation & strict Q/E rudder isolation
+  inp.setAircraftControls({ pitchOnWASD: true });
+  inp.keys.KeyW = true;
+  assert.equal(inp.aircraftThrottleAxis(), 0, 'When W/S pitches, W must not also apply throttle');
+  assert.ok(inp.aircraftPitchAxis() !== 0, 'When W/S pitches, W should pitch');
+  inp.keys.KeyW = false;
+  inp.setAircraftControls({ pitchOnWASD: false });
+  inp.keys.KeyW = true;
+  assert.equal(inp.aircraftThrottleAxis(), 1, 'When arrows pitch, W applies throttle');
+  inp.keys.KeyW = false;
+  inp.setKeybinding('weapon_swap', 'KeyR');
+  inp.keys.KeyR = true;
+  assert.equal(inp.aircraftYawAxis(), 0, 'Rebinding weapon_swap must not leak into aircraft yaw');
+  inp.keys.KeyR = false;
+  inp.keys.KeyQ = true;
+  assert.equal(inp.aircraftYawAxis(), -1);
+  inp.keys.KeyQ = false;
+
+  // 5. Boat Shift turbo trim
+  const boatNormal = new BoatController(makeBoat(), { isBoatLaunchAt: () => null, groundHeightAt: () => 0 });
+  const boatBoost = new BoatController(makeBoat(), { isBoatLaunchAt: () => null, groundHeightAt: () => 0 });
+  boatNormal.state.active = true;
+  boatBoost.state.active = true;
+  for (let i = 0; i < 60; i++) {
+    boatNormal.update(1 / 60, { throttleHeld: () => true, reverseHeld: () => false, steerInput: () => 0, brakeHeld: () => false, boostHeld: () => false }, 0);
+    boatBoost.update(1 / 60, { throttleHeld: () => true, reverseHeld: () => false, steerInput: () => 0, brakeHeld: () => false, boostHeld: () => true }, 0);
+  }
+  assert.equal(boatBoost.state.turboTrim, true);
+  assert.equal(boatNormal.state.turboTrim, false);
+  assert.ok(boatBoost.state.velocity > boatNormal.state.velocity, 'Shift turbo trim should increase boat speed');
+
+  // 6. Aircraft Space auto-level smoothly dampens pitch and bank
+  const ac = new AircraftController(makePlane(), { groundHeightAt: () => 0, collidesWithBuildings: () => false });
+  ac.setActive(true);
+  ac.state.airborne = true;
+  ac.state.velocity = 30;
+  ac.state.pitch = 0.25;
+  ac.state.bank = 0.45;
+  for (let i = 0; i < 30; i++) {
+    ac.update(1 / 60, {
+      aircraftThrottleAxis: () => 0,
+      aircraftBankAxis: () => 0,
+      aircraftYawAxis: () => 0,
+      aircraftPitchAxis: () => 0,
+      flightAutoLevelHeld: () => true,
+    });
+  }
+  assert.ok(Math.abs(ac.state.pitch) < 0.12, `Expected auto-level to flatten pitch, got ${ac.state.pitch}`);
+  assert.ok(Math.abs(ac.state.bank) < 0.12, `Expected auto-level to flatten bank, got ${ac.state.bank}`);
+
+  // 7. CombatSystem directional weapon cycling ([ / ]) & guards
+  const { equipmentCatalog } = await import('../src/data/combat/equipment-catalog.js');
+  const prevOwned = Object.fromEntries(Object.entries(equipmentCatalog.weapons).map(([k, w]) => [k, Boolean(w.owned)]));
+  const combat = new CombatSystem({
+    playerState: { inVehicle: false, inBoat: false, inPlane: false },
+    input: new InputManager({}),
+    hud: { toast() {}, updateWeapon() {}, update() {} },
+    combatState: {},
+    running: true,
+    paused: false,
+  });
+  try {
+    const ids = Object.keys(equipmentCatalog.weapons);
+    assert.ok(ids.length >= 2, 'equipmentCatalog must have at least 2 weapons');
+    equipmentCatalog.weapons[ids[0]].owned = true;
+    equipmentCatalog.weapons[ids[1]].owned = true;
+    combat.weaponId = ids[0];
+    combat.cycleWeapon(1);
+    assert.equal(combat.weaponId, ids[1], 'cycleWeapon(1) should advance to next owned weapon');
+    combat.cycleWeapon(-1);
+    assert.equal(combat.weaponId, ids[0], 'cycleWeapon(-1) should cycle back to previous owned weapon');
+    // Text input and inPlane guards in _onKeyDown must block cycling
+    combat._onKeyDown({ code: 'BracketRight', target: { tagName: 'INPUT', type: 'text' }, repeat: false });
+    assert.equal(combat.weaponId, ids[0], 'CombatSystem must ignore weapon cycle while typing');
+    combat.app.playerState.inPlane = true;
+    combat._onKeyDown({ code: 'BracketRight', target: { tagName: 'CANVAS' }, repeat: false });
+    assert.equal(combat.weaponId, ids[0], 'CombatSystem must ignore weapon cycle while flying Sunbird');
+  } finally {
+    for (const [k, wasOwned] of Object.entries(prevOwned)) {
+      if (equipmentCatalog.weapons[k]) equipmentCatalog.weapons[k].owned = wasOwned;
+    }
+  }
+
+  // 8. Grouped controls card UI reflects remapped bindings and preserves legacy 10-row helper
+  const customInput = new InputManager({});
+  customInput.setKeybinding('aim_guard', 'KeyU');
+  customInput.setKeybinding('radio', 'KeyJ');
+  const groups = buildControlsCardGroups(customInput);
+  assert.equal(groups.length, 6);
+  assert.deepEqual(groups.map((g) => g.id), ['onFoot', 'combat', 'landVehicle', 'boat', 'seaplane', 'system']);
+  const combatGroup = groups.find((g) => g.id === 'combat');
+  assert.ok(combatGroup.rows.some((r) => r.key.includes('U')), 'Combat group must reflect remapped aim_guard');
+  assert.equal(buildControlsCardRows(customInput).length, 10, 'Legacy buildControlsCardRows contract preserved');
+
+  // 9. GameApp.ts source invariants: C is no longer hijacked by Career, F2 opens Career, BracketRight not bound to radio
+  const appSrc = readFileSync(new URL('../src/app/GameApp.ts', import.meta.url), 'utf8');
+  assert.ok(!appSrc.includes("e.code === 'KeyC' && this.running"), 'KeyC must stay free for crouch');
+  assert.ok(appSrc.includes("e.code === 'F2' && this.running"), 'Career modal should open on F2');
+  assert.ok(appSrc.includes("e.shiftKey && e.code === 'KeyH'"), 'Stunt replay should use Shift+H so H horn never double-fires');
+  assert.ok(!appSrc.includes("e.code === 'BracketRight'"), 'BracketRight must not cycle radio');
+  assert.ok(appSrc.includes("isTextEntryFocused(e.target)"), 'GameApp keydown must ignore text inputs');
+  assert.ok(appSrc.includes("this.touchControls?.isPressed?.('rudder-left')"), 'Plane loop must not reference out-of-scope tc');
+});
+
+test('133: Mobile touch controls 5-context layouts, modal auto-hide, arrows steering, haptics, bailout guard, and WeaponWheel drag', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { TouchControls, TOUCH_MODES } = await import('../src/ui/TouchControls.js');
+  const { WeaponWheel } = await import('../src/ui/WeaponWheel.js');
+
+  assert.deepEqual([...TOUCH_MODES], ['on-foot', 'swimming', 'vehicle', 'boat', 'plane', 'hidden-in-modal']);
+
+  const makeClassList = () => {
+    const s = new Set();
+    return {
+      _s: s,
+      add(c) { s.add(c); },
+      remove(c) { s.delete(c); },
+      toggle(c, on) { if (on === undefined) { if (s.has(c)) s.delete(c); else s.add(c); return s.has(c); } if (on) s.add(c); else s.delete(c); return on; },
+      contains(c) { return s.has(c); },
+    };
+  };
+
+  const makeGroup = (modeAttr) => ({
+    _modeAttr: modeAttr,
+    classList: makeClassList(),
+    getAttribute(name) { return name === 'data-mode' ? this._modeAttr : null; },
+  });
+
+  const groups = ['on-foot', 'swimming', 'vehicle', 'boat', 'plane'].map(makeGroup);
+  const makeBtn = (action, ctx = null) => {
+    const handlers = new Map();
+    const ring = { style: {} };
+    const classList = makeClassList();
+    if (ctx) classList.add('hidden');
+    return {
+      action,
+      ctx,
+      classList,
+      style: {},
+      setPointerCapture() {},
+      querySelector(sel) { return sel === '.cd-ring-fill' ? ring : null; },
+      _ring: ring,
+      addEventListener(evt, fn) { if (!handlers.has(evt)) handlers.set(evt, []); handlers.get(evt).push(fn); },
+      removeEventListener(evt, fn) { const a = handlers.get(evt); if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } },
+      _fire(evt, e) { (handlers.get(evt) || []).forEach((f) => f(e)); },
+    };
+  };
+  const btns = [
+    makeBtn('attack'), makeBtn('aim'), makeBtn('dodge'), makeBtn('boost'),
+    makeBtn('steer-left'), makeBtn('steer-right'), makeBtn('weapon'),
+    makeBtn('vehicle', 'vehicle'), makeBtn('interact', 'interact'),
+    makeBtn('reload', 'reload'), makeBtn('interact', 'dock'),
+  ];
+  const root = {
+    style: {},
+    classList: makeClassList(),
+    querySelector(sel) {
+      if (sel === '#touch-joystick') return { style: {}, classList: makeClassList(), addEventListener() {}, removeEventListener() {}, setPointerCapture() {}, getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 100 }; } };
+      if (sel === '#touch-joystick-knob') return { style: {} };
+      if (sel === '#touch-look-zone') return { addEventListener() {}, removeEventListener() {}, setPointerCapture() {} };
+      if (sel === '#touch-plane-throttle') return { value: '0', addEventListener() {}, removeEventListener() {} };
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === '.touch-buttons') return groups;
+      if (sel.startsWith('[data-context="')) {
+        const ctx = sel.match(/data-context="([^"]+)"/)[1];
+        return btns.filter((b) => b.ctx === ctx);
+      }
+      if (sel.startsWith('[data-touch="')) {
+        const a = sel.match(/data-touch="([^"]+)"/)[1];
+        return btns.filter((b) => b.action === a);
+      }
+      if (sel === '.touch-btn.active, .touch-pill.active') return btns.filter((b) => b.classList.contains('active'));
+      return [];
+    },
+  };
+
+  const vibCalls = [];
+  const origNav = globalThis.navigator;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { ...origNav, vibrate: (ms) => vibCalls.push(ms) },
+    configurable: true,
+  });
+
+  try {
+    const tc = new TouchControls(root);
+    // 1. Display mode 'always' vs 'off' vs hidden-in-modal
+    tc.setDisplayMode('always');
+    assert.equal(root.classList.contains('hidden'), false);
+    tc.setMode('hidden-in-modal');
+    tc.refreshVisibility(true);
+    assert.equal(root.classList.contains('hidden'), true);
+    tc.setMode('on-foot');
+    tc.refreshVisibility(false);
+    assert.equal(root.classList.contains('hidden'), true);
+    tc.refreshVisibility(true);
+    assert.equal(root.classList.contains('hidden'), false);
+    tc.setDisplayMode('off');
+    assert.equal(root.classList.contains('hidden'), true);
+    tc.setDisplayMode('always');
+
+    // 2. Context switching across all 5 states
+    for (const m of ['on-foot', 'swimming', 'vehicle', 'boat', 'plane']) {
+      tc.setMode(m);
+      assert.ok(root.classList.contains(`mode-${m}`));
+      for (const g of groups) {
+        assert.equal(g.classList.contains('hidden'), g._modeAttr !== m, `Group ${g._modeAttr} visibility mismatch in mode ${m}`);
+      }
+    }
+
+    // 3. Scale compensation keeps root inside viewport while preserving transform
+    tc.applySettings({ touchScale: 120, touchSteerMode: 'arrows', touchHaptics: false });
+    assert.equal(root.style.transform, 'scale(1.20)');
+    assert.equal(root.style.width, '83.333%');
+    assert.ok(root.classList.contains('steer-arrows'));
+
+    // 4. Haptics toggle suppresses vibration when off
+    tc.setMode('vehicle');
+    const steerL = btns.find((b) => b.action === 'steer-left');
+    const steerR = btns.find((b) => b.action === 'steer-right');
+    steerL._fire('pointerdown', { pointerId: 21, preventDefault() {} });
+    assert.equal(vibCalls.length, 0, 'touchHaptics: false must suppress vibrate');
+    assert.equal(tc.getSteer(), -1);
+    steerR._fire('pointerdown', { pointerId: 22, preventDefault() {} });
+    assert.equal(tc.getSteer(), 0, 'Holding both steering arrows should net 0');
+    steerL._fire('pointerup', { pointerId: 21 });
+    assert.equal(tc.getSteer(), 1);
+    steerR._fire('pointercancel', { pointerId: 22 });
+    assert.equal(tc.getSteer(), 0, 'pointercancel must release steering cleanly');
+
+    // 5. Plane bailout double-tap guard at altitude
+    assert.equal(tc.confirmPlaneBailout(0, 1000).confirmed, true, 'Ground/water exit is immediate');
+    assert.equal(tc.confirmPlaneBailout(45, 2000).confirmed, false, 'First tap at altitude should arm only');
+    assert.equal(tc.confirmPlaneBailout(45, 2400).confirmed, true, 'Second tap within 900ms confirms bailout');
+
+    // 6. Contextual visibility & cooldown ring updates
+    tc.setContextualVisibility({ nearVehicle: true, nearInteractable: false, canReload: true, nearDock: true });
+    assert.equal(btns.find((b) => b.ctx === 'vehicle').classList.contains('hidden'), false);
+    assert.equal(btns.find((b) => b.ctx === 'interact').classList.contains('hidden'), true);
+    assert.equal(btns.find((b) => b.ctx === 'reload').classList.contains('hidden'), false);
+    assert.equal(btns.find((b) => b.ctx === 'dock').classList.contains('hidden'), false);
+    tc.setCooldowns({ dodge: 0.5, parry: 0, boost: 1 });
+    assert.equal(btns.find((b) => b.action === 'dodge').classList.contains('on-cooldown'), true);
+    assert.equal(btns.find((b) => b.action === 'aim').classList.contains('on-cooldown'), false);
+    assert.equal(btns.find((b) => b.action === 'boost')._ring.style.opacity, '1');
+
+    // 7. WeaponWheel touch hold-and-drag equips on release & cancels on cancel
+    let lastScale = 1;
+    let equipped = 'weapon.bare-hands';
+    const wheel = new WeaponWheel({}, {
+      getOwnedWeaponIds: () => ['weapon.bare-hands', 'weapon.service-pistol', 'weapon.compact-smg'],
+      getWeaponId: () => equipped,
+      setWeapon: (id) => { equipped = id; },
+    }, null, { onTimeScaleChange: (s) => { lastScale = s; } });
+    assert.equal(wheel.handleTouchDragStart(195, 422, 77), true);
+    assert.equal(wheel.isOpen(), true);
+    assert.equal(lastScale, 0.35);
+    wheel.handleTouchDragMove(350, 422, 77); // drag right onto another wedge
+    wheel.handleTouchDragEnd(77, false); // cancelled -> should NOT equip
+    assert.equal(wheel.isOpen(), false);
+    assert.equal(lastScale, 1.0);
+    assert.equal(equipped, 'weapon.bare-hands');
+
+    // 8. Verify CSS has NO backdrop-filter and uses env(safe-area-inset-*)
+    const cssSrc = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.ok(!cssSrc.includes('backdrop-filter'), 'src/style.css must stay free of backdrop-filter');
+    assert.ok(cssSrc.includes('env(safe-area-inset-left'), 'Touch CSS must use standard safe-area-inset-*');
+    assert.ok(cssSrc.includes('env(safe-area-inset-bottom'), 'Touch CSS must use standard safe-area-inset-bottom');
+
+    tc.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: origNav, configurable: true, writable: true });
+  }
+});
+
+test('134: Animation audit, 66 normalized clips, events, 2-bone IK, AnimationGraph LOD, NPC poses & gator/guard animation', async () => {
+  const { makeHumanoid, REQUIRED_CHARACTER_CLIPS } = await import('../src/actors/CharacterModel.js');
+  const {
+    CLIP,
+    CLIP_EVENTS,
+    UPPER_BODY_BONES,
+    buildProceduralAnimationClips,
+    getReloadClipForWeapon,
+    validateClipRegistry,
+  } = await import('../src/actors/anim-clips.js');
+  const { CharacterAnimator } = await import('../src/actors/CharacterAnimator.js');
+  const { AnimationGraph } = await import('../src/actors/AnimationGraph.js');
+  const { PedestrianAI } = await import('../src/actors/PedestrianAI.js');
+  const { WorldLoopController } = await import('../src/app/WorldLoopController.js');
+  const THREE = await import('three');
+
+  // 1. All REQUIRED_CHARACTER_CLIPS + all expanded CLIP entries exist and pass full audit (finite + normalized quaternions)
+  const clips = buildProceduralAnimationClips();
+  for (const req of REQUIRED_CHARACTER_CLIPS) {
+    assert.ok(clips[req], `Missing required clip: ${req}`);
+  }
+  const issues = validateClipRegistry(clips);
+  assert.deepEqual(issues, [], `Clip registry issues: ${issues.join('; ')}`);
+
+  // 2. Every clip plays with strictly finite bone transforms across slow-mo (0.35x) and stall dt
+  const player = makeHumanoid('outfit.default', 'face.default', true);
+  const firedEvents = [];
+  const animator = new CharacterAnimator(player, {
+    groundSampler: (x) => Math.max(0, x * 0.15), // gentle ramp slope for 2-bone IK check
+    onEvent: (marker) => firedEvents.push(marker),
+  });
+  for (const id of Object.keys(CLIP)) {
+    animator.setLocomotion(id, 0.12);
+    for (const dt of [0, 0.0058, 0.016, 0.25, NaN]) {
+      animator.update(dt, 4.0, false, true, false, false, false, false, { weaponId: 'weapon.marksman-rifle' });
+    }
+    for (const bone of Object.values(player.userData.rig)) {
+      if (!bone || !bone.rotation) continue;
+      assert.ok(
+        Number.isFinite(bone.rotation.x) && Number.isFinite(bone.rotation.y) && Number.isFinite(bone.rotation.z),
+        `Non-finite rotation on bone ${bone.name || '?'} during clip ${id}`,
+      );
+      assert.ok(
+        Number.isFinite(bone.position.x) && Number.isFinite(bone.position.y) && Number.isFinite(bone.position.z),
+        `Non-finite position on bone ${bone.name || '?'} during clip ${id}`,
+      );
+    }
+  }
+
+  // 3. Upper-body reload archetypes + masking leave legs unobstructed
+  assert.equal(getReloadClipForWeapon('weapon.service-pistol'), CLIP.reloadPistol);
+  assert.equal(getReloadClipForWeapon('weapon.shotgun'), CLIP.reloadShotgun);
+  assert.equal(getReloadClipForWeapon('weapon.assault-rifle'), CLIP.reloadCarbine);
+  assert.equal(getReloadClipForWeapon('weapon.launcher'), CLIP.reloadRpg);
+  const upperSet = new Set(UPPER_BODY_BONES);
+  for (const id of [CLIP.reloadPistol, CLIP.reloadShotgun, CLIP.reloadCarbine, CLIP.reloadRpg, CLIP.drinkColada, CLIP.armorStrap, CLIP.phoneCheck, CLIP.wave]) {
+    const act = animator.actions[id];
+    assert.ok(act, `Missing action for ${id}`);
+    for (const tr of act.getClip().tracks) {
+      const node = String(tr.name).split('.')[0];
+      assert.ok(upperSet.has(node), `Overlay ${id} must stay masked to upper body, found ${node}`);
+    }
+  }
+
+  // 4. Footstep events fire strictly while grounded & moving (never airborne, swimming, seated, or standing still)
+  firedEvents.length = 0;
+  animator.setLocomotion(CLIP.walk, 0.12);
+  for (let i = 0; i < 65; i++) {
+    animator.update(0.016, 2.5, false, true, false, false, false, false, {});
+  }
+  const groundedSteps = firedEvents.filter((e) => e === 'footPlantL' || e === 'footPlantR');
+  assert.ok(groundedSteps.includes('footPlantL') && groundedSteps.includes('footPlantR'), `Expected L/R foot plants while walking, got: ${groundedSteps}`);
+
+  firedEvents.length = 0;
+  for (let i = 0; i < 40; i++) {
+    animator.update(0.016, 4.0, false, false, false, true, false, false, {}); // airborne
+  }
+  for (let i = 0; i < 40; i++) {
+    animator.update(0.016, 0.0, false, true, false, false, false, false, {}); // stationary
+  }
+  for (let i = 0; i < 40; i++) {
+    animator.update(0.016, 3.0, false, true, false, false, false, false, { swimming: true }); // swimming
+  }
+  for (let i = 0; i < 40; i++) {
+    animator.update(0.016, 8.0, false, true, false, false, false, true, {}); // in vehicle
+  }
+  const invalidSteps = firedEvents.filter((e) => e === 'footPlantL' || e === 'footPlantR');
+  assert.equal(invalidSteps.length, 0, `Footsteps must never fire while airborne/stationary/swimming/inVehicle, got: ${invalidSteps}`);
+
+  // 5. Required event markers exist across CLIP_EVENTS
+  const allMarkers = new Set(Object.values(CLIP_EVENTS).flat().map((e) => e.marker));
+  for (const m of ['footPlantL', 'footPlantR', 'doorOpen', 'doorClose', 'weaponRelease', 'magOut', 'magIn', 'reloadDone', 'meleeImpact', 'vaultApex']) {
+    assert.ok(allMarkers.has(m), `Missing required event marker: ${m}`);
+  }
+
+  // 6. Reload & melee events fire strictly once per cycle
+  firedEvents.length = 0;
+  animator.triggerReload(0.6, 'weapon.service-pistol');
+  for (let i = 0; i < 45; i++) {
+    animator.update(0.016, 0, false, true, false, false, false, false, {});
+  }
+  assert.equal(firedEvents.filter((e) => e === 'magOut').length, 1);
+  assert.equal(firedEvents.filter((e) => e === 'magIn').length, 1);
+  assert.equal(firedEvents.filter((e) => e === 'reloadDone').length, 1);
+
+  // 7. Slow-mo 0.35x dt updates cleanly & AnimationGraph fixes speed bands + LOD culling (>55m)
+  const rig = { legL: { rotation: { x: 0 } }, legR: { rotation: { x: 0 } }, armL: { rotation: { x: 0 } }, armR: { rotation: { x: 0 } }, torso: { rotation: { z: 0 } } };
+  const graph = new AnimationGraph(rig);
+  graph.setSpeed(2.0, false);
+  assert.equal(graph.getState(), 'walk');
+  graph.setSpeed(5.5, false);
+  assert.equal(graph.getState(), 'jog');
+  graph.setSpeed(8.5, false);
+  assert.equal(graph.getState(), 'sprint');
+  graph.update(0.016 * 0.35, 5.5, 0);
+  assert.equal(graph.lodTier, 'near');
+  graph.update(0.016, 5.5, 65 * 65);
+  assert.equal(graph.lodTier, 'mid');
+  graph.update(0.016, 5.5, 110 * 110);
+  assert.equal(graph.lodTier, 'far');
+
+  // 8. PedestrianAI poses & knockdown -> getup lifecycle
+  const pedAI = new PedestrianAI(null, [], 42);
+  pedAI.spawn(12);
+  const p0 = pedAI.npcs[0];
+  assert.ok(p0.cadence >= 0.8 && p0.cadence <= 1.25);
+  assert.equal(pedAI.triggerKnockdown(p0, 0.8), true);
+  for (let i = 0; i < 20; i++) pedAI.update(0.05, 43200, p0.position, 0);
+  assert.equal(p0.pose, 'getup');
+  for (let i = 0; i < 25; i++) pedAI.update(0.05, 43200, p0.position, 0);
+  assert.equal(p0.pose, 'flee');
+
+  // 9. WorldLoopController articulated Bayou gators (3-segment tail + jaw-snap telegraph) & mansion guards
+  const scene = new THREE.Scene();
+  const wlc = new WorldLoopController({ renderer: { scene } });
+  wlc.initAmbientLife(scene);
+  assert.equal(wlc.gators.length, 4);
+  assert.equal(wlc.gators[0].tailSegments.length, 3);
+  assert.ok(wlc.gators[0].jawPivot);
+  assert.equal(wlc.mansionGuards.length, 4);
+  assert.ok(wlc.mansionGuards[0].rifle);
+
+  // Move focus right next to first gator to verify jaw-snap telegraph activates
+  const g0 = wlc.gators[0];
+  wlc.updateAmbientLife(0.04, new THREE.Vector3(g0.cx, 0, g0.cz));
+  assert.equal(g0.state, 'telegraph');
+  assert.ok(g0.jawPivot.rotation.x > 0.12);
+  wlc.dispose();
+  animator.dispose();
+});
+
+
+
 
 
 

@@ -143,65 +143,140 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .brief-reward-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0;margin-bottom:10px;border-top:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1);font:10px 'DM Mono',monospace;letter-spacing:.12em;color:rgba(255,255,255,.68)}
 .brief-reward-row strong{color:#ffd2a4;font-size:13px}
 
-.touch-controls{position:absolute;inset:0;z-index:6;pointer-events:none;opacity:1;transition:opacity 120ms ease,transform 120ms ease}
-.touch-look-zone{position:absolute;inset:0;z-index:0;pointer-events:auto;touch-action:none}
-.touch-joystick{position:absolute;z-index:2;left:max(18px,env(safe-area-left,18px));bottom:max(90px,env(safe-area-bottom,24px)+66px);width:116px;height:116px;border-radius:50%;border:1px solid rgba(255,255,255,.30);background:rgba(5,12,24,.74);pointer-events:auto;touch-action:none;display:grid;place-items:center}
-.touch-joystick-knob{width:46px;height:46px;border-radius:50%;background:rgba(255,205,158,.84);border:1px solid #fff;box-shadow:0 4px 20px rgba(0,0,0,.45);pointer-events:none}
-.joystick-notch{position:absolute;top:0;left:50%;transform:translatex(-50%);width:22px;height:10px;border-top:1px solid rgba(255,255,255,.5);border-left:1px solid rgba(255,255,255,.28);border-right:1px solid rgba(255,255,255,.28);background:rgba(255,160,122,.18);pointer-events:none}
-.touch-joystick::after{content:"";position:absolute;inset:6px;border-radius:50%;border:1px dashed rgba(255,255,255,.14);pointer-events:none}
-.touch-controls.auto-sprint-lock .touch-joystick::after{border-style:solid;border-color:rgba(255,160,122,.55)}
-.touch-controls.mode-vehicle .touch-joystick,
-.touch-controls.mode-boat .touch-joystick{width:116px;height:116px;border-radius:50%}
-.touch-controls.mode-plane .touch-joystick{width:116px;height:116px;border-radius:50%}
-.touch-buttons{position:absolute;z-index:2;right:max(16px,env(safe-area-right,16px));bottom:max(100px,env(safe-area-bottom,24px)+76px);display:grid;grid-template-columns:repeat(3,52px);gap:8px;pointer-events:auto}
-.touch-btn{position:relative;height:46px;min-width:46px;border-radius:10px;border:1px solid rgba(255,255,255,.30);background:rgba(6,14,27,.68);color:#ffe0c6;font:700 10px 'DM Mono',monospace;letter-spacing:.08em;cursor:pointer;touch-action:manipulation;box-shadow:0 2px 10px rgba(0,0,0,.35)}
-.touch-btn.active,.touch-btn:active{background:rgba(255,180,138,.45);color:#fff;border-color:rgba(255,255,255,.7)}
-.touch-btn-primary{background:rgba(255,160,122,.30);border-color:rgba(255,200,160,.70);color:#fff}
-.touch-btn.tiny{width:34px;height:30px;font-size:8px;border-radius:16px;padding:0;line-height:1}
-.touch-utils{position:absolute;z-index:3;top:max(10px,env(safe-area-top,10px));right:max(10px,env(safe-area-right,10px));display:flex;gap:8px;pointer-events:auto}
-.touch-pill{position:relative;height:30px;min-width:44px;padding:0 10px;border-radius:999px;border:1px solid rgba(94,234,212,.42);background:rgba(6,14,27,.72);color:#5eead4;font:700 9px 'DM Mono',monospace;letter-spacing:.1em;cursor:pointer;touch-action:manipulation;box-shadow:0 2px 10px rgba(0,0,0,.35)}
-.touch-pill.active,.touch-pill:active{background:rgba(94,234,212,.28);color:#fff;border-color:rgba(94,234,212,.8)}
-.touch-btn.contextual{opacity:.55}
-.touch-btn.contextual:not(.hidden){opacity:1}
+.touch-controls{position:absolute;inset:0;z-index:6;pointer-events:none;opacity:1;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:opacity 120ms ease}
+.touch-look-zone{position:absolute;inset:0;z-index:0;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.touch-joystick{position:absolute;z-index:2;left:max(18px,env(safe-area-inset-left,18px));bottom:max(90px,calc(env(safe-area-inset-bottom,16px) + 70px));width:118px;height:118px;border-radius:50%;border:1.5px solid rgba(94,234,212,.38);background:rgba(5,12,24,.58);box-shadow:inset 0 0 24px rgba(0,240,255,.08),0 6px 24px rgba(0,0,0,.42);pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;display:grid;place-items:center;transition:border-color 120ms ease,background 120ms ease}
+.touch-joystick.active{border-color:rgba(0,240,255,.78);background:rgba(8,18,34,.72)}
+.joystick-walk-ring{position:absolute;width:54px;height:54px;border-radius:50%;border:1px dotted rgba(255,255,255,.22);pointer-events:none}
+.touch-joystick-knob{width:46px;height:46px;border-radius:50%;background:rgba(255,205,158,.86);border:1.5px solid #fff;box-shadow:0 4px 18px rgba(0,0,0,.5);pointer-events:none;transition:transform 45ms linear}
+.joystick-notch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:24px;height:10px;border-radius:0 0 6px 6px;border-top:1px solid rgba(255,255,255,.55);border-left:1px solid rgba(255,255,255,.28);border-right:1px solid rgba(255,255,255,.28);background:rgba(255,63,164,.28);pointer-events:none}
+.touch-joystick::after{content:"";position:absolute;inset:6px;border-radius:50%;border:1px dashed rgba(255,255,255,.16);pointer-events:none}
+.touch-controls.auto-sprint-lock .touch-joystick::after{border-style:solid;border-color:rgba(255,160,122,.62)}
+.touch-controls.mode-plane .touch-joystick{border-color:rgba(0,240,255,.52)}
+.touch-controls.mode-plane .touch-joystick::before{content:"";position:absolute;inset:22%;border-radius:50%;border:1px solid rgba(0,240,255,.18);pointer-events:none}
 
-/* left-handed flip mirrors joystick / buttons / pills to the left side */
-.touch-controls.flip .touch-joystick{left:auto;right:max(18px,env(safe-area-left,18px))}
-.touch-controls.flip .touch-buttons{right:auto;left:max(16px,env(safe-area-left,16px))}
-.touch-controls.flip .touch-utils{right:auto;left:max(10px,env(safe-area-left,10px))}
+/* Optional steering arrows (hidden unless vehicle/boat AND steer-arrows mode) */
+.touch-steer-arrows{position:absolute;z-index:2;left:max(16px,env(safe-area-inset-left,16px));bottom:max(92px,calc(env(safe-area-inset-bottom,16px) + 72px));display:none;gap:12px;pointer-events:auto;touch-action:none}
+.touch-controls.steer-arrows.mode-vehicle .touch-steer-arrows,
+.touch-controls.steer-arrows.mode-boat .touch-steer-arrows{display:flex}
+.touch-controls.steer-arrows.mode-vehicle .touch-joystick,
+.touch-controls.steer-arrows.mode-boat .touch-joystick{display:none}
+.touch-steer-btn{width:62px;height:62px;border-radius:50%;font-size:18px;display:grid;place-items:center}
+
+/* Context button groups */
+.touch-buttons{position:absolute;z-index:2;right:max(16px,env(safe-area-inset-right,16px));bottom:max(92px,calc(env(safe-area-inset-bottom,16px) + 72px));display:grid;grid-template-columns:repeat(3,54px);gap:8px;pointer-events:auto;touch-action:none}
+.touch-buttons.hidden{display:none}
+.touch-arc-onfoot .touch-btn-attack{grid-column:3;grid-row:2;height:56px;min-width:56px;border-radius:50%}
+.touch-arc-onfoot .touch-btn-aim{grid-column:2;grid-row:2;border-radius:50%}
+.touch-arc-onfoot .touch-btn-dodge{grid-column:3;grid-row:3;border-radius:50%}
+.touch-arc-onfoot .touch-btn-cover{grid-column:2;grid-row:3}
+.touch-arc-onfoot .touch-btn-jump{grid-column:2;grid-row:1}
+.touch-arc-onfoot .touch-btn-sprint{grid-column:3;grid-row:1}
+.touch-arc-onfoot .touch-btn-weapon{grid-column:1;grid-row:2;border-color:rgba(0,240,255,.55);color:#aef9ff}
+.touch-arc-onfoot .touch-btn-vehicle{grid-column:1;grid-row:1;border-color:rgba(255,63,164,.62);color:#ffd1ea}
+.touch-arc-onfoot .touch-btn-interact{grid-column:1;grid-row:3;border-color:rgba(94,234,212,.6);color:#c2fff5}
+.touch-arc-onfoot .touch-btn-reload{grid-column:1;grid-row:1;align-self:start;justify-self:center}
+
+.touch-arc-swim{grid-template-columns:repeat(2,56px)}
+.touch-arc-vehicle,.touch-arc-boat{grid-template-columns:repeat(2,58px);align-items:end}
+.touch-vehicle-strip{grid-column:1 / -1;display:flex;gap:6px;justify-content:flex-end;margin-bottom:2px}
+.touch-btn-exit-mini{border-color:rgba(255,107,107,.55);color:#ffc8c8}
+
+.touch-arc-plane{display:flex;align-items:flex-end;gap:10px}
+.touch-plane-slider-wrap{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 6px;border-radius:12px;border:1px solid rgba(0,240,255,.35);background:rgba(6,14,27,.68)}
+.touch-slider-label{font:700 8px 'DM Mono',monospace;letter-spacing:.12em;color:#5eead4}
+.touch-plane-throttle{writing-mode:vertical-lr;direction:rtl;width:28px;height:112px;accent-color:#00f0ff;touch-action:none}
+.touch-plane-grid{display:grid;grid-template-columns:repeat(3,52px);gap:6px}
+.touch-btn-exit{border-color:rgba(255,107,107,.6);color:#ffd1d1}
+
+.touch-btn{position:relative;display:grid;place-items:center;height:48px;min-width:48px;border-radius:12px;border:1.5px solid rgba(255,255,255,.28);background:rgba(6,14,27,.66);color:#ffe8d6;font:700 10px 'DM Mono',monospace;letter-spacing:.08em;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 3px 12px rgba(0,0,0,.38);transition:transform 70ms ease,background 90ms ease,border-color 90ms ease}
+.touch-btn.active,.touch-btn:active{transform:scale(0.92);background:rgba(255,63,164,.42);color:#fff;border-color:rgba(255,255,255,.85)}
+.touch-btn-primary{background:rgba(255,140,104,.32);border-color:rgba(255,205,165,.78);color:#fff}
+.touch-btn-primary.active,.touch-btn-primary:active{background:rgba(255,120,84,.62)}
+.touch-btn-boost{border-color:rgba(0,240,255,.55);color:#aef9ff}
+.touch-btn.tiny{width:38px;min-width:38px;height:30px;min-height:30px;font-size:8px;border-radius:999px;padding:0 6px;line-height:1}
+.touch-btn.contextual.hidden{display:none}
+.touch-btn.on-cooldown{opacity:.72}
+
+/* Cooldown progress ring arcs */
+.touch-btn.has-cd{overflow:visible}
+.cd-ring{position:absolute;inset:-2px;width:calc(100% + 4px);height:calc(100% + 4px);transform:rotate(-90deg);pointer-events:none}
+.cd-ring-fill{fill:none;stroke:#00f0ff;stroke-width:3;stroke-linecap:round;stroke-dasharray:125.66;stroke-dashoffset:125.66;opacity:0;transition:stroke-dashoffset 60ms linear,opacity 90ms ease}
+
+/* Global utility pills */
+.touch-utils{position:absolute;z-index:3;top:max(10px,env(safe-area-inset-top,10px));right:max(10px,env(safe-area-inset-right,10px));display:flex;gap:6px;pointer-events:auto;touch-action:none}
+.touch-pill{position:relative;height:30px;min-width:42px;padding:0 9px;border-radius:999px;border:1px solid rgba(94,234,212,.45);background:rgba(6,14,27,.72);color:#5eead4;font:700 9px 'DM Mono',monospace;letter-spacing:.08em;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 2px 10px rgba(0,0,0,.38);transition:transform 70ms ease,background 90ms ease}
+.touch-pill.active,.touch-pill:active{transform:scale(0.93);background:rgba(94,234,212,.3);color:#fff;border-color:rgba(94,234,212,.9)}
+.touch-pill-pause{min-width:34px;border-color:rgba(255,205,158,.5);color:#ffd2a4}
+
+/* Left-handed flip mirrors joystick, arrows, buttons, and pills */
+.touch-controls.flip .touch-joystick{left:auto;right:max(18px,env(safe-area-inset-right,18px))}
+.touch-controls.flip .touch-steer-arrows{left:auto;right:max(16px,env(safe-area-inset-right,16px))}
+.touch-controls.flip .touch-buttons{right:auto;left:max(16px,env(safe-area-inset-left,16px))}
+.touch-controls.flip .touch-utils{right:auto;left:max(10px,env(safe-area-inset-left,10px))}
 .keybindings-list{display:flex;flex-direction:column;gap:4px}
 .rebind-btn.listening{border-color:#5eead4;background:rgba(94,234,212,.22);color:#fff}
 
+/* Hide duplicate topbar icon buttons and desktop WASD onboarding hint while touch controls are visible */
+body:has(#touch-controls:not(.hidden)) .top-actions .icon-button,
+body:has(#touch-controls:not(.hidden)) #onboarding-hint{display:none}
+body:has(#touch-controls:not(.hidden)) .top-actions{padding-right:178px}
+
+/* Portrait phones (e.g. 390x844) */
 @media(max-width:640px){
-  .hud-left{top:70px;width:52vw}
+  .hud-left{top:calc(62px + env(safe-area-inset-top,0px));width:54vw}
   .hud-left #mission-copy{display:none}
-  .hud-right{top:68px;width:96px}
-  .minimap-frame{width:96px;height:96px}
-  .hud-bottom-left{left:12px;right:12px;bottom:10px;gap:10px;justify-content:space-between}
+  .hud-right{top:calc(58px + env(safe-area-inset-top,0px));width:92px}
+  .minimap-frame{width:92px;height:92px}
+  .hud-bottom-left{left:12px;right:12px;bottom:max(10px,env(safe-area-inset-bottom,10px));gap:10px;justify-content:space-between}
   .hud-bottom-left .stat-value{font-size:14px}
   .hud-bottom-left .health-track{width:56px}
-  .hud-bottom-right{top:180px;right:14px;bottom:auto;text-align:right}
+  .hud-bottom-right{top:calc(164px + env(safe-area-inset-top,0px));right:12px;bottom:auto;text-align:right}
   .hud-bottom-right .vehicle-readout{gap:5px}
   .hud-bottom-right .vehicle-readout strong{font-size:19px}
   .hud-bottom-right .boost-bar{width:40px}
-  .touch-joystick{left:12px;bottom:74px;width:100px;height:100px}
+  body:has(#touch-controls:not(.hidden)) .top-actions{padding-right:0}
+  body:has(#touch-controls:not(.hidden)) .top-actions #clock-readout,
+  body:has(#touch-controls:not(.hidden)) .top-actions .meta-sep{display:none}
+  .touch-joystick{left:max(12px,env(safe-area-inset-left,12px));bottom:max(84px,calc(env(safe-area-inset-bottom,12px) + 68px));width:104px;height:104px}
   .touch-joystick-knob{width:40px;height:40px}
-  .touch-buttons{right:12px;bottom:82px;grid-template-columns:repeat(3,46px);gap:6px}
-  .touch-btn{height:42px;font-size:9px}
-  .touch-btn.tiny{width:30px;height:26px;font-size:7px}
-  .touch-utils{top:max(8px,env(safe-area-top,8px));right:max(8px,env(safe-area-right,8px));gap:6px}
-  .touch-pill{height:28px;min-width:40px;font-size:8px;padding:0 8px}
-  .interaction-prompt{bottom:218px;white-space:nowrap}
-  .subtitle-box{bottom:268px;max-width:90vw;padding:6px 12px}
+  .touch-steer-arrows{left:max(10px,env(safe-area-inset-left,10px));bottom:max(90px,calc(env(safe-area-inset-bottom,12px) + 74px));gap:8px}
+  .touch-steer-btn{width:54px;height:54px}
+  .touch-buttons{right:max(10px,env(safe-area-inset-right,10px));bottom:max(84px,calc(env(safe-area-inset-bottom,12px) + 68px));grid-template-columns:repeat(3,48px);gap:6px}
+  .touch-arc-onfoot .touch-btn-attack{height:50px;min-width:50px}
+  .touch-plane-throttle{height:92px}
+  .touch-plane-grid{grid-template-columns:repeat(3,46px);gap:5px}
+  .touch-btn{height:44px;min-width:44px;font-size:9px}
+  .touch-btn.tiny{width:34px;min-width:34px;height:28px;min-height:28px;font-size:7px}
+  .touch-utils{top:max(12px,env(safe-area-inset-top,12px));right:max(10px,env(safe-area-inset-right,10px));gap:5px}
+  .touch-pill{height:28px;min-width:38px;font-size:8px;padding:0 7px}
+  .interaction-prompt{bottom:254px;white-space:nowrap}
+  .subtitle-box{bottom:298px;max-width:92vw;padding:6px 12px}
 }
 
-@media(max-height:560px),(orientation:landscape){
-  .touch-joystick{bottom:max(62px,env(safe-area-bottom,20px)+52px);width:96px;height:96px}
-  .touch-joystick-knob{width:40px;height:40px}
-  .touch-buttons{bottom:max(78px,env(safe-area-bottom,20px)+64px);grid-template-columns:repeat(3,44px);gap:5px}
-  .touch-btn{height:40px;font-size:8px}
-  .touch-btn.tiny{width:28px;height:24px;font-size:7px}
-  .touch-utils{top:max(6px,env(safe-area-top,6px));right:max(6px,env(safe-area-right,6px));gap:5px}
-  .touch-pill{height:26px;min-width:38px;font-size:7px;padding:0 7px}
+/* Landscape phones (e.g. 844x390) */
+@media(max-height:560px) and (orientation:landscape){
+  .hud-left{top:calc(46px + env(safe-area-inset-top,0px));max-width:36vw}
+  .hud-left #mission-copy{display:none}
+  .hud-right{top:calc(48px + env(safe-area-inset-top,0px));width:92px}
+  .minimap-frame{width:92px;height:92px}
+  .hud-bottom-left{bottom:max(8px,env(safe-area-inset-bottom,8px))}
+  .hud-bottom-right{bottom:max(8px,env(safe-area-inset-bottom,8px))}
+  body:has(#touch-controls:not(.hidden)) .top-actions{padding-right:164px}
+  .touch-joystick{left:max(14px,env(safe-area-inset-left,14px));bottom:max(78px,calc(env(safe-area-inset-bottom,8px) + 66px));width:94px;height:94px}
+  .touch-joystick-knob{width:36px;height:36px}
+  .touch-steer-arrows{left:max(14px,env(safe-area-inset-left,14px));bottom:max(82px,calc(env(safe-area-inset-bottom,8px) + 70px))}
+  .touch-steer-btn{width:52px;height:52px}
+  .touch-buttons{right:max(14px,env(safe-area-inset-right,14px));bottom:max(78px,calc(env(safe-area-inset-bottom,8px) + 66px));grid-template-columns:repeat(3,44px);gap:5px}
+  .touch-arc-onfoot .touch-btn-attack{height:46px;min-width:46px}
+  .touch-plane-throttle{height:82px}
+  .touch-plane-grid{grid-template-columns:repeat(3,44px);gap:4px}
+  .touch-btn{height:38px;min-width:40px;font-size:8px}
+  .touch-btn.tiny{width:32px;min-width:32px;height:26px;min-height:26px;font-size:7px}
+  .touch-utils{top:max(10px,env(safe-area-inset-top,10px));right:max(10px,env(safe-area-inset-right,10px));gap:4px}
+  .touch-pill{height:26px;min-width:36px;font-size:7px;padding:0 6px}
+  .interaction-prompt{bottom:184px}
+  .subtitle-box{bottom:222px;max-width:62vw}
 }
 
 /* ---- 4-tick Reticle Hitmarker ---- */
@@ -446,13 +521,16 @@ body[data-retro-filter="full"]:not(.reduced-motion) #game-shell::before{
 /* ---- Live Controls & Gamepad Reference Card ---- */
 .controls-card-wrap{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.1)}
 .controls-card-title{margin-bottom:6px;font:800 9px 'DM Mono',monospace;letter-spacing:.14em;color:#7ef9ff}
-.controls-card{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+.controls-card{display:flex;flex-direction:column;gap:10px}
+.controls-card-group{display:flex;flex-direction:column;gap:5px}
+.controls-card-group-title{font:800 8px 'DM Mono',monospace;letter-spacing:.14em;text-transform:uppercase;color:#fde68a;border-bottom:1px solid rgba(255,255,255,.1);padding-bottom:3px}
+.controls-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px}
 .controls-card-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid rgba(255,255,255,.12);border-radius:4px;background:rgba(8,18,32,.72);font:700 10px 'DM Mono',monospace;color:#e2e8f0}
 .controls-card-label{color:rgba(226,232,240,.84);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .controls-card-binds{display:flex;align-items:center;gap:5px;flex-shrink:0;font-variant-numeric:tabular-nums}
 .controls-card-key{padding:2px 6px;border:1px solid rgba(0,240,255,.42);border-radius:3px;background:rgba(0,240,255,.1);color:#a5f3fc;font-size:9px}
 .controls-card-pad{color:#fde68a;font-size:9px}
-@media(max-width:640px){.controls-card{grid-template-columns:1fr}.minimap-legend{display:none}}
+@media(max-width:640px){.controls-card-grid{grid-template-columns:1fr}.minimap-legend{display:none}}
 
 /* ---- Turf Wars & Rival Faction Raids ---- */
 .turf-raid-banner{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:26;display:flex;align-items:center;gap:10px;padding:8px 16px;border:1px solid rgba(255,95,143,.58);border-radius:6px;background:rgba(17,21,29,.92);color:#f8fafc;font:700 11px 'DM Mono',monospace;letter-spacing:.06em;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}

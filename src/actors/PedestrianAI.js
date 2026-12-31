@@ -166,13 +166,23 @@ export class PedestrianAI {
       } while (this.worldBuilder && this.worldBuilder.collidesWithBuildings(v3v(x, 0, z), 0.8) && attempts < 60);
     }
     const district = startNode ? startNode.district : getDistrictDefinition(x, z).name;
+    const propRoll = this.rng.next();
+    const propType = propRoll < 0.24 ? 'bag' : (propRoll < 0.44 ? 'phone' : 'none');
+    const cadence = this._rand(0.82, 1.24);
+    const baseSpeed = this._rand(0.75, 1.25);
     return {
       index,
       id: `ped.${index}`,
       position: v3v(x, 0, z),
       direction: this._rand(0, Math.PI * 2),
-      speed: this._rand(0.65, 1.25),
-      baseSpeed: this._rand(0.75, 1.25),
+      speed: baseSpeed * cadence,
+      baseSpeed,
+      cadence,
+      propType,
+      pose: propType === 'phone' ? 'phone' : (propType === 'bag' ? 'bag' : 'idle'),
+      glanceOffset: 0,
+      knockdownTimer: 0,
+      getupTimer: 0,
       change: this._rand(2.5, 6),
       phase: this._rand(0, 6),
       state: STATE_IDLE,
@@ -203,6 +213,19 @@ export class PedestrianAI {
       dodgeCooldown: 0,
       groupPartner: this.groupPairs.has(index) ? this.groupPairs.get(index) : -1,
     };
+  }
+
+  /**
+   * Triggers a non-lethal knockdown followed by a smooth getup transition.
+   */
+  triggerKnockdown(npc, duration = 1.6) {
+    if (!npc || npc.dead || npc.missionCritical) return false;
+    npc.knockdownTimer = Math.max(0.6, duration);
+    npc.getupTimer = 0.85;
+    npc.pose = 'knockdown';
+    npc.speed = 0;
+    npc.isCrossing = false;
+    return true;
   }
 
   /**
@@ -274,8 +297,11 @@ export class PedestrianAI {
       const dist = Math.hypot(dx, dz);
 
       if (dist <= boundedRadius) {
+        // Very close pedestrians briefly freeze with hands-up surrender before fleeing
+        const closeSurrender = (cause === 'gunfire' || cause === 'threat') && dist < 8.5 && (npc.index % 3) === 0;
         npc.state = STATE_FLEE;
         npc.aiState = STATE_FLEE;
+        npc.pose = closeSurrender ? 'surrender' : 'flee';
         npc.stateTimer = Math.min(boundedDuration, 3.5 + this._rand(0, boundedDuration - 3.5));
         npc._fleeFromVec.set(origin.x, origin.y || 0, origin.z);
         npc.fleeFrom = npc._fleeFromVec;
@@ -382,6 +408,26 @@ export class PedestrianAI {
       const stepDt = Math.min(0.2, npc.accumulatedDt);
       npc.accumulatedDt = 0;
 
+      // Knockdown -> Getup animation lifecycle runs across all LOD tiers so distant NPCs never stay stuck
+      if (npc.knockdownTimer > 0) {
+        npc.knockdownTimer = Math.max(0, npc.knockdownTimer - stepDt);
+        npc.pose = 'knockdown';
+        npc.speed = 0;
+        continue;
+      }
+      if (npc.getupTimer > 0) {
+        npc.getupTimer = Math.max(0, npc.getupTimer - stepDt);
+        npc.pose = 'getup';
+        npc.speed = 0;
+        if (npc.getupTimer === 0) {
+          npc.state = STATE_FLEE;
+          npc.aiState = STATE_FLEE;
+          npc.stateTimer = 3.5;
+          npc.pose = 'flee';
+        }
+        continue;
+      }
+
       if (lodTier === 'far') {
         npc.stateTimer -= stepDt;
         if (npc.stateTimer <= 0) {
@@ -484,18 +530,28 @@ export class PedestrianAI {
       npc.stateTimer -= stepDt;
 
       if (npc.state === STATE_FLEE) {
-        this.updateFlee(npc, stepDt);
+        if (npc.pose === 'surrender' && npc.stateTimer > 2.2) {
+          npc.speed = 0;
+          if (npc.fleeFrom) {
+            npc.direction = Math.atan2(npc.fleeFrom.x - npc.position.x, npc.fleeFrom.z - npc.position.z);
+          }
+        } else {
+          npc.pose = 'flee';
+          this.updateFlee(npc, stepDt);
+        }
         if (npc.stateTimer <= 0 || npc.missionCritical) {
           npc.state = STATE_IDLE;
           npc.aiState = STATE_IDLE;
+          npc.pose = 'idle';
           npc.stateTimer = this._rand(2, 4.5);
           npc.fleeFrom = null;
         }
-        npc.phase += stepDt * 5.8;
+        npc.phase += stepDt * (npc.pose === 'surrender' ? 1.5 : 6.4 * (npc.cadence || 1));
         continue;
       }
 
       if (npc.state === STATE_INVESTIGATE) {
+        npc.pose = 'idle';
         this.updateInvestigate(npc, stepDt);
         if (npc.stateTimer <= 0) {
           npc.state = STATE_IDLE;
@@ -524,7 +580,7 @@ export class PedestrianAI {
         if (nextState === STATE_PATROL) {
           npc.state = STATE_PATROL;
           npc.aiState = STATE_PATROL;
-          npc.speed = (npc.baseSpeed || 0.9) * sched.paceMultiplier;
+          npc.speed = (npc.baseSpeed || 0.9) * sched.paceMultiplier * (npc.cadence || 1);
           if (roll < sched.walkBias * 0.72) {
             npc.isCrossing = false;
             npc.stateTimer = this._rand(5, 11);
@@ -545,15 +601,37 @@ export class PedestrianAI {
 
       if (npc.state === STATE_IDLE) {
         npc.speed = 0;
-        npc.direction += Math.sin(npc.phase) * 0.015;
+        const node = npc.navNodeId ? GRAPH_MAP.get(npc.navNodeId) : null;
+        const partner = npc.groupPartner >= 0 ? this.npcs[npc.groupPartner] : null;
+        if (node && node.kind === 'idle_bench') {
+          npc.pose = 'sit';
+          npc.glanceOffset = 0;
+        } else if (partner && !partner.dead && npc.position.distanceToSquared(partner.position) < 16) {
+          npc.pose = 'talk';
+          npc.direction = Math.atan2(partner.position.x - npc.position.x, partner.position.z - npc.position.z);
+          npc.glanceOffset = Math.sin(npc.phase * 1.6) * 0.14;
+        } else {
+          npc.pose = npc.propType === 'phone' ? 'phone' : (npc.propType === 'bag' ? 'bag' : 'idle');
+          npc.glanceOffset = Math.sin(npc.phase * 0.7) * 0.08;
+        }
+        npc.direction += Math.sin(npc.phase) * 0.008;
       } else if (npc.isCrossing) {
+        if (npc._crossStage === 'approach') {
+          npc.pose = 'crosswalk_glance';
+          npc.glanceOffset = Math.sin(npc.phase * 2.1) * 0.48;
+        } else {
+          npc.pose = npc.propType !== 'none' ? npc.propType : 'walk';
+          npc.glanceOffset = 0;
+        }
         this.updateCrossing(npc, stepDt);
       } else if (npc.state === STATE_PATROL) {
+        npc.pose = npc.propType !== 'none' ? npc.propType : 'walk';
+        npc.glanceOffset = 0;
         this.updateMovement(npc, stepDt, lodTier === 'near');
       }
 
       npc.aiState = npc.state;
-      npc.phase += stepDt * (npc.state === STATE_IDLE ? 2.0 : 5.0);
+      npc.phase += stepDt * (npc.state === STATE_IDLE ? 2.0 : 5.0 * (npc.cadence || 1));
     }
   }
 

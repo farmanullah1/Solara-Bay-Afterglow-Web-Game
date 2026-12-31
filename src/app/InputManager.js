@@ -24,11 +24,16 @@ export const DEFAULT_KEYBINDINGS = Object.freeze({
   headlights: 'KeyL',
   horn: 'KeyH',
   weather: 'KeyT',
-  quick_save: 'KeyP',
+  quick_save: 'F9',
   phone: 'KeyN',
   quick_colada: 'Numpad1',
   quick_armor: 'Numpad2',
   vehicle_camera_cycle: 'KeyC',
+  aim_guard: 'KeyI',
+  weapon_prev: 'BracketLeft',
+  weapon_next: 'BracketRight',
+  camera_look_left: 'Comma',
+  camera_look_right: 'Period',
   aircraft_throttle_up: 'ShiftLeft',
   aircraft_throttle_down: 'ControlLeft',
   aircraft_pitch_up: 'ArrowUp',
@@ -56,13 +61,17 @@ export const REBINDABLE_ACTIONS = Object.freeze([
   { action: 'move_backward', label: 'Move Back / Reverse' },
   { action: 'move_left', label: 'Move / Steer Left' },
   { action: 'move_right', label: 'Move / Steer Right' },
-  { action: 'sprint', label: 'Sprint / Boost' },
-  { action: 'jump_brake', label: 'Jump / Handbrake' },
+  { action: 'sprint', label: 'Sprint / Boost / Boat Trim' },
+  { action: 'walk_toggle', label: 'Walk Pace Toggle' },
+  { action: 'jump_brake', label: 'Jump / Handbrake / Swim Up' },
   { action: 'vehicle', label: 'Enter / Exit Vehicle' },
   { action: 'interact', label: 'Interact / Talk' },
   { action: 'cover', label: 'Take Cover' },
+  { action: 'aim_guard', label: 'Aim / Guard / Peek (Laptop)' },
   { action: 'reload', label: 'Reload Weapon' },
-  { action: 'weapon_swap', label: 'Swap Weapon' },
+  { action: 'weapon_swap', label: 'Swap / Hold Wheel' },
+  { action: 'weapon_prev', label: 'Previous Weapon' },
+  { action: 'weapon_next', label: 'Next Weapon' },
   { action: 'weapon_slot_1', label: 'Weapon Slot 1' },
   { action: 'weapon_slot_2', label: 'Weapon Slot 2' },
   { action: 'weapon_slot_3', label: 'Weapon Slot 3' },
@@ -74,11 +83,17 @@ export const REBINDABLE_ACTIONS = Object.freeze([
   { action: 'weapon_slot_9', label: 'Weapon Slot 9' },
   { action: 'crouch', label: 'Crouch' },
   { action: 'dodge', label: 'Dodge Roll' },
-  { action: 'prone', label: 'Prone' },
-  { action: 'shoulder_swap', label: 'Shoulder Swap' },
+  { action: 'prone', label: 'Prone / Dive' },
+  { action: 'shoulder_swap', label: 'Shoulder Swap / Drive Cam' },
+  { action: 'camera_look_left', label: 'Camera Look Left (Laptop)' },
+  { action: 'camera_look_right', label: 'Camera Look Right (Laptop)' },
   { action: 'look_behind', label: 'Look Behind (Alt)' },
-  { action: 'gps_pulse', label: 'GPS Pulse (Tab)' },
-  { action: 'controls_card', label: 'Controls Card (F1)' },
+  { action: 'gps_pulse', label: 'GPS Pulse (Free Roam)' },
+  { action: 'controls_card', label: 'Controls Reference' },
+  { action: 'headlights', label: 'Headlights / Roof / Nav Lights' },
+  { action: 'horn', label: 'Vehicle Horn' },
+  { action: 'radio', label: 'FM Radio Station Cycle' },
+  { action: 'weather', label: 'Cycle Weather' },
   { action: 'map', label: 'City Map' },
   { action: 'phone', label: 'Brick Cell Phone' },
   { action: 'quick_colada', label: 'Quick Colada Stim' },
@@ -92,24 +107,27 @@ export const REBINDABLE_ACTIONS = Object.freeze([
   { action: 'aircraft_bank_right', label: 'Sunbird Bank / Roll Right' },
   { action: 'aircraft_yaw_left', label: 'Sunbird Yaw / Rudder Left' },
   { action: 'aircraft_yaw_right', label: 'Sunbird Yaw / Rudder Right' },
+  { action: 'quick_save', label: 'Quick Save' },
   { action: 'settings', label: 'Settings' },
 ]);
 
 export const BINDING_MODES = Object.freeze({
   onFoot: new Set([
     'move_forward', 'move_backward', 'move_left', 'move_right',
-    'sprint', 'walk_toggle', 'jump_brake', 'interact', 'cover',
+    'sprint', 'walk_toggle', 'jump_brake', 'interact', 'cover', 'aim_guard',
     'reload', 'quick_colada', 'quick_armor', 'crouch', 'dodge', 'prone', 'shoulder_swap',
-    'weapon_swap', 'weapon_slot_1', 'weapon_slot_2', 'weapon_slot_3',
+    'weapon_swap', 'weapon_prev', 'weapon_next', 'weapon_slot_1', 'weapon_slot_2', 'weapon_slot_3',
     'weapon_slot_4', 'weapon_slot_5', 'weapon_slot_6', 'weapon_slot_7',
-    'weapon_slot_8', 'weapon_slot_9', 'look_behind', 'gps_pulse',
+    'weapon_slot_8', 'weapon_slot_9', 'camera_look_left', 'camera_look_right',
+    'look_behind', 'gps_pulse',
     'controls_card', 'map', 'phone', 'settings', 'radio', 'weather',
     'quick_save',
   ]),
   inVehicle: new Set([
     'move_forward', 'move_backward', 'move_left', 'move_right',
     'sprint', 'jump_brake', 'vehicle', 'interact', 'cover', 'reload',
-    'quick_colada', 'quick_armor', 'weapon_swap', 'dodge', 'prone', 'shoulder_swap',
+    'quick_colada', 'quick_armor', 'weapon_swap', 'weapon_prev', 'weapon_next',
+    'shoulder_swap', 'camera_look_left', 'camera_look_right',
     'vehicle_camera_cycle', 'map', 'phone', 'settings', 'radio', 'headlights', 'horn',
     'weather', 'quick_save',
   ]),
@@ -118,13 +136,14 @@ export const BINDING_MODES = Object.freeze({
     'aircraft_throttle_up', 'aircraft_throttle_down', 'aircraft_pitch_up',
     'aircraft_pitch_down', 'aircraft_bank_left', 'aircraft_bank_right',
     'aircraft_yaw_left', 'aircraft_yaw_right', 'vehicle_camera_cycle',
-    'jump_brake', 'headlights',
-    'map', 'phone', 'settings',
+    'jump_brake', 'headlights', 'radio',
+    'map', 'phone', 'settings', 'quick_save',
   ]),
   inBoat: new Set([
     'move_forward', 'move_backward', 'move_left', 'move_right',
     'sprint', 'jump_brake', 'vehicle', 'interact', 'quick_colada', 'quick_armor',
-    'vehicle_camera_cycle', 'map', 'phone', 'settings',
+    'camera_look_left', 'camera_look_right', 'radio',
+    'vehicle_camera_cycle', 'map', 'phone', 'settings', 'quick_save',
   ]),
 });
 
@@ -143,6 +162,12 @@ export function formatKeyCode(code) {
     Escape: 'ESC',
     Slash: '/',
     Backquote: '`',
+    BracketLeft: '[',
+    BracketRight: ']',
+    Comma: ',',
+    Period: '.',
+    Semicolon: ';',
+    Quote: "'",
     Tab: 'TAB',
     Enter: 'ENTER',
     ArrowUp: 'UP',
@@ -151,6 +176,15 @@ export function formatKeyCode(code) {
     ArrowRight: 'RIGHT',
   };
   return map[code] || code.toUpperCase();
+}
+
+/** True when a text input/textarea/select/contentEditable element has focus. */
+export function isTextEntryFocused(target = null) {
+  const el = target || (typeof document !== 'undefined' ? document.activeElement : null);
+  if (!el) return false;
+  const tag = String(el.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return Boolean(el.isContentEditable);
 }
 
 /**
@@ -187,6 +221,7 @@ export class InputManager {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onBlur = this._onBlur.bind(this);
+    this._onVisibilityChange = this._onVisibilityChange.bind(this);
     this._onClick = this._onClick.bind(this);
     this._onPointerLockChange = this._onPointerLockChange.bind(this);
     this._onMouseMove = this._onMouseMove.bind(this);
@@ -339,10 +374,13 @@ export class InputManager {
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('blur', this._onBlur);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
+      document.addEventListener('pointerlockchange', this._onPointerLockChange);
+      document.addEventListener('mousemove', this._onMouseMove);
+    }
     if (this.canvas) this.canvas.addEventListener('click', this._onClick);
     if (this.canvas) this.canvas.addEventListener('wheel', this._onWheel, { passive: false });
-    document.addEventListener('pointerlockchange', this._onPointerLockChange);
-    document.addEventListener('mousemove', this._onMouseMove);
   }
 
   /**
@@ -354,13 +392,24 @@ export class InputManager {
     window.removeEventListener('blur', this._onBlur);
     if (this.canvas) this.canvas.removeEventListener('click', this._onClick);
     if (this.canvas) this.canvas.removeEventListener('wheel', this._onWheel);
-    document.removeEventListener('pointerlockchange', this._onPointerLockChange);
-    document.removeEventListener('mousemove', this._onMouseMove);
-    if (document.pointerLockElement) document.exitPointerLock();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
+      document.removeEventListener('pointerlockchange', this._onPointerLockChange);
+      document.removeEventListener('mousemove', this._onMouseMove);
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
+  }
+
+  clearHeldKeys() {
+    this.keys = Object.create(null);
+    this._pressTimes.clear();
   }
 
   _onKeyDown(e) {
-    if (this._gameActive && ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    if (isTextEntryFocused(e?.target)) return;
+    if (this._gameActive && ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash'].includes(e.code)) {
+      e.preventDefault();
+    }
     if (this.matchesAction('walk_toggle', e.code) && !this.keys[e.code]) {
       this.walkToggled = !this.walkToggled;
     }
@@ -374,8 +423,13 @@ export class InputManager {
   }
 
   _onBlur() {
-    this.keys = Object.create(null);
-    this._pressTimes.clear();
+    this.clearHeldKeys();
+  }
+
+  _onVisibilityChange() {
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.clearHeldKeys();
+    }
   }
 
   _onClick() {
@@ -519,13 +573,29 @@ export class InputManager {
     return this.isActionPressed('dodge');
   }
 
+  aimGuardHeld() {
+    return this.isActionPressed('aim_guard');
+  }
+
+  /** Keyboard yaw camera look fallback for trackpad users (-1 left, +1 right). */
+  cameraLookYawAxis() {
+    const left = this.isActionPressed('camera_look_left');
+    const right = this.isActionPressed('camera_look_right');
+    if (left && right) return 0;
+    if (left) return -1;
+    if (right) return 1;
+    return 0;
+  }
+
   pitchDownHeld() {
-    return this.isActionPressed('crouch') || this.isPressed('ControlLeft') || this.isPressed('ControlRight');
+    return this.isBindingPressed('aircraft_pitch_down')
+      || this.isActionPressed('crouch')
+      || (!this._aircraftPitchOnWASD && (this.isPressed('ControlLeft') || this.isPressed('ControlRight')));
   }
 
   // ---- Flight intent plumbing (mode-scoped, only meaningful while piloting) ----
 
-/** Pitch axis: -1 = pitch down, +1 = pitch up. Honors Invert Flight Pitch. */
+  /** Pitch axis: -1 = pitch down, +1 = pitch up. Honors Invert Flight Pitch. */
   flightPitchAxis() {
     return this.aircraftPitchAxis();
   }
@@ -540,10 +610,12 @@ export class InputManager {
     return this.aircraftYawAxis();
   }
 
-  /** Sunbird throttle: -1 airbrake/reverse, +1 throttle up. Shift/Ctrl or W/S. */
+  /** Sunbird throttle: -1 airbrake/reverse, +1 throttle up. Shift/Ctrl (or W/S when pitchOnWASD is off). */
   aircraftThrottleAxis() {
-    const up = this.isBindingPressed('aircraft_throttle_up') || this.isBindingPressed('move_forward');
-    const down = this.isBindingPressed('aircraft_throttle_down') || this.isBindingPressed('move_backward');
+    const up = this.isBindingPressed('aircraft_throttle_up')
+      || (!this._aircraftPitchOnWASD && this.isBindingPressed('move_forward'));
+    const down = this.isBindingPressed('aircraft_throttle_down')
+      || (!this._aircraftPitchOnWASD && this.isBindingPressed('move_backward'));
     if (up && down) return 0;
     if (up) return 1;
     if (down) return -1;
@@ -562,20 +634,20 @@ export class InputManager {
     return 0;
   }
 
-  /** Sunbird bank/roll: -1 left, +1 right. A/D or the rebound move keys. */
+  /** Sunbird bank/roll: -1 left, +1 right. A/D or ArrowLeft/ArrowRight fallback. */
   aircraftBankAxis() {
-    const left = this.isBindingPressed('aircraft_bank_left') || this.isBindingPressed('move_left');
-    const right = this.isBindingPressed('aircraft_bank_right') || this.isBindingPressed('move_right');
+    const left = this.isBindingPressed('aircraft_bank_left') || this.isBindingPressed('move_left') || this.isPressed('ArrowLeft');
+    const right = this.isBindingPressed('aircraft_bank_right') || this.isBindingPressed('move_right') || this.isPressed('ArrowRight');
     if (left && right) return 0;
     if (left) return -1;
     if (right) return 1;
     return 0;
   }
 
-  /** Sunbird yaw/rudder: -1 left, +1 right. Q/E while airborne. */
+  /** Sunbird yaw/rudder: -1 left, +1 right. Scoped to aircraft_yaw_* (Q/E by default) while piloting. */
   aircraftYawAxis() {
-    const left = this.isBindingPressed('aircraft_yaw_left') || this.isBindingPressed('weapon_swap');
-    const right = this.isBindingPressed('aircraft_yaw_right') || this.isBindingPressed('interact');
+    const left = this.isBindingPressed('aircraft_yaw_left');
+    const right = this.isBindingPressed('aircraft_yaw_right');
     if (left && right) return 0;
     if (left) return -1;
     if (right) return 1;

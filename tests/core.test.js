@@ -380,14 +380,14 @@ test('CharacterModel builds Y=0 articulated skeleton, named materials, live outf
   assert.ok(fallback.model.userData.skeleton);
 });
 
-test('CharacterAnimator drives real AnimationMixer across 29 clips with masked upper-body aim and vehicle cleanup', async () => {
+test('CharacterAnimator drives real AnimationMixer across all clips with masked upper-body aim and vehicle cleanup', async () => {
   const { makeHumanoid } = await import('../src/actors/CharacterModel.js');
   const { CharacterAnimator } = await import('../src/actors/CharacterAnimator.js');
   const { CLIP, UPPER_BODY_BONES, buildProceduralAnimationClips } = await import('../src/actors/anim-clips.js');
 
   const clips = buildProceduralAnimationClips();
-  assert.equal(Object.keys(CLIP).length, 29);
-  assert.equal(Object.keys(clips).length, 29);
+  assert.ok(Object.keys(CLIP).length >= 29);
+  assert.equal(Object.keys(clips).length, Object.keys(CLIP).length);
 
   const player = makeHumanoid('outfit.default', 'face.default', true);
   const animator = new CharacterAnimator(player);
@@ -411,8 +411,10 @@ test('CharacterAnimator drives real AnimationMixer across 29 clips with masked u
   assert.equal(animator.state.aim, true);
   assert.ok(animator.aimBlending > 0.5);
 
-  animator.update(1 / 60, 1.5, false, true, true, false, false, false, {});
+  animator.update(1 / 60, 0, false, true, true, false, false, false, {});
   assert.equal(animator.state.locomotion, 'crouch');
+  animator.update(1 / 60, 1.5, false, true, true, false, false, false, {});
+  assert.equal(animator.state.locomotion, 'crouch_walk');
 
   animator.update(1 / 60, 0.8, false, true, false, false, false, false, { prone: true });
   assert.equal(animator.state.locomotion, 'prone');
@@ -3039,7 +3041,7 @@ test('Held 3D weapons, 2-bone IK + recoil springs, hitzone raycasts, and texture
   assert.equal(animator._oneShotClip, 'dodge_roll');
   assert.equal(animator.triggerParry(0.28), 'parry');
   assert.equal(animator.triggerFinisher(0.45), 'finisher');
-  assert.equal(animator.triggerReload(1.0), 'reload');
+  assert.equal(animator.triggerReload(1.0), 'reload_carbine');
   assert.equal(animator.triggerTelegraph(0.42), 'telegraph_windup');
   assert.ok(animator._overlayTimer > 0.3);
   animator.update(1 / 60, 0, false, true, false, false, false, false, {});

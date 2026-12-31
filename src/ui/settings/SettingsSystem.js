@@ -79,7 +79,7 @@ export const CONTROLS_CARD_DEFS = Object.freeze([
   { action: 'move_forward', label: 'Move', keyFallback: 'W/A/S/D', gamepad: 'L-Stick' },
   { action: 'interact', label: 'Interact', keyFallback: 'E', gamepad: 'X / Square' },
   { action: 'vehicle', label: 'Vehicle', keyFallback: 'F', gamepad: 'Y / Triangle' },
-  { action: null, label: 'Weapon Wheel', keyFallback: 'Tab / Hold Q', gamepad: 'LB / L1' },
+  { action: 'weapon_swap', label: 'Weapon Wheel', keyFallback: 'Hold Q / [ ]', gamepad: 'LB / L1' },
   { action: 'phone', label: 'Phone', keyFallback: 'N', gamepad: 'D-Up' },
   { action: 'radio', label: 'Radio', keyFallback: 'B', gamepad: 'D-Right' },
   { action: 'cover', label: 'Cover', keyFallback: 'G', gamepad: 'RB / R1' },
@@ -88,23 +88,144 @@ export const CONTROLS_CARD_DEFS = Object.freeze([
   { action: 'reload', label: 'Reload', keyFallback: 'R', gamepad: 'A / Cross' },
 ]);
 
+export const CONTROLS_CARD_GROUPS = Object.freeze([
+  {
+    id: 'onFoot',
+    title: 'On Foot',
+    items: [
+      { action: 'move_forward', label: 'Move (Arrows mirror)', keyFallback: 'W/A/S/D', gamepad: 'L-Stick' },
+      { action: 'walk_toggle', label: 'Walk Pace Toggle', keyFallback: 'X', gamepad: 'L-Stick (Half)' },
+      { action: 'sprint', label: 'Sprint', keyFallback: 'L-SHIFT', gamepad: 'L3 / A' },
+      { action: 'jump_brake', label: 'Jump / Vault / Swim Up', keyFallback: 'SPACE', gamepad: 'A / Cross' },
+      { action: 'crouch', label: 'Crouch', keyFallback: 'C', gamepad: 'B / Circle' },
+      { action: 'prone', label: 'Prone / Dive', keyFallback: 'Z', gamepad: 'Hold B' },
+      { action: 'interact', label: 'Interact / Climb Dock', keyFallback: 'E', gamepad: 'X / Square' },
+      { action: 'shoulder_swap', label: 'Shoulder Swap', keyFallback: 'V', gamepad: 'R3' },
+      { action: 'camera_look_left', label: 'Look Left / Right', keyFallback: ', / .', gamepad: 'R-Stick' },
+    ],
+  },
+  {
+    id: 'combat',
+    title: 'Combat (Mouse + Laptop)',
+    items: [
+      { action: null, label: 'Fire / Melee', keyFallback: 'LMB', gamepad: 'RT / R2' },
+      { action: 'aim_guard', label: 'Aim / Guard / Peek', keyFallback: 'RMB / I', gamepad: 'LT / L2' },
+      { action: 'reload', label: 'Reload', keyFallback: 'R', gamepad: 'A / Cross' },
+      { action: 'cover', label: 'Take / Exit Cover', keyFallback: 'G', gamepad: 'RB / R1' },
+      { action: 'dodge', label: 'Dodge Roll', keyFallback: 'L-CTRL', gamepad: 'B / Circle' },
+      { action: 'weapon_swap', label: 'Swap / Hold Wheel', keyFallback: 'Q', gamepad: 'LB / L1' },
+      { action: 'weapon_prev', label: 'Cycle Weapons (No Wheel)', keyFallback: '[ / ]', gamepad: 'D-Left/Right' },
+      { action: null, label: 'Quick Select Slot', keyFallback: '1 - 9', gamepad: 'Wheel' },
+    ],
+  },
+  {
+    id: 'landVehicle',
+    title: 'Land Vehicle',
+    items: [
+      { action: 'move_forward', label: 'Throttle / Reverse / Steer', keyFallback: 'W/A/S/D', gamepad: 'RT/LT + L-Stick' },
+      { action: 'sprint', label: 'Turbo Boost', keyFallback: 'L-SHIFT', gamepad: 'L3' },
+      { action: 'jump_brake', label: 'Handbrake / Drift', keyFallback: 'SPACE', gamepad: 'A / Cross' },
+      { action: 'vehicle', label: 'Enter / Hijack / Bail', keyFallback: 'F', gamepad: 'Y / Triangle' },
+      { action: 'vehicle_camera_cycle', label: 'Drive Camera Cycle', keyFallback: 'C / V', gamepad: 'View' },
+      { action: 'headlights', label: 'Headlights / Roof', keyFallback: 'L', gamepad: 'Hold RB' },
+      { action: 'horn', label: 'Horn', keyFallback: 'H', gamepad: 'RB / R1' },
+      { action: 'radio', label: 'FM Radio Station', keyFallback: 'B', gamepad: 'D-Right' },
+    ],
+  },
+  {
+    id: 'boat',
+    title: 'Boat',
+    items: [
+      { action: 'move_forward', label: 'Throttle / Reverse / Steer', keyFallback: 'W/A/S/D', gamepad: 'RT/LT + L-Stick' },
+      { action: 'sprint', label: 'Turbo Trim', keyFallback: 'L-SHIFT', gamepad: 'L3' },
+      { action: 'jump_brake', label: 'Brake / Drift Stop', keyFallback: 'SPACE', gamepad: 'A / Cross' },
+      { action: 'vehicle', label: 'Board / Disembark', keyFallback: 'F', gamepad: 'Y / Triangle' },
+      { action: 'radio', label: 'FM Radio Station', keyFallback: 'B', gamepad: 'D-Right' },
+    ],
+  },
+  {
+    id: 'seaplane',
+    title: 'Sunbird Seaplane',
+    items: [
+      { action: 'aircraft_throttle_up', label: 'Throttle Up / Down', keyFallback: 'L-SHIFT / L-CTRL', gamepad: 'RT / LT' },
+      { action: 'aircraft_pitch_up', label: 'Pitch Up / Down', keyFallback: 'UP / DOWN', gamepad: 'L-Stick Y' },
+      { action: 'aircraft_bank_left', label: 'Bank / Roll Left / Right', keyFallback: 'A / D', gamepad: 'L-Stick X' },
+      { action: 'aircraft_yaw_left', label: 'Rudder Yaw (In Flight)', keyFallback: 'Q / E', gamepad: 'LB / RB' },
+      { action: 'jump_brake', label: 'Auto-Level / Airbrake', keyFallback: 'SPACE', gamepad: 'A / Cross' },
+      { action: 'headlights', label: 'Nav / Landing Lights', keyFallback: 'L', gamepad: 'Hold RB' },
+      { action: 'vehicle', label: 'Board / Bail Out', keyFallback: 'F', gamepad: 'Y / Triangle' },
+    ],
+  },
+  {
+    id: 'system',
+    title: 'Phone / Map / System',
+    items: [
+      { action: 'phone', label: 'Dynatel 8500X Phone', keyFallback: 'N', gamepad: 'D-Up' },
+      { action: 'map', label: 'City Map (J = Journal)', keyFallback: 'M', gamepad: 'View' },
+      { action: 'radio', label: 'FM Radio Cycle', keyFallback: 'B', gamepad: 'D-Right' },
+      { action: 'weather', label: 'Cycle Weather', keyFallback: 'T', gamepad: '-' },
+      { action: null, label: 'Photo Mode', keyFallback: 'P', gamepad: '-' },
+      { action: null, label: 'Career & Badges', keyFallback: 'F2', gamepad: '-' },
+      { action: 'quick_save', label: 'Quick Save', keyFallback: 'F9', gamepad: '-' },
+      { action: 'settings', label: 'Settings', keyFallback: '/', gamepad: 'Start' },
+      { action: 'controls_card', label: 'Controls Reference', keyFallback: 'F1', gamepad: '-' },
+      { action: null, label: 'Telemetry / Pause', keyFallback: 'F3 / ESC', gamepad: 'Start' },
+    ],
+  },
+]);
+
+function _formatCardKey(item, input) {
+  if (!item.action || !input || typeof input.getBinding !== 'function') {
+    return item.keyFallback;
+  }
+  const bound = input.getBinding(item.action);
+  if (!bound) return item.keyFallback;
+  const fmt = (a, fb) => formatKeyCode(input.getBinding(a) || fb);
+  if (item.action === 'move_forward') {
+    return `${formatKeyCode(bound)}/${fmt('move_left', 'KeyA')}/${fmt('move_backward', 'KeyS')}/${fmt('move_right', 'KeyD')}`;
+  }
+  if (item.action === 'camera_look_left') {
+    return `${formatKeyCode(bound)} / ${fmt('camera_look_right', 'Period')}`;
+  }
+  if (item.action === 'weapon_prev') {
+    return `${formatKeyCode(bound)} / ${fmt('weapon_next', 'BracketRight')}`;
+  }
+  if (item.action === 'aircraft_throttle_up') {
+    return `${formatKeyCode(bound)} / ${fmt('aircraft_throttle_down', 'ControlLeft')}`;
+  }
+  if (item.action === 'aircraft_pitch_up') {
+    return `${formatKeyCode(bound)} / ${fmt('aircraft_pitch_down', 'ArrowDown')}`;
+  }
+  if (item.action === 'aircraft_bank_left') {
+    return `${formatKeyCode(bound)} / ${fmt('aircraft_bank_right', 'KeyD')}`;
+  }
+  if (item.action === 'aircraft_yaw_left') {
+    return `${formatKeyCode(bound)} / ${fmt('aircraft_yaw_right', 'KeyE')}`;
+  }
+  if (item.action === 'aim_guard') {
+    return `RMB / ${formatKeyCode(bound)}`;
+  }
+  return formatKeyCode(bound);
+}
+
 export function buildControlsCardRows(input = null) {
-  return CONTROLS_CARD_DEFS.map((def) => {
-    let keyText = def.keyFallback;
-    if (def.action && input && typeof input.getBinding === 'function') {
-      const bound = input.getBinding(def.action);
-      if (bound) {
-        keyText = def.action === 'move_forward'
-          ? `${formatKeyCode(bound)}/${formatKeyCode(input.getBinding('move_left') || 'KeyA')}/${formatKeyCode(input.getBinding('move_backward') || 'KeyS')}/${formatKeyCode(input.getBinding('move_right') || 'KeyD')}`
-          : formatKeyCode(bound);
-      }
-    }
-    return {
-      label: def.label,
-      key: keyText,
-      gamepad: def.gamepad,
-    };
-  });
+  return CONTROLS_CARD_DEFS.map((def) => ({
+    label: def.label,
+    key: _formatCardKey(def, input),
+    gamepad: def.gamepad,
+  }));
+}
+
+export function buildControlsCardGroups(input = null) {
+  return CONTROLS_CARD_GROUPS.map((group) => ({
+    id: group.id,
+    title: group.title,
+    rows: group.items.map((item) => ({
+      label: item.label,
+      key: _formatCardKey(item, input),
+      gamepad: item.gamepad,
+    })),
+  }));
 }
 
 export const QUALITY_PRESETS = {
@@ -227,6 +348,9 @@ export class SettingsSystem {
       leftHandedFlip: false,
       touchOpacity: 100,
       touchScale: 100,
+      touchLookSensitivity: 100,
+      touchSteerMode: 'joystick',
+      touchHaptics: true,
       autoSprintLock: false,
       autoAccelerate: false,
       deviceOrientationSteer: false,
@@ -713,13 +837,21 @@ export class SettingsSystem {
     };
 
     const leftFlipEl = touchToggle('toggle-left-handed-flip', 'leftHandedFlip');
+    const hapticsEl = touchToggle('toggle-touch-haptics', 'touchHaptics');
     const spinLockEl = touchToggle('toggle-auto-sprint-lock', 'autoSprintLock');
     const autoAccelEl = touchToggle('toggle-auto-accelerate', 'autoAccelerate');
     const orientEl = touchToggle('toggle-device-orientation-steer', 'deviceOrientationSteer');
+    const steerModeEl = this._panelEl('#select-touch-steer-mode');
+    on(steerModeEl, 'change', (e) => {
+      this.settings.touchSteerMode = e.target.value === 'arrows' ? 'arrows' : 'joystick';
+      if (this.app?.touchControls) this.app.touchControls.applySettings(this.settings);
+      this.save();
+    });
+    touchSlider('slider-touch-look-sens', 'touchLookSensitivity', 'setting-touch-look-sens');
     touchSlider('slider-touch-opacity', 'touchOpacity', 'setting-touch-opacity');
     touchSlider('slider-touch-scale', 'touchScale', 'setting-touch-scale');
     // keep references for sync
-    this._touchToggles = { leftFlipEl, spinLockEl, autoAccelEl, orientEl };
+    this._touchToggles = { leftFlipEl, hapticsEl, spinLockEl, autoAccelEl, orientEl, steerModeEl };
 
     on(this.ui.selectDifficulty, 'change', (e) => {
       const next = e.target.value;
@@ -949,19 +1081,26 @@ export class SettingsSystem {
     if (this.ui.toggleReducedMotion) this.ui.toggleReducedMotion.checked = Boolean(s.reducedMotion);
     if (this.ui.sliderUiScale) this.ui.sliderUiScale.value = String(s.uiScale);
     if (this.ui.settingUiScale) this.ui.settingUiScale.textContent = `${s.uiScale}%`;
-    if (this.ui.selectTouchControls) this.ui.selectTouchControls.value = s.touchControlsMode || 'auto';
-    const syncTouch = (selId, key, value) => {
+    if (this.ui.selectTouchControls) {
+      this.ui.selectTouchControls.value = s.touchControlsMode === 'on' ? 'always' : (s.touchControlsMode || 'auto');
+    }
+    const syncTouch = (selId, value) => {
       const el = this._panelEl(`#${selId}`);
       if (!el) return;
-      if (el.type === 'range' || el.tagName === 'INPUT') el.value = String(value);
-      else el.checked = Boolean(value);
+      if (el.type === 'checkbox') el.checked = Boolean(value);
+      else el.value = String(value);
     };
-    syncTouch('toggle-left-handed-flip', 'leftHandedFlip', s.leftHandedFlip);
-    syncTouch('toggle-auto-sprint-lock', 'autoSprintLock', s.autoSprintLock);
-    syncTouch('toggle-auto-accelerate', 'autoAccelerate', s.autoAccelerate);
-    syncTouch('toggle-device-orientation-steer', 'deviceOrientationSteer', s.deviceOrientationSteer);
-    syncTouch('slider-touch-opacity', 'touchOpacity', s.touchOpacity);
-    syncTouch('slider-touch-scale', 'touchScale', s.touchScale);
+    syncTouch('toggle-left-handed-flip', s.leftHandedFlip);
+    syncTouch('toggle-touch-haptics', s.touchHaptics !== false);
+    syncTouch('toggle-auto-sprint-lock', s.autoSprintLock);
+    syncTouch('toggle-auto-accelerate', s.autoAccelerate);
+    syncTouch('toggle-device-orientation-steer', s.deviceOrientationSteer);
+    syncTouch('select-touch-steer-mode', s.touchSteerMode === 'arrows' ? 'arrows' : 'joystick');
+    syncTouch('slider-touch-look-sens', s.touchLookSensitivity ?? 100);
+    syncTouch('slider-touch-opacity', s.touchOpacity ?? 100);
+    syncTouch('slider-touch-scale', s.touchScale ?? 100);
+    const lookSensVal = this._panelEl('#setting-touch-look-sens');
+    if (lookSensVal) lookSensVal.textContent = `${s.touchLookSensitivity ?? 100}%`;
     const opVal = this._panelEl('#setting-touch-opacity');
     if (opVal) opVal.textContent = `${s.touchOpacity ?? 100}%`;
     const scVal = this._panelEl('#setting-touch-scale');
@@ -1229,30 +1368,44 @@ export class SettingsSystem {
     const card = this.ui?.controlsCheatSheet || document.getElementById('controls-cheat-sheet');
     if (!card) return;
     card.innerHTML = '';
-    const rows = buildControlsCardRows(this.app?.input || null);
-    for (const r of rows) {
-      const el = document.createElement('div');
-      el.className = 'controls-card-row';
-      const lbl = document.createElement('span');
-      lbl.className = 'controls-card-label';
-      lbl.textContent = r.label;
-      const binds = document.createElement('span');
-      binds.className = 'controls-card-binds';
-      const keySpan = document.createElement('span');
-      keySpan.className = 'controls-card-key';
-      keySpan.textContent = r.key;
-      const sep = document.createElement('span');
-      sep.setAttribute('aria-hidden', 'true');
-      sep.textContent = '·';
-      const padSpan = document.createElement('span');
-      padSpan.className = 'controls-card-pad';
-      padSpan.textContent = r.gamepad;
-      binds.appendChild(keySpan);
-      binds.appendChild(sep);
-      binds.appendChild(padSpan);
-      el.appendChild(lbl);
-      el.appendChild(binds);
-      card.appendChild(el);
+    card.classList.remove('hidden');
+    const groups = buildControlsCardGroups(this.app?.input || null);
+    for (const grp of groups) {
+      const sec = document.createElement('div');
+      sec.className = 'controls-card-group';
+      sec.dataset.controlsGroup = grp.id;
+      const title = document.createElement('div');
+      title.className = 'controls-card-group-title';
+      title.textContent = grp.title;
+      sec.appendChild(title);
+      const grid = document.createElement('div');
+      grid.className = 'controls-card-grid';
+      for (const r of grp.rows) {
+        const el = document.createElement('div');
+        el.className = 'controls-card-row';
+        const lbl = document.createElement('span');
+        lbl.className = 'controls-card-label';
+        lbl.textContent = r.label;
+        const binds = document.createElement('span');
+        binds.className = 'controls-card-binds';
+        const keySpan = document.createElement('span');
+        keySpan.className = 'controls-card-key';
+        keySpan.textContent = r.key;
+        const sep = document.createElement('span');
+        sep.setAttribute('aria-hidden', 'true');
+        sep.textContent = '·';
+        const padSpan = document.createElement('span');
+        padSpan.className = 'controls-card-pad';
+        padSpan.textContent = r.gamepad;
+        binds.appendChild(keySpan);
+        binds.appendChild(sep);
+        binds.appendChild(padSpan);
+        el.appendChild(lbl);
+        el.appendChild(binds);
+        grid.appendChild(el);
+      }
+      sec.appendChild(grid);
+      card.appendChild(sec);
     }
   }
 
@@ -1456,8 +1609,13 @@ export class SettingsSystem {
         bgOpacity: (this.settings.subtitleBgOpacity ?? 72) / 100,
       });
     }
-    if (this.app && this.app.touchControls && typeof this.app.touchControls.setMode === 'function') {
-      this.app.touchControls.setMode(this.settings.touchControlsMode || 'auto');
+    if (this.app && this.app.touchControls) {
+      if (typeof this.app.touchControls.setDisplayMode === 'function') {
+        this.app.touchControls.setDisplayMode(this.settings.touchControlsMode || 'auto');
+      }
+      if (typeof this.app.touchControls.applySettings === 'function') {
+        this.app.touchControls.applySettings(this.settings);
+      }
     }
   }
 

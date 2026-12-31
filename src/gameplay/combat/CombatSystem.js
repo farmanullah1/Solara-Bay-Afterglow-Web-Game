@@ -15,6 +15,7 @@ import { eventBus } from '../../app/EventBus.ts';
 import { attachWeaponToHumanoid, getWeaponMuzzleWorldPosition } from '../../actors/CharacterModel.js';
 import { computeEffectiveWeaponStats } from '../../data/economy/customization-catalog.js';
 import { shouldBlockCombat } from './ui-blocking.js';
+import { isTextEntryFocused } from '../../app/InputManager.js';
 
 export const HOSPITAL_SPAWNS = Object.freeze([
   { id: 'hospital.solara-clinic', name: 'Mirage Medical Clinic', position: [-42, 0, -42] },
@@ -179,17 +180,29 @@ export class CombatSystem {
 
   _onKeyDown(e) {
     if (!this.enabled || !this.app.running || this.app.paused) return;
+    if (isTextEntryFocused(e?.target)) return;
     if (this._isUiBlocking()) return;
+    if (this.app.playerState.inPlane) return;
     const input = this.app.input;
     const swapMatch = input?.matchesAction ? input.matchesAction('weapon_swap', e.code) : e.code === 'KeyQ';
     if (swapMatch && !e.repeat) {
       // Weapon wheel handles Q hold/tap when installed; keep fallback when wheel absent
       if (!this.app.weaponWheel) {
-        this.cycleWeapon();
+        this.cycleWeapon(1);
       }
       return;
     }
-    if (this.app.playerState.inVehicle || this.app.playerState.inBoat || this.app.playerState.inPlane) return;
+    const prevWep = input?.matchesAction ? input.matchesAction('weapon_prev', e.code) : e.code === 'BracketLeft';
+    if (prevWep && !e.repeat) {
+      this.cycleWeapon(-1);
+      return;
+    }
+    const nextWep = input?.matchesAction ? input.matchesAction('weapon_next', e.code) : e.code === 'BracketRight';
+    if (nextWep && !e.repeat) {
+      this.cycleWeapon(1);
+      return;
+    }
+    if (this.app.playerState.inVehicle || this.app.playerState.inBoat) return;
     const reloadMatch = input?.matchesAction ? input.matchesAction('reload', e.code) : e.code === 'KeyR';
     if (reloadMatch && !e.repeat) {
       this.reload();
@@ -317,14 +330,15 @@ export class CombatSystem {
     });
   }
 
-  cycleWeapon() {
+  cycleWeapon(delta = 1) {
     const weapons = Object.values(equipmentCatalog.weapons).filter(w => w.owned);
     if (weapons.length <= 1) {
       this.app?.hud?.toast?.(`EQUIPPED · ${getWeapon(this.weaponId).name.toUpperCase()}`);
       return;
     }
-    const idx = weapons.findIndex(w => w.id === this.weaponId);
-    const next = weapons[(idx + 1) % weapons.length];
+    const idx = Math.max(0, weapons.findIndex(w => w.id === this.weaponId));
+    const step = delta < 0 ? -1 : 1;
+    const next = weapons[(idx + step + weapons.length) % weapons.length];
     this.interruptAttack({ cancelReload: true });
     this.setGuard(false);
     this.weaponId = next.id;
@@ -472,8 +486,9 @@ export class CombatSystem {
     this.coverSystem.enterCover(candidate, this.app.player.position);
     this.app.playerState.inCover = true;
     this.app.playerState.crouch = true;
-    this.app.hud?.toast?.('IN COVER · RMB PEEK / LMB BLIND FIRE');
-    this.maybeShowCombatTip('cover-peek', 'TIP · Hold RMB to peek over cover and tighten spread.');
+    const aimKey = this.app?.input?.getBindingLabel?.('aim_guard') || 'I';
+    this.app.hud?.toast?.(`IN COVER · RMB / ${aimKey} PEEK · LMB BLIND FIRE`);
+    this.maybeShowCombatTip('cover-peek', `TIP · Hold RMB or ${aimKey} to peek over cover and tighten spread.`);
     this._syncHudWeapon();
     return true;
   }
@@ -501,7 +516,7 @@ export class CombatSystem {
     this.reloadDuration = Math.max(0.3, weapon.reloadTime || 1.25);
     this.reloadTimer = this.reloadDuration;
     if (this.app?.characterAnimator?.triggerReload) {
-      this.app.characterAnimator.triggerReload(this.reloadDuration);
+      this.app.characterAnimator.triggerReload(this.reloadDuration, weapon.id);
     }
     audio.playBeep(360, 'triangle', 0.05);
     this._syncHudWeapon();

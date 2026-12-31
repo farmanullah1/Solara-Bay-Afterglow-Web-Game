@@ -142,6 +142,33 @@ async function runSmoke() {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('photo-mode-overlay')?.classList.contains('hidden'), null, { timeout: 5000 });
 
+    // 6. Mobile touch controls layout check (390x844 portrait & 844x390 landscape)
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('pause-screen')?.classList.contains('hidden'), null, { timeout: 5000 });
+    await page.click('#pause-settings-button');
+    await page.waitForFunction(() => !document.getElementById('settings-screen')?.classList.contains('hidden'), null, { timeout: 5000 });
+    await page.selectOption('#select-touch-controls', 'always');
+    await page.keyboard.press('Escape');
+    for (const vp of [{ width: 390, height: 844, name: 'portrait' }, { width: 844, height: 390, name: 'landscape' }]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.waitForTimeout(200);
+      const tcInfo = await page.evaluate(() => {
+        const root = document.getElementById('touch-controls');
+        if (!root) return null;
+        const stick = root.querySelector('#touch-joystick')?.getBoundingClientRect();
+        const btns = root.querySelector('.touch-arc-onfoot')?.getBoundingClientRect();
+        return {
+          visible: !root.classList.contains('hidden'),
+          stickOk: Boolean(stick && stick.width > 0 && stick.right <= window.innerWidth + 2 && stick.bottom <= window.innerHeight + 2),
+          btnsOk: Boolean(btns && btns.width > 0 && btns.right <= window.innerWidth + 2 && btns.bottom <= window.innerHeight + 2),
+        };
+      });
+      if (!tcInfo || !tcInfo.visible || !tcInfo.stickOk || !tcInfo.btnsOk) {
+        throw new Error(`Touch controls layout issue at ${vp.name} (${vp.width}x${vp.height}): ${JSON.stringify(tcInfo)}`);
+      }
+      await page.screenshot({ path: path.join(ROOT_DIR, `tools/touch_${vp.name}.png`) });
+    }
+
     if (errors.length > 0) {
       throw new Error(`Browser errors detected:\n${errors.join('\n')}`);
     }

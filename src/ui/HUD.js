@@ -598,6 +598,22 @@ export class HUD {
     if (this.ui.pauseHint) {
       this._setText('pHint', this.ui.pauseHint, `Press ${inputManager.getBindingLabel('pause')} to return to the streets.`);
     }
+    if (typeof document !== 'undefined') {
+      const radioBadge = document.getElementById('radio-badge');
+      if (radioBadge) {
+        radioBadge.title = `Click to switch FM station (${inputManager.getBindingLabel('radio')})`;
+      }
+      const pcrCareer = document.getElementById('pause-career-button');
+      if (pcrCareer) pcrCareer.textContent = 'CAREER (F2)';
+      const pcrReplay = document.getElementById('pause-replay-button');
+      if (pcrReplay) pcrReplay.textContent = 'REPLAY (SHIFT+H)';
+      const adsSelect = document.getElementById('select-ads-mode');
+      if (adsSelect && adsSelect.options?.length >= 2) {
+        const aimLbl = inputManager.getBindingLabel('aim_guard');
+        adsSelect.options[0].textContent = `Hold RMB / ${aimLbl}`;
+        adsSelect.options[1].textContent = `Toggle RMB / ${aimLbl}`;
+      }
+    }
   }
 
   showStereoBanner({ stationId = 'none', label = 'OFF', frequency = 'OFF', segmentTitle = '' } = {}) {

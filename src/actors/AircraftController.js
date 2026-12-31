@@ -191,10 +191,11 @@ export class AircraftController {
     const pitchDown = pitchAxis > 0 || (typeof input.pitchDownHeld === 'function'
       ? input.pitchDownHeld()
       : (typeof input.isPressed === 'function' && (input.isPressed('KeyC') || input.isPressed('ControlLeft'))));
+    const autoLevel = typeof input.flightAutoLevelHeld === 'function' && input.flightAutoLevelHeld();
 
     if (throttleAxis > 0) {
       this.state.velocity += 24 * safeDt;
-    } else if (brake) {
+    } else if (brake || (autoLevel && !pitchUp && !pitchDown)) {
       this.state.velocity -= (this.state.airborne ? 15 : 22) * safeDt;
     } else {
       this.state.velocity *= Math.exp(-(this.state.airborne ? 0.16 : 0.65) * safeDt);
@@ -206,15 +207,15 @@ export class AircraftController {
 
     // Takeoff & flight lift curve
     let targetPitch = 0;
-    if (this.state.velocity >= this.state.takeoffSpeed && (pitchUp || this.state.airborne || !pitchDown)) {
+    if (!autoLevel && this.state.velocity >= this.state.takeoffSpeed && (pitchUp || this.state.airborne || !pitchDown)) {
       if (pitchUp) targetPitch = -0.28;
       else if (pitchDown) targetPitch = 0.22;
       else if (!this.state.airborne && this.state.velocity > this.state.takeoffSpeed + 3) targetPitch = -0.14;
     }
-    this.state.pitch = lerp(this.state.pitch, targetPitch, expBlend(4.2, safeDt));
+    this.state.pitch = lerp(this.state.pitch, targetPitch, expBlend(autoLevel ? 6.5 : 4.2, safeDt));
 
-    const targetBank = this.state.airborne ? clamp(-steer * 0.48, -0.52, 0.52) : 0;
-    this.state.bank = lerp(this.state.bank, targetBank, expBlend(5.5, safeDt));
+    const targetBank = this.state.airborne && !autoLevel ? clamp(-steer * 0.48, -0.52, 0.52) : 0;
+    this.state.bank = lerp(this.state.bank, targetBank, expBlend(autoLevel ? 7.2 : 5.5, safeDt));
 
     const turnRate = this.state.airborne ? 1.15 : 0.85;
     const turnInput = yawInput !== 0 ? yawInput : steer;

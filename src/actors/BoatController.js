@@ -231,11 +231,14 @@ export class BoatController {
     }
 
     const throttle = (input.throttleHeld() ? 1 : 0) - (input.reverseHeld() ? 0.55 : 0);
+    const boost = typeof input.boostHeld === 'function' && input.boostHeld() && throttle > 0;
     const steerInput = input.steerInput();
+    this.state.turboTrim = Boolean(boost);
     this.state.throttleRamp = lerp(this.state.throttleRamp || 0, Math.abs(throttle) > 0 ? 1 : 0.25, clamp(safeDt * 3.8, 0, 1));
 
     if (throttle !== 0) {
-      this.state.velocity += throttle * 16.5 * (0.45 + 0.55 * this.state.throttleRamp) * safeDt;
+      const trimMult = boost ? 1.28 : 1.0;
+      this.state.velocity += throttle * 16.5 * trimMult * (0.45 + 0.55 * this.state.throttleRamp) * safeDt;
     } else {
       // Water drag
       this.state.velocity = lerp(this.state.velocity, 0, clamp(safeDt * 0.95, 0, 1));
@@ -244,7 +247,8 @@ export class BoatController {
       this.state.velocity = lerp(this.state.velocity, 0, clamp(safeDt * 3.5, 0, 1));
     }
 
-    this.state.velocity = clamp(this.state.velocity, -9, this.state.maxSpeed);
+    const topSpeed = boost ? this.state.maxSpeed * 1.22 : this.state.maxSpeed;
+    this.state.velocity = clamp(this.state.velocity, -9, topSpeed);
 
     const speedRatio = Math.min(1, Math.abs(this.state.velocity) / 14);
     const turnDir = this.state.velocity >= -0.2 ? 1 : -1;

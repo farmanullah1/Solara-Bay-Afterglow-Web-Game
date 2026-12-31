@@ -26,7 +26,7 @@ import { MissionSystem, markerAnimate } from '../gameplay/MissionSystem.js';
 import { wantedSystem } from '../gameplay/WantedSystem.js';
 import { TrafficLawSystem } from '../gameplay/TrafficLawSystem.js';
 import { SaveManager, readClientPref, writeClientPref } from '../persistence/SaveManager.ts';
-import { InputManager } from './InputManager.js';
+import { InputManager, isTextEntryFocused } from './InputManager.js';
 import { CameraSettings } from './CameraSettings.js';
 import { eventBus } from './EventBus.ts';
 import { PhoneController } from './PhoneController.js';
@@ -99,7 +99,7 @@ import { CareerCloudController } from './CareerCloudController.js';
 import { BUILD_HASH } from '../engine/PerformanceTelemetry.js';
 
 let app = null;
-      const VIRTUAL_KEY_LIST = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft', 'Space', 'ControlLeft'];
+      const VIRTUAL_KEY_LIST = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft', 'Space', 'ControlLeft', 'KeyZ', 'KeyQ', 'KeyE'];
 
 /**
  * Main game application class. Manages the game lifecycle, entity systems,
@@ -545,8 +545,17 @@ export class GameApp {
 
     // Direct keyboard input (direct fallback for reliable movement)
     this._keys = {};
-    this._onKeyDownDirect = (e) => { this._keys[e.code] = true; };
-    this._onKeyUpDirect = (e) => { this._keys[e.code] = false; };
+    this._onKeyDownDirect = (e) => {
+      if (isTextEntryFocused(e?.target)) return;
+      this._keys[e.code] = true;
+    };
+    this._onKeyUpDirect = (e) => {
+      if (isTextEntryFocused(e?.target)) {
+        this._keys[e.code] = false;
+        return;
+      }
+      this._keys[e.code] = false;
+    };
 
     // Attract-mode spline camera flyover showcasing waterfront, skyline, and neon strip
     this._introSeenKey = 'solara-bay-intro-seen-v1';
@@ -593,7 +602,7 @@ export class GameApp {
     this._nearestLightD2 = new Float64Array(6);
     this._ownedSafehousesCache = [];
     this._ownedSafehouseKey = '';
-    this._nextVirtual = { KeyW: false, KeyS: false, KeyA: false, KeyD: false, ShiftLeft: false, Space: false };
+    this._nextVirtual = { KeyW: false, KeyS: false, KeyA: false, KeyD: false, ShiftLeft: false, Space: false, ControlLeft: false, KeyZ: false, KeyQ: false, KeyE: false };
     this._animOpts = { cameraHeight: 1.6, velocityYaw: 0, slipAngleDeg: 0 };
     this._projVec = new THREE.Vector3();
     this._moveAxesScratch = { forward: 0, right: 0 };
@@ -781,12 +790,17 @@ export class GameApp {
         canOpen: () => Boolean(
           this.running
           && !this.paused
+          && !this.playerState?.inPlane
           && !this.mapSystem?.isVisible?.()
           && !this.settings?.isVisible?.()
           && !this.dialogue?.isActive?.()
           && !this.miniGameSystem?.isActive?.()
+          && !this.careerCloudController?.isOpen?.()
+          && !this.photoModeController?.active
+          && !this.photoModeController?.isOpen?.()
           && !(this.ui.phoneScreen && !this.ui.phoneScreen.classList.contains('hidden'))
           && !(this.ui.shopScreen && !this.ui.shopScreen.classList.contains('hidden'))
+          && !(this.ui.safehouseTerminalScreen && !this.ui.safehouseTerminalScreen.classList.contains('hidden'))
           && !(this.ui.activitiesScreen && !this.ui.activitiesScreen.classList.contains('hidden'))
           && !(this.ui.missionBriefScreen && !this.ui.missionBriefScreen.classList.contains('hidden'))
           && !(this.ui.complete && !this.ui.complete.classList.contains('hidden')),
@@ -810,6 +824,11 @@ export class GameApp {
       this._touchDodgeHold = 0;
       this._touchJumpHold = 0;
       this.touchControls = new TouchControls(this.ui.touchControls);
+      this.touchControls.setWeaponWheelBridge({
+        start: (x, y, id) => this.weaponWheel?.handleTouchDragStart?.(x, y, id),
+        move: (x, y, id) => this.weaponWheel?.handleTouchDragMove?.(x, y, id),
+        end: (id, apply) => this.weaponWheel?.handleTouchDragEnd?.(id, apply),
+      });
       if (this.focusManager) {
         this.focusManager.onGamepadChange = (ev) => {
           if (this.hud) {
@@ -3091,7 +3110,8 @@ export class GameApp {
   _clearHeldInputs() {
     this._keys = {};
     if (this.input) {
-      this.input.keys = Object.create(null);
+      if (typeof this.input.clearHeldKeys === 'function') this.input.clearHeldKeys();
+      else this.input.keys = Object.create(null);
     }
     if (this.touchControls) {
       this.touchControls.clear();
@@ -3846,9 +3866,38 @@ export class GameApp {
     }
 
     window.addEventListener('keydown', (e) => {
+      const typing = isTextEntryFocused(e.target);
+      if (typing) {
+        if (e.code === 'Escape' && e.target && typeof e.target.blur === 'function') {
+          e.target.blur();
+          e.preventDefault();
+        }
+        return;
+      }
       audio.start();
       this.audioManager.start();
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      const modalOpen = Boolean(
+        this.mapSystem?.isVisible?.()
+        || this.settings?.isVisible?.()
+        || this.miniGameSystem?.isActive?.()
+        || this.careerCloudController?.isOpen?.()
+        || this.photoModeController?.active
+        || this.photoModeController?.isOpen?.()
+        || (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden'))
+        || (ui.shopScreen && !ui.shopScreen.classList.contains('hidden'))
+        || (ui.safehouseTerminalScreen && !ui.safehouseTerminalScreen.classList.contains('hidden'))
+        || (ui.activitiesScreen && !ui.activitiesScreen.classList.contains('hidden'))
+        || (ui.missionBriefScreen && !ui.missionBriefScreen.classList.contains('hidden'))
+        || (ui.complete && !ui.complete.classList.contains('hidden')),
+      );
+      if (
+        this.running
+        && !this.paused
+        && !modalOpen
+        && ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash'].includes(e.code)
+      ) {
+        e.preventDefault();
+      }
       if (!this.input.keys[e.code]) {
         if (e.code === 'Escape') {
           if (this.miniGameSystem?.isActive?.()) return;
@@ -3859,6 +3908,7 @@ export class GameApp {
           }
           if (this.photoModeController?.galleryOpen) { this.photoModeController.closeGallery(); return; }
           if (this.photoModeController?.active) { this.photoModeController.exit(); return; }
+          if (this.careerCloudController?.isOpen?.()) { this.careerCloudController.close(); return; }
           if (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden')) { this.closePhone(); return; }
           if (ui.missionBriefScreen && !ui.missionBriefScreen.classList.contains('hidden')) { this.closeMissionBrief(); return; }
           if (ui.safehouseTerminalScreen && !ui.safehouseTerminalScreen.classList.contains('hidden')) { this.closeSafehouseTerminal(); return; }
@@ -3869,38 +3919,39 @@ export class GameApp {
           if (!this.running) return;
           if (this.paused) this.resumeGame();
           else this.enterPause();
+          return;
         }
-        if (this.input.matchesAction('vehicle', e.code)) this.toggleVehicle();
-        if (this.input.matchesAction('interact', e.code)) this.interact();
-        if (this.input.matchesAction('map', e.code)) {
+        if (this.input.matchesAction('vehicle', e.code) && !modalOpen) this.toggleVehicle();
+        if (this.input.matchesAction('interact', e.code) && !this.playerState.inPlane && !modalOpen) this.interact();
+        if (this.input.matchesAction('map', e.code) && !this.miniGameSystem?.isActive?.()) {
           if (this.paused) this.resumeGame();
           this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show();
         }
-        if (e.code === 'KeyP' && this.running && !this.miniGameSystem?.isActive?.() && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+        if (e.code === 'KeyP' && this.running && !this.miniGameSystem?.isActive?.() && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.() && !this.careerCloudController?.isOpen?.()) {
           this.photoModeController?.toggle?.();
           return;
         }
-        if (e.code === 'KeyC' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.() && !this.miniGameSystem?.isActive?.()) {
+        if (e.code === 'F2' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.() && !this.miniGameSystem?.isActive?.()) {
           this.careerCloudController?.toggle?.('career');
           return;
         }
-        if (e.code === 'KeyU' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+        if (e.code === 'KeyU' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.() && !modalOpen) {
           this.toggleMinimalHud();
           return;
         }
-        if (e.code === 'KeyO' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+        if (e.code === 'KeyO' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.() && !modalOpen) {
           this.toggleCockpitView();
           return;
         }
-        if (e.code === 'KeyH' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+        if (e.shiftKey && e.code === 'KeyH' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.() && !this.miniGameSystem?.isActive?.()) {
           this.toggleStuntReplay();
           return;
         }
-        if (e.code === 'KeyK' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+        if (e.code === 'KeyK' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.() && !modalOpen) {
           this.toggleJukebox();
           return;
         }
-        if (e.code === 'KeyL' && this.running && !this.photoModeController?.active && !this.mapSystem?.isVisible?.() && !this.settings?.isVisible?.()) {
+        if (this.input.matchesAction('headlights', e.code) && this.running && !modalOpen && (this.playerState.inVehicle || this.playerState.inPlane)) {
           this.toggleRoofAndLights();
           return;
         }
@@ -3916,7 +3967,7 @@ export class GameApp {
           if (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden')) this.closePhone();
           else this.openPhone();
         }
-        if (this.input.matchesAction('weather', e.code) && this.running) {
+        if (this.input.matchesAction('weather', e.code) && this.running && !modalOpen) {
           const w = this.weather.cycleWeather();
           eventBus.emit('weather:changed', {
             weather: w,
@@ -3925,12 +3976,7 @@ export class GameApp {
           });
           this.hud.toast(`WEATHER · ${w.toUpperCase()}`);
         }
-        if (this.input.matchesAction('headlights', e.code) && this.running && this.playerState.inVehicle) {
-          this.headlightsManual = this.headlightsManual === null ? !(this.day < 0.45) : !this.headlightsManual;
-          if (this.carState) this.carState.headlightsOn = Boolean(this.headlightsManual);
-          this.hud.toast(`HEADLIGHTS · ${this.headlightsManual ? 'ON' : 'OFF'}`);
-        }
-        if (this.input.matchesAction('horn', e.code) && this.running && this.playerState.inVehicle) {
+        if (!e.shiftKey && this.input.matchesAction('horn', e.code) && this.running && !modalOpen && this.playerState.inVehicle) {
           const activeCarId = this.playerCar?.userData?.defId || this.economy?.getActiveVehicleId?.() || 'vehicle.coupe';
           const hornTone = this.economy?.getVehicleStyle?.(activeCarId)?.hornTone || 'stock';
           audio.playHorn(hornTone);
@@ -3939,19 +3985,37 @@ export class GameApp {
             this.pedestrianAI.triggerPanic(this.playerCar.position, { radius: 11, duration: 2.5, cause: 'horn' });
           }
         }
-        if ((this.input.matchesAction('radio', e.code) || e.code === 'BracketRight') && this.running) {
+        if (this.input.matchesAction('radio', e.code) && this.running && !modalOpen) {
           this.cycleRadioStation();
         }
-        if (this.input.matchesAction('shoulder_swap', e.code) && this.running) {
+        if (this.input.matchesAction('shoulder_swap', e.code) && this.running && !modalOpen) {
           if (this.playerState.inVehicle) {
             const mode = this.cameraController.cycleDriveCameraMode();
             this.hud.toast(`DRIVE CAM · ${mode.toUpperCase()}`);
-          } else if (!this.playerState.inBoat) {
+          } else if (!this.playerState.inBoat && !this.playerState.inPlane) {
             const side = this.cameraController.swapShoulder();
             this.hud.toast(`CAMERA · ${side > 0 ? 'RIGHT' : 'LEFT'} SHOULDER`);
           }
         }
-        if (this.input.matchesAction('jump_brake', e.code) && this.running && !this.paused && !this.playerState.inVehicle && !this.playerState.inBoat && this.character) {
+        // Keyboard-only laptop ADS / Guard / Cover-peek fallback (mirrors RMB with Hold vs Toggle)
+        if (
+          this.input.matchesAction('aim_guard', e.code)
+          && this.running
+          && !this.paused
+          && !modalOpen
+          && !this.weaponWheel?.isOpen?.()
+        ) {
+          const onFootMelee = !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane
+            && this.combat?.getWeapon?.().type === 'melee';
+          if (onFootMelee) {
+            this.combat.setGuard(true);
+          } else if (this.adsMode === 'toggle') {
+            this.cameraController.setAiming(!this.cameraController.aiming);
+          } else {
+            this.cameraController.setAiming(true);
+          }
+        }
+        if (this.input.matchesAction('jump_brake', e.code) && this.running && !this.paused && !modalOpen && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane && this.character) {
           const aff = this.character.findNearbyAffordance();
           if (aff && (aff.type === 'vault' || aff.type === 'ledge')) {
             this.character.triggerContextualAction();
@@ -3977,7 +4041,7 @@ export class GameApp {
         if (this.input.matchesAction('quick_save', e.code) && this.running) this.saveGame();
         // Weapon slots 1-9: equip owned weapon by slot index (on foot only)
         const slotMatch = e.code.match(/^Digit([1-9])$/);
-        if (slotMatch && this.running && !this.paused && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane && this.combat) {
+        if (slotMatch && this.running && !this.paused && !modalOpen && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane && this.combat) {
           const slot = parseInt(slotMatch[1], 10) - 1;
           const owned = this.combat.getOwnedWeaponIds?.();
           if (owned && owned[slot]) {
@@ -3985,24 +4049,42 @@ export class GameApp {
             this.hud?.toast?.(`WEAPON · ${this.combat.getWeaponHudDisplay?.() || owned[slot]}`);
           }
         }
-        if (this.input.matchesAction('gps_pulse', e.code) && this.running && !this.paused) {
+        if (this.input.matchesAction('gps_pulse', e.code) && this.running && !this.paused && !modalOpen && !this.focusManager?.activeLayer) {
           if (this.mapSystem) {
             const pos = this.getFocusPosition?.();
             if (pos) this.mapSystem.setGpsDestination(pos.x, pos.z, 'GPS PULSE');
             this.hud?.toast?.('GPS PULSE · WAYPOINT MARKED');
           }
         }
-        if (this.input.matchesAction('controls_card', e.code) && this.running && !this.paused) {
-          const card = document.getElementById('controls-cheat-sheet');
-          if (card) {
-            const show = card.classList.toggle('hidden');
-            this.hud?.toast?.(show ? 'CONTROLS CARD · OPEN' : 'CONTROLS CARD · CLOSED');
+        if (this.input.matchesAction('controls_card', e.code) && this.running && !this.miniGameSystem?.isActive?.()) {
+          if (this.settings) {
+            if (this.settings.isVisible?.() && this.settings.activeTab === 'controls') {
+              this.settings.hide();
+            } else {
+              if (this.paused) this.resumeGame();
+              this.settings.show();
+              this.settings.setActiveTab('controls');
+            }
           }
         }
       }
-      this.input.keys[e.code] = true;
+      if (!modalOpen || e.code === 'Escape') {
+        this.input.keys[e.code] = true;
+      }
     });
-    window.addEventListener('keyup', (e) => { this.input.keys[e.code] = false; });
+    window.addEventListener('keyup', (e) => {
+      if (isTextEntryFocused(e.target)) {
+        this.input.keys[e.code] = false;
+        return;
+      }
+      this.input.keys[e.code] = false;
+      if (this.input.matchesAction('aim_guard', e.code)) {
+        if (this.adsMode !== 'toggle') {
+          this.cameraController?.setAiming?.(false);
+        }
+        if (this.combat?.isGuarding) this.combat.setGuard(false);
+      }
+    });
     window.addEventListener('blur', () => {
       this._clearHeldInputs();
       if (this.timer) this.timer.reset();
@@ -4064,11 +4146,15 @@ export class GameApp {
           this.mapSystem?.isVisible?.()
           || this.settings?.isVisible?.()
           || this.miniGameSystem?.isActive?.()
+          || this.careerCloudController?.isOpen?.()
+          || this.photoModeController?.active
+          || this.photoModeController?.isOpen?.()
           || (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden'))
           || (ui.shopScreen && !ui.shopScreen.classList.contains('hidden'))
           || (ui.safehouseTerminalScreen && !ui.safehouseTerminalScreen.classList.contains('hidden'))
           || (ui.activitiesScreen && !ui.activitiesScreen.classList.contains('hidden'))
           || (ui.missionBriefScreen && !ui.missionBriefScreen.classList.contains('hidden'))
+          || (ui.complete && !ui.complete.classList.contains('hidden'))
           || this.weaponWheel?.isOpen?.(),
         );
         if (modalOpen) return;
@@ -4912,6 +4998,8 @@ export class GameApp {
         this.mapSystem?.isVisible?.()
         || this.settings?.isVisible?.()
         || this.miniGameSystem?.isActive?.()
+        || this.careerCloudController?.isOpen?.()
+        || this.photoModeController?.active
         || this.photoModeController?.isOpen?.()
         || (this.ui.phoneScreen && !this.ui.phoneScreen.classList.contains('hidden'))
         || !this.ui.complete.classList.contains('hidden')
@@ -4920,6 +5008,9 @@ export class GameApp {
         || (this.ui.activitiesScreen && !this.ui.activitiesScreen.classList.contains('hidden'))
         || (this.ui.missionBriefScreen && !this.ui.missionBriefScreen.classList.contains('hidden')),
       );
+      if (this.input && typeof this.input.setGameActive === 'function') {
+        this.input.setGameActive(this.running && !this.paused && !modalOpen);
+      }
       this._gpPollOpts.menuOpen = !this.running || this.paused || modalOpen;
       const gp = this.focusManager
         ? this.focusManager.pollGamepad(dt, this._gpPollOpts)
@@ -4945,7 +5036,16 @@ export class GameApp {
       }
       const simDt = dt * simScale;
       if (this.touchControls) {
-        this.touchControls.refreshVisibility(this.running && !this.paused && !modalOpen && !this.weaponWheel?.isOpen?.());
+        const dlgEl = this.ui.dialogueBox || (typeof document !== 'undefined' ? document.getElementById('dialogue-box') : null);
+        const dialogueOpen = Boolean(
+          this.dialogue?.isActive?.()
+          || (dlgEl && !dlgEl.classList.contains('hidden')),
+        );
+        const touchAllowed = this.running && !this.paused && !modalOpen && !dialogueOpen && !this.weaponWheel?.isOpen?.();
+        if (!touchAllowed && this.touchControls.mode !== 'hidden-in-modal') {
+          this.touchControls.clear();
+        }
+        this.touchControls.refreshVisibility(touchAllowed);
       }
       if (this.subtitleOverlay && !this.paused) {
         this.subtitleOverlay.update(dt);
@@ -4972,47 +5072,98 @@ export class GameApp {
         }
         if (this.touchControls) {
           const tc = this.touchControls;
-          const mode = this.playerState.inPlane ? 'plane' : (this.playerState.inBoat ? 'boat' : (this.playerState.inVehicle ? 'vehicle' : 'on-foot'));
+          const mode = this.playerState.inPlane
+            ? 'plane'
+            : (this.playerState.inBoat
+              ? 'boat'
+              : (this.playerState.inVehicle
+                ? 'vehicle'
+                : (this.playerState.swimming ? 'swimming' : 'on-foot')));
           const onFoot = mode === 'on-foot';
+          const swimming = mode === 'swimming';
           if (tc.mode !== mode) tc.setMode(mode);
           const touchLook = tc.consumeLookDelta();
           if (touchLook && (touchLook.dx !== 0 || touchLook.dy !== 0)) {
             this.input.mouseIdleTime = 0;
-            this.input.cameraYaw += this.cameraSettings.yawDelta(touchLook.dx, tc.pressed.aim);
-            this.input.cameraPitch = clamp(this.input.cameraPitch + this.cameraSettings.pitchDelta(touchLook.dy, tc.pressed.aim), -0.05, 0.58);
+            this.input.cameraYaw += this.cameraSettings.yawDelta(touchLook.dx, onFoot && tc.pressed.aim);
+            this.input.cameraPitch = clamp(this.input.cameraPitch + this.cameraSettings.pitchDelta(touchLook.dy, onFoot && tc.pressed.aim), -0.05, 0.58);
           }
-          // Hold actions per context
-          if (mode === 'plane') {
-            if (tc.pressed.aim) this.cameraController?.setAiming?.(true);
-          } else if (mode === 'vehicle' || mode === 'boat') {
-            if (tc.pressed.aim) this.cameraController?.setAiming?.(true);
-          } else {
+          // Hold actions per context (never zoom camera when braking a vehicle/boat/plane!)
+          if (onFoot) {
             if (tc.pressed.attack && this.combat && !this.weaponWheel?.isOpen?.()) this.combat.attemptAttack();
-            if (this.cameraController && tc.pressed.aim) this.cameraController.setAiming(true);
+            if (this.combat?.getWeapon?.().type === 'melee') {
+              this.combat.setGuard(Boolean(tc.pressed.aim));
+              this.cameraController?.setAiming?.(false);
+            } else if (this.cameraController) {
+              this.cameraController.setAiming(Boolean(tc.pressed.aim));
+            }
           }
+          // Contextual visibility & cooldown rings
+          const focusPos = this.getFocusPosition?.();
+          const nearVeh = Boolean(onFoot && this.nearestEnterableVehicle?.());
+          const nearDock = Boolean(swimming && focusPos && this.character?.findDockClimbTarget?.(focusPos));
+          const ammoRec = onFoot && this.combat?.getAmmoRecord ? this.combat.getAmmoRecord(this.combat.getWeaponId?.()) : null;
+          const canReload = Boolean(ammoRec && ammoRec.reserve > 0 && ammoRec.mag < (this.combat?.getWeapon?.().magSize || ammoRec.mag + 1));
+          const promptVisible = Boolean(this.ui.prompt && !this.ui.prompt.classList.contains('hidden'));
+          tc.setContextualVisibility?.({
+            nearVehicle: nearVeh || (swimming && Boolean(this.nearestEnterableVehicle?.())),
+            nearInteractable: onFoot && promptVisible && !nearVeh,
+            canReload,
+            nearDock,
+          });
+          tc.setCooldowns?.({
+            dodge: this.character?.dodgeCooldown ? Math.min(1, this.character.dodgeCooldown / 0.8) : 0,
+            parry: this.combat?.parryCooldown ? Math.min(1, this.combat.parryCooldown / 0.6) : 0,
+            boost: this.playerState.inVehicle && this.carState ? Math.max(0, 1 - (this.carState.boost ?? 100) / 100) : 0,
+          });
           // One-shot actions
           const just = (a) => tc.isJustPressed(a);
-          if (just('dodge')) this._touchDodgeHold = 0.35;
-          if (just('jump') && onFoot) this._touchJumpHold = 0.35;
+          if (just('dodge') && onFoot) this._touchDodgeHold = 0.35;
+          if (just('jump') && (onFoot || swimming)) this._touchJumpHold = 0.35;
           if (just('view') && (this.playerState.inVehicle || this.playerState.inBoat || this.playerState.inPlane)) this.toggleCockpitView?.();
-          if (just('vehicle')) this.toggleVehicle();
+          if (just('vehicle')) {
+            if (this.playerState.inPlane) {
+              const alt = this.aircraftController?.state?.altitude ?? this.carState?.altitude ?? 0;
+              const check = tc.confirmPlaneBailout ? tc.confirmPlaneBailout(alt) : { confirmed: true };
+              if (check.confirmed) this.toggleVehicle();
+              else this.hud?.toast?.('TAP EXIT AGAIN TO BAIL OUT');
+            } else {
+              this.toggleVehicle();
+            }
+          }
           if (just('interact')) {
             if (this.playerState.inVehicle || this.playerState.inBoat || this.playerState.inPlane) this.cycleRadioStation();
             else this.interact();
           }
+          if (just('horn') && this.playerState.inVehicle) {
+            const activeCarId = this.playerCar?.userData?.defId || this.economy?.getActiveVehicleId?.() || 'vehicle.coupe';
+            const hornTone = this.economy?.getVehicleStyle?.(activeCarId)?.hornTone || 'stock';
+            audio.playHorn(hornTone);
+            this._hornFlashTimer = 0.28;
+            if (this.pedestrianAI?.triggerPanic) {
+              this.pedestrianAI.triggerPanic(this.playerCar.position, { radius: 11, duration: 2.5, cause: 'horn' });
+            }
+          }
+          if (just('lights') && (this.playerState.inVehicle || this.playerState.inPlane)) {
+            this.toggleRoofAndLights?.();
+          }
           if (just('cover')) {
             if (this.playerState.inVehicle || this.playerState.inBoat) {
-              this.audio.playHorn('stock');
+              const activeCarId = this.playerCar?.userData?.defId || this.economy?.getActiveVehicleId?.() || 'vehicle.coupe';
+              const hornTone = this.economy?.getVehicleStyle?.(activeCarId)?.hornTone || 'stock';
+              audio.playHorn(hornTone);
               this._hornFlashTimer = 0.28;
               if (this.pedestrianAI) this.pedestrianAI.triggerPanic(this.playerCar.position, { radius: 11, duration: 2.5, cause: 'horn' });
             } else if (this.combat) {
               this.combat.toggleCover();
             }
           }
-          if (just('cover-long') && (this.playerState.inVehicle || this.playerState.inBoat || this.playerState.inPlane)) {
-            this.headlightsManual = this.headlightsManual === null ? !(this.day < 0.45) : !this.headlightsManual;
-            if (this.carState) this.carState.headlightsOn = Boolean(this.headlightsManual);
-            this.hud.toast(`HEADLIGHTS · ${this.headlightsManual ? 'ON' : 'OFF'}`);
+          if (just('cover-long')) {
+            if (this.playerState.inVehicle || this.playerState.inBoat || this.playerState.inPlane) {
+              this.toggleRoofAndLights?.();
+            } else if (onFoot && this.character?.toggleProne) {
+              this.character.toggleProne();
+            }
           }
           if (just('map') && this.mapSystem) {
             this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show();
@@ -5021,12 +5172,13 @@ export class GameApp {
             if (this.ui.phoneScreen && !this.ui.phoneScreen.classList.contains('hidden')) this.closePhone();
             else this.openPhone();
           }
-          if (just('weapon') && this.combat && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane) {
-            this.weaponWheel?.open?.();
+          if (just('pause') && this.running) {
+            if (this.paused) this.resumeGame();
+            else this.enterPause();
           }
           if (just('reload') && this.combat) this.combat.reload();
-          if ((just('jump') || just('view')) && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane) {
-            this.toggleCockpitView?.();
+          if (just('view') && onFoot) {
+            this.cameraController?.swapShoulder?.();
           }
           if (just('radio') && this.running) this.cycleRadioStation();
           if (just('career') && this.running && !this.photoModeController?.active) {
@@ -5046,10 +5198,15 @@ export class GameApp {
         const wetness = this.weather ? this.weather.getWetness() : 0;
         for (let s = 0; s < steps; s++) {
           this.input.update(stepDt);
+          const kLookYaw = this.input.cameraLookYawAxis?.() || 0;
+          if (kLookYaw !== 0 && !modalOpen && !this.weaponWheel?.isOpen?.()) {
+            this.input.cameraYaw -= kLookYaw * stepDt * 2.1;
+            this.input.mouseIdleTime = 0;
+          }
           this._updateEntrySequence(stepDt);
           this._updateExitSequence(stepDt);
           // Merge direct keyboard input + touch/gamepad virtual axes cleanly (zero alloc)
-          const tx = this.touchControls ? this.touchControls.axis.x : 0;
+          const tx = this.touchControls ? (this.touchControls.getSteer ? this.touchControls.getSteer() : this.touchControls.axis.x) : 0;
           const ty = this.touchControls ? this.touchControls.axis.y : 0;
           const gx = gp ? gp.moveX : 0;
           const gy = gp ? gp.moveY : 0;
@@ -5058,16 +5215,19 @@ export class GameApp {
           const sprintHeld = Boolean(this.touchControls?.isSprintHeld?.() ?? tcPressed?.sprint);
           const inPlane = this.playerState.inPlane;
           const inVehicle = this.playerState.inVehicle || this.playerState.inBoat;
-          const onFoot = !inPlane && !inVehicle;
-          nextVirtual.KeyW = ty < -0.25 || gy < -0.25 || (gp ? gp.throttle > 0.2 : false) || (inPlane && ty < -0.25) || (inVehicle && tcPressed?.attack);
-          nextVirtual.KeyS = ty > 0.25 || gy > 0.25 || (gp ? gp.brake > 0.2 : false) || (inPlane && ty > 0.25) || (inVehicle && tcPressed?.aim);
+          const swimming = Boolean(!inPlane && !inVehicle && this.playerState.swimming);
+          const onFoot = !inPlane && !inVehicle && !swimming;
+          const planeThr = inPlane && this.touchControls?.getPlaneThrottle ? this.touchControls.getPlaneThrottle() : 0;
+          nextVirtual.KeyW = ty < -0.25 || gy < -0.25 || (gp ? gp.throttle > 0.2 : false) || (inPlane && (ty < -0.25 || planeThr > 0.2)) || (inVehicle && tcPressed?.attack);
+          nextVirtual.KeyS = ty > 0.25 || gy > 0.25 || (gp ? gp.brake > 0.2 : false) || (inPlane && (ty > 0.25 || planeThr < -0.2)) || (inVehicle && tcPressed?.aim);
           nextVirtual.KeyA = tx < -0.25 || gx < -0.25 || (inPlane && tx < -0.25);
           nextVirtual.KeyD = tx > 0.25 || gx > 0.25 || (inPlane && tx > 0.25);
-          nextVirtual.ShiftLeft = Boolean(gp?.sprint) || (inPlane && tcPressed?.attack) || (onFoot && sprintHeld);
-          nextVirtual.Space = Boolean(gp?.jump && !this.playerState.inVehicle) || (inVehicle && sprintHeld) || (inPlane && sprintHeld) || Boolean(this._touchJumpHold > 0);
-          nextVirtual.ControlLeft = (onFoot && this._touchDodgeHold > 0) || (inPlane && tcPressed?.aim);
-          nextVirtual.KeyQ = inPlane ? (tx < -0.25 || Boolean(tc.isPressed?.('rudder-left'))) : false;
-          nextVirtual.KeyE = inPlane ? (tx > 0.25 || Boolean(tc.isPressed?.('rudder-right'))) : false;
+          nextVirtual.ShiftLeft = Boolean(gp?.sprint) || Boolean(tcPressed?.boost) || (inPlane && (tcPressed?.attack || planeThr > 0.5)) || ((onFoot || swimming) && sprintHeld);
+          nextVirtual.Space = Boolean(gp?.jump && !this.playerState.inVehicle) || (inVehicle && sprintHeld) || (inPlane && sprintHeld) || Boolean(this._touchJumpHold > 0) || Boolean(swimming && tcPressed?.jump);
+          nextVirtual.ControlLeft = ((onFoot) && (this._touchDodgeHold > 0 || Boolean(tcPressed?.dodge))) || (inPlane && tcPressed?.aim);
+          nextVirtual.KeyZ = Boolean(swimming && tcPressed?.dive);
+          nextVirtual.KeyQ = inPlane ? (tx < -0.25 || Boolean(this.touchControls?.isPressed?.('rudder-left'))) : false;
+          nextVirtual.KeyE = inPlane ? (tx > 0.25 || Boolean(this.touchControls?.isPressed?.('rudder-right'))) : false;
           for (let vi = 0; vi < VIRTUAL_KEY_LIST.length; vi++) {
             const k = VIRTUAL_KEY_LIST[vi];
             if (nextVirtual[k]) {
@@ -5120,8 +5280,12 @@ export class GameApp {
               const jump = !grounded && (this.character ? this.character.verticalVel > 0 : false);
               const aim = this.characterAnimator.aimLayerSupported
                 && !this.playerState.inVehicle
+                && !this.playerState.inBoat
+                && !this.playerState.inPlane
                 && Boolean(this.cameraController && this.cameraController.aiming);
               this.input.moveAxes(this._moveAxesScratch);
+              const sprintHeld = this.input.sprintHeld() && this.character && this.character.state.stamina !== undefined && this.character.state.stamina > 0 && speed > 0.35;
+              const swimming = Boolean(this.playerState.swimming);
               this._charAnimOpts.prone = Boolean(this.playerState.prone);
               this._charAnimOpts.stumble = Number(this.playerState.stumble || 0);
               this._charAnimOpts.turnRate = Number(this.playerState.turnRate || 0);
@@ -5129,56 +5293,69 @@ export class GameApp {
               this._charAnimOpts.traversalType = this.playerState.traversalType || null;
               this._charAnimOpts.cover = Boolean(this.playerState.inCover);
               this._charAnimOpts.peeking = Boolean(this.playerState.peeking);
+              this._charAnimOpts.peekSide = Number(this.playerState.peekSide || 0);
               this._charAnimOpts.aimPitch = this.input.cameraPitch || 0;
               this._charAnimOpts.strafeX = this._moveAxesScratch.right || 0;
               this._charAnimOpts.strafeZ = this._moveAxesScratch.forward || 0;
+              this._charAnimOpts.swimming = swimming;
+              this._charAnimOpts.swimSprint = swimming && sprintHeld;
+              this._charAnimOpts.diving = swimming && Boolean(this.input.down?.('KeyZ'));
+              this._charAnimOpts.inBoat = Boolean(this.playerState.inBoat);
+              this._charAnimOpts.inAircraft = Boolean(this.playerState.inPlane);
+              this._charAnimOpts.steerInput = this._moveAxesScratch.right || 0;
+              this._charAnimOpts.yokePitch = this._moveAxesScratch.forward || 0;
+              this._charAnimOpts.moveYaw = speed > 0.6 ? Math.atan2(this.playerState.velocity.x, this.playerState.velocity.z) : NaN;
+              this._charAnimOpts.slopeAngleDeg = Number(this.playerState.slopeAngleDeg || 0);
+              this._charAnimOpts.landingSpeed = this.playerState.lastLanding?.speed || 0;
+              this._charAnimOpts.weaponId = this.combat?.weaponId || this.player?.userData?.equippedWeaponId || '';
               this.characterAnimator.update(
                 stepDt,
                 speed,
-                this.input.sprintHeld() && this.character && this.character.state.stamina !== undefined && this.character.state.stamina > 0 && speed > 0.35,
+                sprintHeld,
                 grounded,
                 crouch,
                 jump,
                 aim,
-                this.playerState.inVehicle,
+                this.playerState.inVehicle || this.playerState.inBoat || this.playerState.inPlane,
                 this._charAnimOpts,
               );
               if (this.player && !this.playerState.inVehicle) {
-                updateHumanoidWetness(this.player, stepDt, wetness > 0.2, Boolean(this.playerState.swimming));
+                updateHumanoidWetness(this.player, stepDt, wetness > 0.2, swimming);
                 applySpringSway(this.player, stepDt, speed);
               }
-            // Surface-aware footsteps synced to animation foot-plant L/R events + surface particles.
-            if (!this.playerState.inVehicle && grounded && !this.playerState.swimming && speed > 0.55) {
-              const side = this.playerState.footPlantSide;
-              if (side && side !== this._prevFootPlantSide) {
-                this._prevFootPlantSide = side;
-                const inside = Boolean(this.interiorManager?.isInside?.());
-                const surf = this.worldBuilder.getFootstepSurfaceAt(this.player.position.x, this.player.position.z, inside);
-                if (this.audioManager) {
-                  this.audioManager.playFootstep(surf, this.player.position, clamp(speed / 9, 0.25, 1.0));
-                }
-                if (this.particles) {
-                  const footColor =
-                    surf === 'water' ? 0x9fd6ff :
-                    surf === 'wet'   ? 0x7aa8c4 :
-                    surf === 'ice'   ? 0xd9e6ff :
-                    surf === 'dirt'  ? 0x8a6b4c :
-                    surf === 'grass' ? 0x6fa352 :
-                    surf === 'concrete' || surf === 'pavement' ? 0x9aa7b2 :
-                    0xcfd6e0;
-                  const sx = (this.player.position.x || 0) + (Math.random() - 0.5) * 0.3;
-                  const sz = (this.player.position.z || 0) + (Math.random() - 0.5) * 0.3;
-                  for (let p = 0; p < 4; p++) {
-                    const a = (Math.random() - 0.5) * Math.PI;
-                    this.particles.emit(sx, this.player.position.y + 0.05, sz, Math.cos(a) * 0.9, 0.45, Math.sin(a) * 0.9, { color: footColor, scale: 0.28, grow: 1.3, life: 0.32 });
+              // Drive 5-surface footsteps, dust puffs, and water splashes directly from frame-accurate animation events.
+              const animEvents = this.characterAnimator.drainEvents();
+              if (!this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane && grounded && !swimming && speed > 0.35) {
+                for (let ei = 0; ei < animEvents.length; ei++) {
+                  const ev = animEvents[ei];
+                  if (ev.marker !== 'footPlantL' && ev.marker !== 'footPlantR') continue;
+                  this._prevFootPlantSide = ev.marker === 'footPlantL' ? 'left' : 'right';
+                  const inside = Boolean(this.interiorManager?.isInside?.());
+                  const surf = this.worldBuilder.getFootstepSurfaceAt(this.player.position.x, this.player.position.z, inside);
+                  if (this.audioManager) {
+                    this.audioManager.playFootstep(surf, this.player.position, clamp(speed / 9, 0.25, 1.0));
+                  }
+                  if (this.particles) {
+                    const footColor =
+                      surf === 'water' ? 0x9fd6ff :
+                      surf === 'wet'   ? 0x7aa8c4 :
+                      surf === 'ice'   ? 0xd9e6ff :
+                      surf === 'dirt'  ? 0x8a6b4c :
+                      surf === 'grass' ? 0x6fa352 :
+                      surf === 'concrete' || surf === 'pavement' ? 0x9aa7b2 :
+                      0xcfd6e0;
+                    const sx = (this.player.position.x || 0) + (Math.random() - 0.5) * 0.3;
+                    const sz = (this.player.position.z || 0) + (Math.random() - 0.5) * 0.3;
+                    for (let p = 0; p < 4; p++) {
+                      const a = (Math.random() - 0.5) * Math.PI;
+                      this.particles.emit(sx, this.player.position.y + 0.05, sz, Math.cos(a) * 0.9, 0.45, Math.sin(a) * 0.9, { color: footColor, scale: 0.28, grow: 1.3, life: 0.32 });
+                    }
                   }
                 }
+              } else {
+                this._prevFootPlantSide = null;
               }
-            } else {
-              this._prevFootPlantSide = null;
-              this._strideTimer = 0.65;
             }
-          }
           if (this.vehicle) {
             this.vehicle._extraGripMult = Number.isFinite(this._wetGripMult) ? this._wetGripMult : 1.0;
           }

@@ -1,4 +1,5 @@
 import { getWeapon } from '../data/combat/equipment-catalog.js';
+import { isTextEntryFocused } from '../app/InputManager.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const HOLD_OPEN_MS = 160;
@@ -72,7 +73,9 @@ export class WeaponWheel {
     this._onPointerMove = this._onPointerMove.bind(this);
     this._onTouchMove = this._onTouchMove.bind(this);
     this._onTouchEnd = this._onTouchEnd.bind(this);
+    this._onTouchCancel = this._onTouchCancel.bind(this);
     this._touchDragging = false;
+    this._dragPointerId = null;
   }
 
   isOpen() {
@@ -236,6 +239,8 @@ export class WeaponWheel {
     this._holdMs = 0;
     this._holdStartPerf = 0;
     this._openedByHold = false;
+    this._touchDragging = false;
+    this._dragPointerId = null;
     if (this.ui.weaponWheel) {
       this.ui.weaponWheel.classList.add('hidden');
     }
@@ -283,6 +288,7 @@ export class WeaponWheel {
   }
 
   _onKeyDown(e) {
+    if (isTextEntryFocused(e?.target)) return;
     if (this._matchesSwap(e.code)) {
       if (e.repeat) return;
       if (!this.canOpen()) return;
@@ -336,6 +342,40 @@ export class WeaponWheel {
     }
   }
 
+  /** Open wheel and track a touch pointer dragged straight from the WPN button onto a radial wedge. */
+  handleTouchDragStart(clientX, clientY, pointerId = null) {
+    if (!this.open()) return false;
+    this._touchDragging = true;
+    this._dragPointerId = pointerId;
+    if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
+      this.handleTouchDragMove(clientX, clientY, pointerId);
+    }
+    return true;
+  }
+
+  handleTouchDragMove(clientX, clientY, pointerId = null) {
+    if (!this._open) return false;
+    if (this._dragPointerId !== null && pointerId !== null && pointerId !== this._dragPointerId) return false;
+    const w = typeof window !== 'undefined' ? window.innerWidth : 390;
+    const h = typeof window !== 'undefined' ? window.innerHeight : 844;
+    const dx = clientX - w * 0.5;
+    const dy = clientY - h * 0.5;
+    if (Math.hypot(dx, dy) > 18) {
+      this._touchDragging = true;
+      this.highlightByVector(dx, dy);
+      return true;
+    }
+    return false;
+  }
+
+  handleTouchDragEnd(pointerId = null, applySelection = true) {
+    if (!this._open) return false;
+    if (this._dragPointerId !== null && pointerId !== null && pointerId !== this._dragPointerId) return false;
+    this._touchDragging = false;
+    this._dragPointerId = null;
+    return this.close(Boolean(applySelection));
+  }
+
   _onTouchMove(e) {
     if (!this._open || typeof window === 'undefined') return;
     const touch = e.touches?.[0];
@@ -354,7 +394,15 @@ export class WeaponWheel {
   _onTouchEnd() {
     if (!this._open || !this._touchDragging) return;
     this._touchDragging = false;
+    this._dragPointerId = null;
     this.close(true);
+  }
+
+  _onTouchCancel() {
+    if (!this._open) return;
+    this._touchDragging = false;
+    this._dragPointerId = null;
+    this.close(false);
   }
 
   install() {
@@ -365,13 +413,14 @@ export class WeaponWheel {
       window.addEventListener('touchstart', this._onTouchMove, { passive: true });
       window.addEventListener('touchmove', this._onTouchMove, { passive: false });
       window.addEventListener('touchend', this._onTouchEnd);
-      window.addEventListener('touchcancel', this._onTouchEnd);
+      window.addEventListener('touchcancel', this._onTouchCancel);
     }
   }
 
   uninstall() {
     this.close(false);
     this._touchDragging = false;
+    this._dragPointerId = null;
     if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
       window.removeEventListener('keydown', this._onKeyDown);
       window.removeEventListener('keyup', this._onKeyUp);
@@ -379,7 +428,7 @@ export class WeaponWheel {
       window.removeEventListener('touchstart', this._onTouchMove);
       window.removeEventListener('touchmove', this._onTouchMove);
       window.removeEventListener('touchend', this._onTouchEnd);
-      window.removeEventListener('touchcancel', this._onTouchEnd);
+      window.removeEventListener('touchcancel', this._onTouchCancel);
     }
   }
 }
