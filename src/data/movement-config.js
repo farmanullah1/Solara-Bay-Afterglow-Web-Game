@@ -79,8 +79,8 @@ export const MOVEMENT_CONFIG = {
   jump: {
     velocity: 8.4,
     gravity: 22.0,
-    coyoteTime: 0.13,
-    bufferTime: 0.13,
+    coyoteTime: 0.11,
+    bufferTime: 0.12,
     variableCutFactor: 0.46,
     airControl: 0.35,
     hardLandThreshold: 14.0,

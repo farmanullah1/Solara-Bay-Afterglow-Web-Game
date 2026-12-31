@@ -146,15 +146,23 @@ export class AircraftController {
       return;
     }
 
-    const throttle = input.throttleHeld();
-    const brake = input.reverseHeld() || (typeof input.brakeHeld === 'function' && input.brakeHeld());
-    const steer = input.steerInput();
-    const pitchUp = typeof input.sprintHeld === 'function' && input.sprintHeld();
-    const pitchDown = typeof input.pitchDownHeld === 'function'
-      ? input.pitchDownHeld()
-      : (typeof input.isPressed === 'function' && (input.isPressed('KeyC') || input.isPressed('ControlLeft')));
+    const throttleAxis = typeof input.aircraftThrottleAxis === 'function'
+      ? input.aircraftThrottleAxis()
+      : (input.throttleHeld() ? 1 : 0);
+    const brake = throttleAxis < 0;
+    const steer = typeof input.aircraftBankAxis === 'function'
+      ? input.aircraftBankAxis()
+      : input.steerInput();
+    const yawInput = typeof input.aircraftYawAxis === 'function'
+      ? input.aircraftYawAxis()
+      : (typeof input.flightRudderInput === 'function' ? input.flightRudderInput() : 0);
+    const pitchAxis = typeof input.aircraftPitchAxis === 'function'
+      ? input.aircraftPitchAxis()
+      : 0;
+    const pitchUp = pitchAxis < 0;
+    const pitchDown = pitchAxis > 0;
 
-    if (throttle) {
+    if (throttleAxis > 0) {
       this.state.velocity += 24 * safeDt;
     } else if (brake) {
       this.state.velocity -= (this.state.airborne ? 15 : 22) * safeDt;
@@ -179,8 +187,9 @@ export class AircraftController {
     this.state.bank = lerp(this.state.bank, targetBank, expBlend(5.5, safeDt));
 
     const turnRate = this.state.airborne ? 1.15 : 0.85;
+    const turnInput = yawInput !== 0 ? yawInput : steer;
     if (this.state.velocity > 1.5) {
-      this.state.yaw -= steer * turnRate * safeDt;
+      this.state.yaw -= turnInput * turnRate * safeDt;
     }
 
     const lift = Math.max(0, (this.state.velocity - this.state.takeoffSpeed) * 0.45);

@@ -26,6 +26,17 @@ export const DEFAULT_KEYBINDINGS = Object.freeze({
   weather: 'KeyT',
   quick_save: 'KeyP',
   phone: 'KeyN',
+  quick_colada: 'Numpad1',
+  quick_armor: 'Numpad2',
+  vehicle_camera_cycle: 'KeyC',
+  aircraft_throttle_up: 'ShiftLeft',
+  aircraft_throttle_down: 'ControlLeft',
+  aircraft_pitch_up: 'ArrowUp',
+  aircraft_pitch_down: 'ArrowDown',
+  aircraft_bank_left: 'KeyA',
+  aircraft_bank_right: 'KeyD',
+  aircraft_yaw_left: 'KeyQ',
+  aircraft_yaw_right: 'KeyE',
   weapon_slot_1: 'Digit1',
   weapon_slot_2: 'Digit2',
   weapon_slot_3: 'Digit3',
@@ -70,6 +81,17 @@ export const REBINDABLE_ACTIONS = Object.freeze([
   { action: 'controls_card', label: 'Controls Card (F1)' },
   { action: 'map', label: 'City Map' },
   { action: 'phone', label: 'Brick Cell Phone' },
+  { action: 'quick_colada', label: 'Quick Colada Stim' },
+  { action: 'quick_armor', label: 'Quick Armor Plate' },
+  { action: 'vehicle_camera_cycle', label: 'Vehicle Camera Mode Cycle' },
+  { action: 'aircraft_throttle_up', label: 'Sunbird Throttle Up' },
+  { action: 'aircraft_throttle_down', label: 'Sunbird Throttle Down / Airbrake' },
+  { action: 'aircraft_pitch_up', label: 'Sunbird Pitch Up' },
+  { action: 'aircraft_pitch_down', label: 'Sunbird Pitch Down' },
+  { action: 'aircraft_bank_left', label: 'Sunbird Bank / Roll Left' },
+  { action: 'aircraft_bank_right', label: 'Sunbird Bank / Roll Right' },
+  { action: 'aircraft_yaw_left', label: 'Sunbird Yaw / Rudder Left' },
+  { action: 'aircraft_yaw_right', label: 'Sunbird Yaw / Rudder Right' },
   { action: 'settings', label: 'Settings' },
 ]);
 
@@ -77,7 +99,7 @@ export const BINDING_MODES = Object.freeze({
   onFoot: new Set([
     'move_forward', 'move_backward', 'move_left', 'move_right',
     'sprint', 'walk_toggle', 'jump_brake', 'interact', 'cover',
-    'reload', 'crouch', 'dodge', 'prone', 'shoulder_swap',
+    'reload', 'quick_colada', 'quick_armor', 'crouch', 'dodge', 'prone', 'shoulder_swap',
     'weapon_swap', 'weapon_slot_1', 'weapon_slot_2', 'weapon_slot_3',
     'weapon_slot_4', 'weapon_slot_5', 'weapon_slot_6', 'weapon_slot_7',
     'weapon_slot_8', 'weapon_slot_9', 'look_behind', 'gps_pulse',
@@ -87,19 +109,22 @@ export const BINDING_MODES = Object.freeze({
   inVehicle: new Set([
     'move_forward', 'move_backward', 'move_left', 'move_right',
     'sprint', 'jump_brake', 'vehicle', 'interact', 'cover', 'reload',
-    'weapon_swap', 'crouch', 'dodge', 'prone', 'shoulder_swap',
-    'map', 'phone', 'settings', 'radio', 'headlights', 'horn',
+    'quick_colada', 'quick_armor', 'weapon_swap', 'dodge', 'prone', 'shoulder_swap',
+    'vehicle_camera_cycle', 'map', 'phone', 'settings', 'radio', 'headlights', 'horn',
     'weather', 'quick_save',
   ]),
   inPlane: new Set([
-    'move_forward', 'move_backward', 'sprint', 'vehicle',
-    'weapon_swap', 'interact', 'jump_brake', 'headlights',
+    'move_forward', 'move_backward', 'vehicle',
+    'aircraft_throttle_up', 'aircraft_throttle_down', 'aircraft_pitch_up',
+    'aircraft_pitch_down', 'aircraft_bank_left', 'aircraft_bank_right',
+    'aircraft_yaw_left', 'aircraft_yaw_right', 'vehicle_camera_cycle',
+    'jump_brake', 'headlights',
     'map', 'phone', 'settings',
   ]),
   inBoat: new Set([
     'move_forward', 'move_backward', 'move_left', 'move_right',
-    'sprint', 'jump_brake', 'vehicle', 'interact', 'map', 'phone',
-    'settings',
+    'sprint', 'jump_brake', 'vehicle', 'interact', 'quick_colada', 'quick_armor',
+    'vehicle_camera_cycle', 'map', 'phone', 'settings',
   ]),
 });
 
@@ -168,8 +193,37 @@ export class InputManager {
     this._onWheel = this._onWheel.bind(this);
     /** @type {boolean} Invert Flight Pitch setting, synced from SettingsSystem */
     this._invertFlightPitch = false;
+    /** @type {boolean} Use W/S for aircraft pitch instead of arrow keys */
+    this._aircraftPitchOnWASD = false;
     /** @type {number} Accumulated mouse wheel delta (consumed via consumeWheelDelta) */
     this._wheelDelta = 0;
+    /** @type {string} Last input device: keyboard | gamepad | touch */
+    this.lastSource = 'keyboard';
+    /** @type {Map<string, number>} Key-down timestamps for input buffering */
+    this._pressTimes = new Map();
+  }
+
+  _now() {
+    return typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+  }
+
+  /** Record the last input device so UI keycaps can match the player's current device. */
+  noteInputSource(source) {
+    if (source === 'keyboard' || source === 'gamepad' || source === 'touch') this.lastSource = source;
+  }
+
+  get lastInputSource() {
+    return this.lastSource;
+  }
+
+  setAircraftControls({ pitchOnWASD = false } = {}) {
+    this._aircraftPitchOnWASD = Boolean(pitchOnWASD);
+  }
+
+  get aircraftPitchOnWASD() {
+    return this._aircraftPitchOnWASD === true;
   }
 
   /** Advance per-frame input timers (e.g., mouse idle for chase auto-recenter). */
@@ -310,15 +364,19 @@ export class InputManager {
     if (this.matchesAction('walk_toggle', e.code) && !this.keys[e.code]) {
       this.walkToggled = !this.walkToggled;
     }
+    if (!this.keys[e.code]) this._pressTimes.set(e.code, this._now());
+    this.lastSource = 'keyboard';
     this.keys[e.code] = true;
   }
 
   _onKeyUp(e) {
+    if (!this.keys[e.code]) this._pressTimes.set(e.code, this._now());
     this.keys[e.code] = false;
   }
 
   _onBlur() {
     this.keys = Object.create(null);
+    this._pressTimes.clear();
   }
 
   _onClick() {
@@ -366,6 +424,49 @@ export class InputManager {
 
   isPressed(code) {
     return !!this.keys[code];
+  }
+
+  _actionCodes(action) {
+    const codes = new Set();
+    const primary = this.getBinding(action);
+    if (primary) codes.add(primary);
+    if (action === 'move_forward') codes.add('ArrowUp');
+    if (action === 'move_backward') codes.add('ArrowDown');
+    if (action === 'move_left') codes.add('ArrowLeft');
+    if (action === 'move_right') codes.add('ArrowRight');
+    if (action === 'sprint' && this.bindings.sprint === 'ShiftLeft') codes.add('ShiftRight');
+    return [...codes];
+  }
+
+  /** True when the action's primary (or documented secondary) key is physically down. */
+  isBindingPressed(action) {
+    const code = this.getBinding(action);
+    return Boolean(code && this.keys[code]);
+  }
+
+  /** Buffered input: true if the action was pressed within `ttlMs` (default 120ms). */
+  wasActionBuffered(action, ttlMs = 120) {
+    const now = this._now();
+    return this._actionCodes(action).some((code) => {
+      const at = this._pressTimes.get(code);
+      return Number.isFinite(at) && now - at <= ttlMs;
+    });
+  }
+
+  /** Consume and clear the buffer for an action, returning whether it fired. */
+  consumeActionBuffered(action, ttlMs = 120) {
+    if (!this.wasActionBuffered(action, ttlMs)) return false;
+    const now = this._now();
+    for (const code of this._actionCodes(action)) {
+      const at = this._pressTimes.get(code);
+      if (Number.isFinite(at) && now - at <= ttlMs) this._pressTimes.delete(code);
+    }
+    return true;
+  }
+
+  /** Does the action's primary key match `code` (includes secondary movement/sprint keys)? */
+  matchesActionCode(action, code) {
+    return this._actionCodes(action).includes(code);
   }
 
   isAnyMovement() {
@@ -425,30 +526,57 @@ export class InputManager {
 
   // ---- Flight intent plumbing (mode-scoped, only meaningful while piloting) ----
 
-  /** Pitch axis: -1 = pitch down, +1 = pitch up. Honors Invert Flight Pitch. */
+/** Pitch axis: -1 = pitch down, +1 = pitch up. Honors Invert Flight Pitch. */
   flightPitchAxis() {
-    const down = this.isActionPressed('move_forward');   // W
-    const up   = this.isActionPressed('move_backward');   // S
-    if (down && up) return 0;
-    if (down) return this._invertFlightPitch ? 1 : -1;
-    if (up)   return this._invertFlightPitch ? -1 : 1;
-    return 0;
+    return this.aircraftPitchAxis();
   }
 
   /** Throttle axis: -1 (airbrake/descend) to +1 (throttle up). */
   flightThrottleAxis() {
-    const up   = this.isActionPressed('sprint');          // Shift
-    const down = this.isPressed('ControlLeft') || this.isPressed('ControlRight'); // L-Ctrl
+    return this.aircraftThrottleAxis();
+  }
+
+  /** Rudder yaw input: -1 left, +1 right. Suppresses WeaponWheel/Interact while piloting. */
+  flightRudderInput() {
+    return this.aircraftYawAxis();
+  }
+
+  /** Sunbird throttle: -1 airbrake/reverse, +1 throttle up. Shift/Ctrl or W/S. */
+  aircraftThrottleAxis() {
+    const up = this.isBindingPressed('aircraft_throttle_up') || this.isBindingPressed('move_forward');
+    const down = this.isBindingPressed('aircraft_throttle_down') || this.isBindingPressed('move_backward');
     if (up && down) return 0;
     if (up) return 1;
     if (down) return -1;
     return 0;
   }
 
-  /** Rudder yaw input: -1 left, +1 right. Suppresses WeaponWheel/Interact while piloting. */
-  flightRudderInput() {
-    const left  = this.isActionPressed('weapon_swap');    // Q
-    const right = this.isActionPressed('interact');       // E
+  /** Sunbird pitch: -1 nose down, +1 nose up. Arrows, or W/S when pitchOnWASD is enabled. */
+  aircraftPitchAxis() {
+    const up = this.isBindingPressed('aircraft_pitch_up')
+      || (this._aircraftPitchOnWASD && this.isBindingPressed('move_forward'));
+    const down = this.isBindingPressed('aircraft_pitch_down')
+      || (this._aircraftPitchOnWASD && this.isBindingPressed('move_backward'));
+    if (up && down) return 0;
+    if (up) return this._invertFlightPitch ? -1 : 1;
+    if (down) return this._invertFlightPitch ? 1 : -1;
+    return 0;
+  }
+
+  /** Sunbird bank/roll: -1 left, +1 right. A/D or the rebound move keys. */
+  aircraftBankAxis() {
+    const left = this.isBindingPressed('aircraft_bank_left') || this.isBindingPressed('move_left');
+    const right = this.isBindingPressed('aircraft_bank_right') || this.isBindingPressed('move_right');
+    if (left && right) return 0;
+    if (left) return -1;
+    if (right) return 1;
+    return 0;
+  }
+
+  /** Sunbird yaw/rudder: -1 left, +1 right. Q/E while airborne. */
+  aircraftYawAxis() {
+    const left = this.isBindingPressed('aircraft_yaw_left') || this.isBindingPressed('weapon_swap');
+    const right = this.isBindingPressed('aircraft_yaw_right') || this.isBindingPressed('interact');
     if (left && right) return 0;
     if (left) return -1;
     if (right) return 1;
