@@ -4126,6 +4126,63 @@ test('Round 26 cinematic quality pass: PBR bark/terrazzo/brushed-metal/corrugate
   assert.equal(KodakGradeShader.uniforms.uHighlightTint.value.getHex(), 0xffc994);
 });
 
+test('Round 26 Wave 2 cinematic pass: stucco/barnacled-piling/sand PBR maps, water neon reflections, palm SSS, cloth banners, and dust motes', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const THREE = await import('three');
+  const {
+    createStuccoTextures,
+    createBarnacledPilingTextures,
+    createSandShoreTextures,
+  } = await import('../src/engine/ProceduralTextures.js');
+  const { CinematicPassDetails } = await import('../src/world/CinematicPassDetails.js');
+
+  // 1. Offline procedural PBR texture maps (sRGB albedo + linear roughness/normal)
+  const stucco = createStuccoTextures(32);
+  assert.equal(stucco.map.colorSpace, THREE.SRGBColorSpace);
+  assert.equal(stucco.roughnessMap.colorSpace, THREE.NoColorSpace);
+  assert.equal(stucco.normalMap.colorSpace, THREE.NoColorSpace);
+
+  const piling = createBarnacledPilingTextures(32);
+  assert.equal(piling.map.colorSpace, THREE.SRGBColorSpace);
+  assert.equal(piling.roughnessMap.colorSpace, THREE.NoColorSpace);
+
+  const sand = createSandShoreTextures(32);
+  assert.equal(sand.map.colorSpace, THREE.SRGBColorSpace);
+  assert.equal(sand.roughnessMap.colorSpace, THREE.NoColorSpace);
+
+  // 2. Water neon reflection shimmer & palm golden-hour subsurface translucency
+  const worldSrc = fs.readFileSync(path.resolve('src/world/WorldBuilder.js'), 'utf8');
+  assert.ok(worldSrc.includes('nightReflect'), 'Expected dusk/night neon reflection shimmer in water shader');
+  assert.ok(worldSrc.includes('palm-frond-sway-sss-v2'), 'Expected upgraded palm frond SSS cache key');
+  assert.ok(worldSrc.includes('uSunTranslucency'), 'Expected uSunTranslucency uniform in palm shader');
+
+  // 3. CinematicPassDetails full layer integrity (grass, height fog, horizon ring, cloth banners, dust motes)
+  const cine = new CinematicPassDetails(null);
+  assert.ok(cine._grassMesh && cine._grassMesh.count > 200);
+  assert.equal(cine._fogMats.length, 4);
+  assert.ok(cine._skylineMat && cine._oceanSkirtMat);
+  assert.equal(cine._clothMats.length, 8);
+  assert.ok(cine._moteMesh && cine._moteMesh.count === 48);
+
+  cine.setQuality('low');
+  assert.equal(cine._grassGroup.visible, false);
+  assert.equal(cine._fogGroup.visible, false);
+  assert.equal(cine._clothGroup.visible, false);
+  assert.equal(cine._horizonGroup.visible, true);
+
+  cine.setQuality('high');
+  assert.equal(cine._grassGroup.visible, true);
+  assert.equal(cine._fogGroup.visible, true);
+  assert.equal(cine._clothGroup.visible, true);
+
+  const wind = cine.update(0.1, { dayFactor: 0.35, overcast: 0.15, wetness: 0.2 });
+  assert.ok(Number.isFinite(wind.strength) && wind.strength > 0);
+  assert.ok(cine._clothMats[0].uTime.value > 0);
+  cine.dispose();
+  assert.equal(cine._disposables.length, 0);
+});
+
 
 
 

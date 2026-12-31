@@ -382,6 +382,14 @@ function addGroundAndCoast(worldGroup) {
         float sunPath = pow(max(dot(reflect(-viewDir, n), sunDirN), 0.0), 28.0);
         col += uSunColor * sunPath * (0.14 + uDay * 0.32);
 
+        // Dusk & night neon Strip reflection shimmer along the eastern shoreline
+        float nightReflect = smoothstep(0.65, 0.12, uDay) * smoothstep(0.45, 0.96, vUv.x);
+        if (nightReflect > 0.01) {
+          float waveRibbon = 0.5 + 0.5 * sin(vWorldPos.z * 0.28 + n.x * 5.0 + uTime * 0.9);
+          vec3 neonRefCol = mix(vec3(0.0, 0.94, 1.0), vec3(1.0, 0.25, 0.64), waveRibbon);
+          col += neonRefCol * nightReflect * (0.10 + fresnel * 0.22);
+        }
+
         if (uQuality > 0.5) {
           float specBroad = pow(max(dot(n, halfVec), 0.0), 16.0);
           col += uSunColor * specBroad * 0.08 * (0.3 + uDay * 0.7);
@@ -919,10 +927,12 @@ function buildPalmInstances(worldGroup) {
   const palmWindUniforms = {
     uWindTime: { value: 0 },
     uWindStrength: { value: 1.0 },
+    uSunTranslucency: { value: 0.38 },
   };
   palmMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = palmWindUniforms.uWindTime;
     shader.uniforms.uWindStrength = palmWindUniforms.uWindStrength;
+    shader.uniforms.uSunTranslucency = palmWindUniforms.uSunTranslucency;
     if (shader.vertexShader.includes('#include <common>')) {
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
@@ -944,8 +954,22 @@ function buildPalmInstances(worldGroup) {
         transformed.z += cos(uWindTime * 1.15 + phase * 0.9) * 0.14 * tipWeight * uWindStrength;`,
       );
     }
+    if (shader.fragmentShader.includes('#include <common>')) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <common>',
+        '#include <common>\nuniform float uSunTranslucency;',
+      );
+    }
+    if (shader.fragmentShader.includes('#include <emissivemap_fragment>')) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        // Golden-hour backlit palm frond subsurface translucency glow
+        totalEmissiveRadiance += vec3(0.42, 0.62, 0.24) * uSunTranslucency * 0.14;`,
+      );
+    }
   };
-  palmMat.customProgramCacheKey = () => 'palm-frond-sway-v1';
+  palmMat.customProgramCacheKey = () => 'palm-frond-sway-sss-v2';
 
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, palmRecords.length);
   const leaves = new THREE.InstancedMesh(leafGeo, palmMat, palmRecords.length * 7);

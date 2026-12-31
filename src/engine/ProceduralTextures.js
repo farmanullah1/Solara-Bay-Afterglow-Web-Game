@@ -612,3 +612,113 @@ export function createCorrugatedSteelNormal(size = 128) {
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * Tileable Art Deco stucco (warm pink/cream plaster with subtle trowel bumps & salt weathering).
+ */
+export function createStuccoTextures(size = 128, baseRgb = [238, 206, 198]) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  const normal = new Uint8Array(size * size * 4);
+  const tau = Math.PI * 2;
+  for (let y = 0; y < size; y++) {
+    const v = (y / size) * tau;
+    const saltBand = Math.max(0, 1 - (y / size) * 2.4) * 0.14;
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * tau;
+      const grit = Math.sin(u * 11 + v * 7) * 0.5 + Math.cos(u * 19 - v * 13) * 0.35 + 0.5;
+      const lum = Math.max(0.7, Math.min(1.06, 0.88 + grit * 0.12 - saltBand * 0.45));
+      const idx = (y * size + x) * 4;
+      albedo[idx] = Math.min(255, Math.round(baseRgb[0] * lum + saltBand * 42));
+      albedo[idx + 1] = Math.min(255, Math.round(baseRgb[1] * lum + saltBand * 38));
+      albedo[idx + 2] = Math.min(255, Math.round(baseRgb[2] * lum + saltBand * 36));
+      albedo[idx + 3] = 255;
+      const rv = Math.min(255, Math.round((0.78 + grit * 0.14 + saltBand * 0.4) * 255));
+      rough[idx] = rv; rough[idx + 1] = rv; rough[idx + 2] = rv; rough[idx + 3] = 255;
+      const nx = Math.max(-1, Math.min(1, Math.cos(u * 11 + v * 7) * 0.2));
+      const ny = Math.max(-1, Math.min(1, -Math.sin(u * 19 - v * 13) * 0.2));
+      const nz = Math.sqrt(Math.max(0.12, 1 - nx * nx - ny * ny));
+      normal[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      normal[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      normal[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      normal[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.needsUpdate = true;
+  const normalMap = registerManagedTexture(new THREE.DataTexture(normal, size, size, THREE.RGBAFormat));
+  normalMap.colorSpace = THREE.NoColorSpace; normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping; normalMap.needsUpdate = true;
+  return { map, roughnessMap, normalMap };
+}
+
+/**
+ * Height-blended dock & bayou piling maps (wet moss/barnacles at waterline -> dry bleached timber).
+ */
+export function createBarnacledPilingTextures(size = 128) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const h = y / size; // 0 = submerged, 1 = dry cap
+    const wetMask = Math.max(0, Math.min(1, 1 - h * 2.1));
+    const mossMask = Math.max(0, Math.min(1, 1 - Math.abs(h - 0.34) * 4.5));
+    for (let x = 0; x < size; x++) {
+      const grain = Math.sin((x / size) * Math.PI * 16 + Math.sin(h * 12) * 0.7) * 0.5 + 0.5;
+      const barnacle = wetMask > 0.25 && Math.sin(x * 1.3 + y * 1.7) * Math.cos(x * 0.9 - y * 1.1) > 0.58 ? 1 : 0;
+      const idx = (y * size + x) * 4;
+      let r = 126 * (0.72 + grain * 0.34);
+      let g = 102 * (0.72 + grain * 0.34);
+      let b = 82 * (0.72 + grain * 0.34);
+      if (mossMask > 0) {
+        r = r * (1 - mossMask * 0.55) + 46 * mossMask * 0.55;
+        g = g * (1 - mossMask * 0.55) + 92 * mossMask * 0.55;
+        b = b * (1 - mossMask * 0.55) + 64 * mossMask * 0.55;
+      }
+      if (barnacle) { r = 178; g = 174; b = 162; }
+      albedo[idx] = Math.min(255, Math.round(r));
+      albedo[idx + 1] = Math.min(255, Math.round(g));
+      albedo[idx + 2] = Math.min(255, Math.round(b));
+      albedo[idx + 3] = 255;
+      const rv = barnacle ? 0.92 : Math.max(0.24, Math.min(0.95, 0.88 - wetMask * 0.58));
+      const ri = Math.round(rv * 255);
+      rough[idx] = ri; rough[idx + 1] = ri; rough[idx + 2] = ri; rough[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.needsUpdate = true;
+  return { map, roughnessMap };
+}
+
+/**
+ * Coral Cays shore splatting textures (dry sun-bleached sand -> damp surf grit).
+ */
+export function createSandShoreTextures(size = 128) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const damp = Math.max(0, Math.min(1, 1 - v * 2.2));
+    for (let x = 0; x < size; x++) {
+      const ripple = Math.sin((x / size) * Math.PI * 10 + Math.sin(v * Math.PI * 6) * 0.8) * 0.5 + 0.5;
+      const speckle = Math.sin(x * 3.1 + y * 5.7) * 0.05;
+      const idx = (y * size + x) * 4;
+      const dryScale = 0.86 + ripple * 0.1 + speckle;
+      const dampScale = 0.58 + ripple * 0.08 + speckle;
+      const s = dryScale * (1 - damp) + dampScale * damp;
+      albedo[idx] = Math.min(255, Math.round(236 * s));
+      albedo[idx + 1] = Math.min(255, Math.round(212 * s));
+      albedo[idx + 2] = Math.min(255, Math.round(176 * s));
+      albedo[idx + 3] = 255;
+      const rv = Math.round(Math.max(0.28, Math.min(0.95, 0.90 - damp * 0.56)) * 255);
+      rough[idx] = rv; rough[idx + 1] = rv; rough[idx + 2] = rv; rough[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.needsUpdate = true;
+  return { map, roughnessMap };
+}
