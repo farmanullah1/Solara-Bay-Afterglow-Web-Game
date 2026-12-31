@@ -224,11 +224,18 @@ export class SettingsSystem {
       reducedMotion: false,
       uiScale: 100,
       touchControlsMode: 'auto',
+      leftHandedFlip: false,
+      touchOpacity: 100,
+      touchScale: 100,
+      autoSprintLock: false,
+      autoAccelerate: false,
+      deviceOrientationSteer: false,
       difficulty: 'normal',
       neonIntensity: 100,
       cameraSensitivity: 100,
       aimSensitivity: 75,
       cameraInvertY: false,
+      invertFlightPitch: false,
       cameraShake: 100,
       cameraVehicleDistance: 100,
       gamepadDeadzone: 16,
@@ -353,6 +360,13 @@ export class SettingsSystem {
     this.app?.worldBuilder?.getLivingCityDetails?.()?.setSettings?.(this.settings);
     this.app?.worldBuilder?.getCoastalBoardwalkLife?.()?.setSettings?.(this.settings);
     this.app?.fuelSystem?.setEnabled?.(Boolean(this.settings.fuelEnabled), Boolean(this.settings.smokeDamageEnabled));
+  }
+
+  _panelEl(sel) {
+    const p = this.panel;
+    if (p && typeof p.querySelector === 'function') return p.querySelector(sel);
+    if (typeof document !== 'undefined' && document.getElementById) return document.getElementById(sel);
+    return null;
   }
 
   _bindUI() {
@@ -668,10 +682,44 @@ export class SettingsSystem {
     on(this.ui.selectTouchControls, 'change', (e) => {
       this.settings.touchControlsMode = e.target.value;
       if (this.app && this.app.touchControls) {
-        this.app.touchControls.setMode(e.target.value);
+        this.app.touchControls.setDisplayMode(e.target.value);
+        this.app.touchControls.applySettings(this.settings);
       }
       this.save();
     });
+
+    // Mobile touch customization
+    const touchToggle = (id, key) => {
+      const el = this._panelEl(`#${id}`);
+      on(el, 'change', (e) => {
+        this.settings[key] = Boolean(e.target.checked);
+        if (this.app && this.app.touchControls) this.app.touchControls.applySettings(this.settings);
+        this.save();
+      });
+      return el;
+    };
+    const touchSlider = (id, key, labelId) => {
+      const el = this._panelEl(`#${id}`);
+      on(el, 'input', (e) => {
+        this.settings[key] = parseInt(e.target.value, 10);
+        if (this.app && this.app.touchControls) this.app.touchControls.applySettings(this.settings);
+        if (labelId) {
+          const lbl = this._panelEl(`#${labelId}`);
+          if (lbl) lbl.textContent = `${this.settings[key]}%`;
+        }
+        this.save();
+      });
+      return el;
+    };
+
+    const leftFlipEl = touchToggle('toggle-left-handed-flip', 'leftHandedFlip');
+    const spinLockEl = touchToggle('toggle-auto-sprint-lock', 'autoSprintLock');
+    const autoAccelEl = touchToggle('toggle-auto-accelerate', 'autoAccelerate');
+    const orientEl = touchToggle('toggle-device-orientation-steer', 'deviceOrientationSteer');
+    touchSlider('slider-touch-opacity', 'touchOpacity', 'setting-touch-opacity');
+    touchSlider('slider-touch-scale', 'touchScale', 'setting-touch-scale');
+    // keep references for sync
+    this._touchToggles = { leftFlipEl, spinLockEl, autoAccelEl, orientEl };
 
     on(this.ui.selectDifficulty, 'change', (e) => {
       const next = e.target.value;
@@ -703,6 +751,12 @@ export class SettingsSystem {
 
     on(this.ui.toggleCamInvertY, 'change', (e) => {
       this.settings.cameraInvertY = e.target.checked;
+      this._applyCameraSettings();
+      this.save();
+    });
+
+    on(this.ui.toggleInvertFlightPitch, 'change', (e) => {
+      this.settings.invertFlightPitch = e.target.checked;
       this._applyCameraSettings();
       this.save();
     });
@@ -896,12 +950,29 @@ export class SettingsSystem {
     if (this.ui.sliderUiScale) this.ui.sliderUiScale.value = String(s.uiScale);
     if (this.ui.settingUiScale) this.ui.settingUiScale.textContent = `${s.uiScale}%`;
     if (this.ui.selectTouchControls) this.ui.selectTouchControls.value = s.touchControlsMode || 'auto';
+    const syncTouch = (selId, key, value) => {
+      const el = this._panelEl(`#${selId}`);
+      if (!el) return;
+      if (el.type === 'range' || el.tagName === 'INPUT') el.value = String(value);
+      else el.checked = Boolean(value);
+    };
+    syncTouch('toggle-left-handed-flip', 'leftHandedFlip', s.leftHandedFlip);
+    syncTouch('toggle-auto-sprint-lock', 'autoSprintLock', s.autoSprintLock);
+    syncTouch('toggle-auto-accelerate', 'autoAccelerate', s.autoAccelerate);
+    syncTouch('toggle-device-orientation-steer', 'deviceOrientationSteer', s.deviceOrientationSteer);
+    syncTouch('slider-touch-opacity', 'touchOpacity', s.touchOpacity);
+    syncTouch('slider-touch-scale', 'touchScale', s.touchScale);
+    const opVal = this._panelEl('#setting-touch-opacity');
+    if (opVal) opVal.textContent = `${s.touchOpacity ?? 100}%`;
+    const scVal = this._panelEl('#setting-touch-scale');
+    if (scVal) scVal.textContent = `${s.touchScale ?? 100}%`;
     if (this.ui.selectDifficulty) this.ui.selectDifficulty.value = s.difficulty;
     if (this.ui.sliderCamSensitivity) this.ui.sliderCamSensitivity.value = String(s.cameraSensitivity ?? 100);
     if (this.ui.settingCamSensitivity) this.ui.settingCamSensitivity.textContent = `${s.cameraSensitivity ?? 100}%`;
     if (this.ui.sliderAimSensitivity) this.ui.sliderAimSensitivity.value = String(s.aimSensitivity ?? 75);
     if (this.ui.settingAimSensitivity) this.ui.settingAimSensitivity.textContent = `${s.aimSensitivity ?? 75}%`;
     if (this.ui.toggleCamInvertY) this.ui.toggleCamInvertY.checked = Boolean(s.cameraInvertY);
+    if (this.ui.toggleInvertFlightPitch) this.ui.toggleInvertFlightPitch.checked = Boolean(s.invertFlightPitch);
     if (this.ui.sliderCamShake) this.ui.sliderCamShake.value = String(s.cameraShake ?? 100);
     if (this.ui.settingCamShake) this.ui.settingCamShake.textContent = `${s.cameraShake ?? 100}%`;
     if (this.ui.sliderCamVehicleDist) this.ui.sliderCamVehicleDist.value = String(s.cameraVehicleDistance ?? 100);
@@ -1003,6 +1074,10 @@ export class SettingsSystem {
     this._applyAdaptiveScaling();
     this._applyHudCustomization();
     this._applyRealism();
+    if (this.app?.touchControls) {
+      this.app.touchControls.applySettings(this.settings);
+      this.app.touchControls.setDisplayMode(this.settings.touchControlsMode || 'auto');
+    }
   }
 
   _applyAdaptiveScaling() {
@@ -1128,6 +1203,11 @@ export class SettingsSystem {
           window.removeEventListener('keydown', onKey, true);
           this._listeningAction = null;
           if (ev.code !== 'Escape') {
+            const conflicts = this.app.input.checkRebindConflict(item.action, ev.code);
+            if (conflicts.length > 0) {
+              const names = conflicts.map((a) => this.app.input.getBindingLabel(a)).join(', ');
+              if (this.app?.hud) this.app.hud.toast(`CONFLICT · ${names} share this key (same mode)`);
+            }
             this.app.input.setKeybinding(item.action, ev.code);
             this.settings.keybindings = this.app.input.getAllBindings();
             this.app.hud?.syncKeybindingHints?.(this.app.input);
@@ -1184,6 +1264,9 @@ export class SettingsSystem {
     this.app.cameraSettings.set('invertY', Boolean(this.settings.cameraInvertY));
     this.app.cameraSettings.set('shakeIntensity', (this.settings.cameraShake ?? 100) / 100);
     this.app.cameraSettings.set('vehicleDistanceScale', (this.settings.cameraVehicleDistance ?? 100) / 100);
+    if (this.app && this.app.input) {
+      this.app.input.invertFlightPitch = Boolean(this.settings.invertFlightPitch);
+    }
   }
 
   _applyVisualIntensity() {
@@ -1393,6 +1476,7 @@ export class SettingsSystem {
     if (this.app?.ui?.pause && !this.app.ui.pause.classList.contains('hidden')) {
       this.app.resumeGame();
     }
+    this.app?._clearHeldInputs?.();
     if (this.app && this.app.mapSystem && this.app.mapSystem.isVisible()) {
       this.app.mapSystem.hide();
     }

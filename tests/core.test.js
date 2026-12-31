@@ -2631,6 +2631,81 @@ test('InputManager remapping swaps conflicts & persists, TouchControls supports 
   }
 });
 
+test('InputManager mode-scoped keybinding conflicts, cross-mode sharing, and input isolation', async () => {
+  const { InputManager } = await import('../src/app/InputManager.js');
+
+  // 1. Same-mode conflict: rebinding interact (onFoot) to KeyF swaps vehicle (also onFoot) to KeyE
+  const input = new InputManager(null);
+  assert.equal(input.setKeybinding('interact', 'KeyF'), true);
+  assert.equal(input.getBinding('interact'), 'KeyF');
+  assert.equal(input.getBinding('vehicle'), 'KeyE'); // auto-swapped within onFoot mode
+
+  // 2. checkRebindConflict reports same-mode conflicts
+  const input2 = new InputManager(null);
+  assert.deepEqual(input2.checkRebindConflict('interact', 'KeyF'), ['vehicle']);
+  // Cross-mode: controls_card (onFoot only) vs headlights (inVehicle/inPlane only) share no mode
+  assert.deepEqual(input2.checkRebindConflict('controls_card', 'KeyL'), []);
+  assert.deepEqual(input2.checkRebindConflict('headlights', 'F1'), []);
+
+  // 3. Cross-mode sharing is allowed: different modes can share the same key
+  const input3 = new InputManager(null);
+  assert.equal(input3.setKeybinding('headlights', 'F1'), true); // F1 is controls_card (onFoot), headlights is inVehicle/inPlane
+  assert.equal(input3.getBinding('headlights'), 'F1');
+  assert.equal(input3.getBinding('controls_card'), 'F1'); // both keep F1 (no shared mode)
+
+  // 4. Same-mode conflict within vehicle mode: vehicle (F) and headlights (L) both inVehicle
+  const input4 = new InputManager(null);
+  assert.equal(input4.setKeybinding('headlights', 'KeyF'), true);
+  assert.equal(input4.getBinding('headlights'), 'KeyF');
+  assert.equal(input4.getBinding('vehicle'), 'KeyL'); // swapped within inVehicle
+
+  // 5. Plane mode: weapon_swap (Q) and interact (E) both inPlane for rudder
+  const input5 = new InputManager(null);
+  assert.equal(input5.setKeybinding('interact', 'KeyQ'), true);
+  assert.equal(input5.getBinding('interact'), 'KeyQ');
+  assert.equal(input5.getBinding('weapon_swap'), 'KeyE'); // swapped within inPlane
+
+  // 6. Persist/load round-trip with new bindings
+  const saved = input.toSaveData();
+  const input6 = new InputManager(null);
+  input6.fromSaveData(saved);
+  assert.equal(input6.getBinding('interact'), 'KeyF');
+  assert.equal(input6.getBinding('vehicle'), 'KeyE');
+
+  // 7. Weapon slots 1-9 defaults and rebind
+  const input7 = new InputManager(null);
+  for (let i = 1; i <= 9; i++) {
+    assert.equal(input7.getBinding(`weapon_slot_${i}`), `Digit${i}`);
+  }
+  assert.equal(input7.setKeybinding('weapon_slot_5', 'KeyV'), true);
+  assert.equal(input7.getBinding('weapon_slot_5'), 'KeyV');
+  // weapon_slot_5 and crouch are both onFoot; crouch is KeyC, no conflict with KeyV
+  assert.equal(input7.getBinding('crouch'), 'KeyC');
+
+  // 8. Input isolation: setGameActive gates internal flag
+  const input8 = new InputManager(null);
+  assert.equal(input8._gameActive, false);
+  input8.setGameActive(true);
+  assert.equal(input8._gameActive, true);
+  input8.setGameActive(false);
+  assert.equal(input8._gameActive, false);
+
+  // 9. look_behind / gps_pulse / controls_card defaults
+  const input9 = new InputManager(null);
+  assert.equal(input9.getBinding('look_behind'), 'AltLeft');
+  assert.equal(input9.getBinding('gps_pulse'), 'Tab');
+  assert.equal(input9.getBinding('controls_card'), 'F1');
+  assert.ok(input9.lookBehindHeld() === false);
+  input9.keys.AltLeft = true;
+  assert.equal(input9.lookBehindHeld(), true);
+
+  // 10. consumeWheelDelta accumulates and resets
+  const input10 = new InputManager(null);
+  input10._wheelDelta = 120;
+  assert.equal(input10.consumeWheelDelta(), 120);
+  assert.equal(input10.consumeWheelDelta(), 0);
+});
+
 test('Contract 14.1–14.5: EventBus validates schemas, Weather never overrides DayNight sky uniforms, Wanted heat contracts, Input intents, and SaveManager owns all storage', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');

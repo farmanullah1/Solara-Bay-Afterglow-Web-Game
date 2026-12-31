@@ -96,7 +96,7 @@ import { CareerCloudController } from './CareerCloudController.js';
 import { BUILD_HASH } from '../engine/PerformanceTelemetry.js';
 
 let app = null;
-const VIRTUAL_KEY_LIST = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft', 'Space'];
+      const VIRTUAL_KEY_LIST = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft', 'Space', 'ControlLeft'];
 
 /**
  * Main game application class. Manages the game lifecycle, entity systems,
@@ -528,6 +528,7 @@ export class GameApp {
     // Lifecycle flags
     this.running = false;
     this.paused = false;
+    this.input?.setGameActive(false);
     this.timeScale = 1.0;
     this.adsMode = 'hold';
     this._shopPreviewMode = null;
@@ -809,6 +810,8 @@ export class GameApp {
       this._strideTimer = 0;
       this._pendingMissionOffer = null;
       this._virtualKeys = Object.create(null);
+      this._touchDodgeHold = 0;
+      this._touchJumpHold = 0;
       this.touchControls = new TouchControls(this.ui.touchControls, {
         onVehicle: () => this.toggleVehicle(),
         onInteract: () => this.interact(),
@@ -940,6 +943,7 @@ export class GameApp {
       if (this.ui.attractBanner) this.ui.attractBanner.classList.add('hidden');
       if (this.ui.start) this.ui.start.classList.add('hidden');
       this.running = true;
+      this.input?.setGameActive(true);
       document.body.dataset.state = 'playing';
       return;
     }
@@ -3359,6 +3363,7 @@ export class GameApp {
       ui.start.classList.add('hidden');
       if (this.focusManager) this.focusManager.deactivate(ui.start);
       this.running = true;
+      this.input?.setGameActive(true);
       document.body.dataset.state = 'playing';
       if (this.radioStation && this.radioStation !== 'none') {
         this.audioManager.setRadioStation(this.radioStation);
@@ -3834,6 +3839,30 @@ export class GameApp {
           this.hud.toast(`AI DEBUG · ${on ? 'ON' : 'OFF'}`);
         }
         if (this.input.matchesAction('quick_save', e.code) && this.running) this.saveGame();
+        // Weapon slots 1-9: equip owned weapon by slot index (on foot only)
+        const slotMatch = e.code.match(/^Digit([1-9])$/);
+        if (slotMatch && this.running && !this.paused && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane && this.combat) {
+          const slot = parseInt(slotMatch[1], 10) - 1;
+          const owned = this.combat.getOwnedWeaponIds?.();
+          if (owned && owned[slot]) {
+            this.combat.setWeapon(owned[slot]);
+            this.hud?.toast?.(`WEAPON · ${this.combat.getWeaponHudDisplay?.() || owned[slot]}`);
+          }
+        }
+        if (this.input.matchesAction('gps_pulse', e.code) && this.running && !this.paused) {
+          if (this.mapSystem) {
+            const pos = this.getFocusPosition?.();
+            if (pos) this.mapSystem.setGpsDestination(pos.x, pos.z, 'GPS PULSE');
+            this.hud?.toast?.('GPS PULSE · WAYPOINT MARKED');
+          }
+        }
+        if (this.input.matchesAction('controls_card', e.code) && this.running && !this.paused) {
+          const card = document.getElementById('controls-cheat-sheet');
+          if (card) {
+            const show = card.classList.toggle('hidden');
+            this.hud?.toast?.(show ? 'CONTROLS CARD · OPEN' : 'CONTROLS CARD · CLOSED');
+          }
+        }
       }
       this.input.keys[e.code] = true;
     });
@@ -4751,6 +4780,17 @@ export class GameApp {
       if (this.weaponWheel) {
         this.weaponWheel.update(dt, gp);
       }
+      // Mouse wheel: cycle weapon wheel slices when open; cycle minimap zoom when closed
+      const wheelDelta = this.input ? this.input.consumeWheelDelta() : 0;
+      if (wheelDelta !== 0) {
+        if (this.weaponWheel?.isOpen?.()) {
+          const dir = wheelDelta > 0 ? 1 : -1;
+          this.weaponWheel.highlightOffset(dir);
+        } else if (this.running && !this.paused && !modalOpen && this.minimap?.cycleZoom) {
+          const z = this.minimap.cycleZoom();
+          this.hud?.toast?.(`MINIMAP ZOOM · ${z.toFixed(1)}×`);
+        }
+      }
       let simScale = this.stuntLoopController.getSimScale(dt, this.timeScale || 1.0);
       if (this.combat && this.combat.hitstopTimer > 0) {
         this.combat.hitstopTimer = Math.max(0, this.combat.hitstopTimer - dt);
@@ -4784,22 +4824,70 @@ export class GameApp {
           }
         }
         if (this.touchControls) {
-          const touchLook = this.touchControls.consumeLookDelta();
+          const tc = this.touchControls;
+          const mode = this.playerState.inPlane ? 'plane' : (this.playerState.inBoat ? 'boat' : (this.playerState.inVehicle ? 'vehicle' : 'on-foot'));
+          const onFoot = mode === 'on-foot';
+          if (tc.mode !== mode) tc.setMode(mode);
+          const touchLook = tc.consumeLookDelta();
           if (touchLook && (touchLook.dx !== 0 || touchLook.dy !== 0)) {
             this.input.mouseIdleTime = 0;
-            this.input.cameraYaw += this.cameraSettings.yawDelta(touchLook.dx, this.touchControls.pressed.aim);
-            this.input.cameraPitch = clamp(
-              this.input.cameraPitch + this.cameraSettings.pitchDelta(touchLook.dy, this.touchControls.pressed.aim),
-              -0.05,
-              0.58,
-            );
+            this.input.cameraYaw += this.cameraSettings.yawDelta(touchLook.dx, tc.pressed.aim);
+            this.input.cameraPitch = clamp(this.input.cameraPitch + this.cameraSettings.pitchDelta(touchLook.dy, tc.pressed.aim), -0.05, 0.58);
           }
-          if (this.touchControls.pressed.attack && this.combat) {
-            this.combat.attemptAttack();
+          // Hold actions per context
+          if (mode === 'plane') {
+            if (tc.pressed.aim) this.cameraController?.setAiming?.(true);
+          } else if (mode === 'vehicle' || mode === 'boat') {
+            if (tc.pressed.aim) this.cameraController?.setAiming?.(true);
+          } else {
+            if (tc.pressed.attack && this.combat && !this.weaponWheel?.isOpen?.()) this.combat.attemptAttack();
+            if (this.cameraController && tc.pressed.aim) this.cameraController.setAiming(true);
           }
-          if (this.cameraController && this.touchControls.pressed.aim) {
-            this.cameraController.setAiming(true);
+          // One-shot actions
+          const just = (a) => tc.isJustPressed(a);
+          if (just('dodge')) this._touchDodgeHold = 0.35;
+          if (just('jump') && onFoot) this._touchJumpHold = 0.35;
+          if (just('view') && (this.playerState.inVehicle || this.playerState.inBoat || this.playerState.inPlane)) this.toggleCockpitView?.();
+          if (just('vehicle')) this.toggleVehicle();
+          if (just('interact')) {
+            if (this.playerState.inVehicle || this.playerState.inBoat || this.playerState.inPlane) this.cycleRadioStation();
+            else this.interact();
           }
+          if (just('cover')) {
+            if (this.playerState.inVehicle || this.playerState.inBoat) {
+              this.audio.playHorn('stock');
+              this._hornFlashTimer = 0.28;
+              if (this.pedestrianAI) this.pedestrianAI.triggerPanic(this.playerCar.position, { radius: 11, duration: 2.5, cause: 'horn' });
+            } else if (this.combat) {
+              this.combat.toggleCover();
+            }
+          }
+          if (just('cover-long') && (this.playerState.inVehicle || this.playerState.inBoat || this.playerState.inPlane)) {
+            this.headlightsManual = this.headlightsManual === null ? !(this.day < 0.45) : !this.headlightsManual;
+            if (this.carState) this.carState.headlightsOn = Boolean(this.headlightsManual);
+            this.hud.toast(`HEADLIGHTS · ${this.headlightsManual ? 'ON' : 'OFF'}`);
+          }
+          if (just('map') && this.mapSystem) {
+            this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show();
+          }
+          if (just('phone') && this.running && !this.miniGameSystem?.isActive?.()) {
+            if (this.ui.phoneScreen && !this.ui.phoneScreen.classList.contains('hidden')) this.closePhone();
+            else this.openPhone();
+          }
+          if (just('weapon') && this.combat && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane) {
+            this.weaponWheel?.open?.();
+          }
+          if (just('reload') && this.combat) this.combat.reload();
+          if ((just('jump') || just('view')) && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane) {
+            this.toggleCockpitView?.();
+          }
+          if (just('nav-lights') && this.playerState.inPlane) {
+            this.headlightsManual = this.headlightsManual === null ? !(this.day < 0.45) : !this.headlightsManual;
+            this.hud.toast(`NAV LIGHTS · ${this.headlightsManual ? 'ON' : 'OFF'}`);
+          }
+          tc.consumeJustPressed();
+          this._touchDodgeHold = Math.max(0, this._touchDodgeHold - dt);
+          this._touchJumpHold = Math.max(0, this._touchJumpHold - dt);
         }
 
         const { dt: fixedDt, steps } = this.timer.tick(timeMs);
@@ -4815,12 +4903,20 @@ export class GameApp {
           const gx = gp ? gp.moveX : 0;
           const gy = gp ? gp.moveY : 0;
           const nextVirtual = this._nextVirtual;
-          nextVirtual.KeyW = ty < -0.25 || gy < -0.25 || (gp ? gp.throttle > 0.2 : false);
-          nextVirtual.KeyS = ty > 0.25 || gy > 0.25 || (gp ? gp.brake > 0.2 : false);
-          nextVirtual.KeyA = tx < -0.25 || gx < -0.25;
-          nextVirtual.KeyD = tx > 0.25 || gx > 0.25;
-          nextVirtual.ShiftLeft = Boolean(this.touchControls?.pressed?.sprint || gp?.sprint);
-          nextVirtual.Space = Boolean(gp?.jump && !this.playerState.inVehicle);
+          const tcPressed = this.touchControls?.pressed;
+          const sprintHeld = Boolean(this.touchControls?.isSprintHeld?.() ?? tcPressed?.sprint);
+          const inPlane = this.playerState.inPlane;
+          const inVehicle = this.playerState.inVehicle || this.playerState.inBoat;
+          const onFoot = !inPlane && !inVehicle;
+          nextVirtual.KeyW = ty < -0.25 || gy < -0.25 || (gp ? gp.throttle > 0.2 : false) || (inPlane && ty < -0.25) || (inVehicle && tcPressed?.attack);
+          nextVirtual.KeyS = ty > 0.25 || gy > 0.25 || (gp ? gp.brake > 0.2 : false) || (inPlane && ty > 0.25) || (inVehicle && tcPressed?.aim);
+          nextVirtual.KeyA = tx < -0.25 || gx < -0.25 || (inPlane && tx < -0.25);
+          nextVirtual.KeyD = tx > 0.25 || gx > 0.25 || (inPlane && tx > 0.25);
+          nextVirtual.ShiftLeft = Boolean(gp?.sprint) || (inPlane && tcPressed?.attack) || (onFoot && sprintHeld);
+          nextVirtual.Space = Boolean(gp?.jump && !this.playerState.inVehicle) || (inVehicle && sprintHeld) || (inPlane && sprintHeld) || Boolean(this._touchJumpHold > 0);
+          nextVirtual.ControlLeft = Boolean(this._touchDodgeHold > 0) || (inPlane && tcPressed?.aim);
+          nextVirtual.KeyQ = inPlane ? (tx < -0.25 || Boolean(tc.isPressed?.('rudder-left'))) : false;
+          nextVirtual.KeyE = inPlane ? (tx > 0.25 || Boolean(tc.isPressed?.('rudder-right'))) : false;
           for (let vi = 0; vi < VIRTUAL_KEY_LIST.length; vi++) {
             const k = VIRTUAL_KEY_LIST[vi];
             if (nextVirtual[k]) {

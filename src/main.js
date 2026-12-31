@@ -174,6 +174,7 @@ const ui = {
   sliderAimSensitivity: $('slider-aim-sensitivity'),
   settingAimSensitivity: $('setting-aim-sensitivity'),
   toggleCamInvertY: $('toggle-cam-invert-y'),
+  toggleInvertFlightPitch: $('toggle-invert-flight-pitch'),
   sliderCamShake: $('slider-cam-shake'),
   settingCamShake: $('setting-cam-shake'),
   sliderCamVehicleDist: $('slider-cam-vehicle-dist'),

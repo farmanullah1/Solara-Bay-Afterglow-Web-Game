@@ -206,6 +206,13 @@ export class WeaponWheel {
     this.selectIndex(idx);
   }
 
+  /** Cycle the highlighted slice by an offset (used for mouse wheel scrolling). */
+  highlightOffset(offset) {
+    if (!this._slices.length) return;
+    const next = ((this._selectedIndex + offset) % this._slices.length + this._slices.length) % this._slices.length;
+    this.selectIndex(next);
+  }
+
   open() {
     if (this._open) return true;
     if (!this.canOpen()) return false;

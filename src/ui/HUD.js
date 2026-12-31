@@ -555,6 +555,23 @@ export class HUD {
         if (action) kbd.textContent = inputManager.getBindingLabel(action);
       });
     }
+    const pcr = typeof document !== 'undefined' ? document.querySelector('.pause-controls-ref') : null;
+    if (pcr) {
+      const nodes = pcr.querySelectorAll('kbd[data-bind]');
+      nodes.forEach((kbd) => {
+        const action = kbd.dataset.bind;
+        if (!action) return;
+        if (action === 'move_forward') {
+          const w = inputManager.getBindingLabel('move_forward');
+          const a = inputManager.getBindingLabel('move_left');
+          const s = inputManager.getBindingLabel('move_backward');
+          const d = inputManager.getBindingLabel('move_right');
+          kbd.textContent = `${w}/${a}/${s}/${d}`;
+        } else {
+          kbd.textContent = inputManager.getBindingLabel(action);
+        }
+      });
+    }
     if (this.ui.pauseMapButton) {
       this._setText('pmBtn', this.ui.pauseMapButton, `CITY MAP (${inputManager.getBindingLabel('map')})`);
     }

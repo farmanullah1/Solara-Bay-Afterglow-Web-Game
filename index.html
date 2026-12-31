@@ -556,6 +556,32 @@
                   <option value="off">Off</option>
                 </select>
               </div>
+              <div class="setting-row">
+                <span class="setting-label">Left-handed flip</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-left-handed-flip" /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Button opacity</span>
+                <div class="setting-value" id="setting-touch-opacity">100%</div>
+                <input type="range" id="slider-touch-opacity" min="30" max="100" step="5" value="100" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Touch scale</span>
+                <div class="setting-value" id="setting-touch-scale">100%</div>
+                <input type="range" id="slider-touch-scale" min="85" max="125" step="5" value="100" />
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Auto-Sprint Lock</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-auto-sprint-lock" /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Auto-Accelerate (vehicles)</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-auto-accelerate" /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Device Orientation tilt-steering</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-device-orientation-steer" /><span class="toggle-slider"></span></label>
+              </div>
             </div>
             <div class="settings-group" data-settings-tab="controls">
               <div class="group-title">Camera</div>
@@ -572,6 +598,10 @@
               <div class="setting-row">
                 <span class="setting-label">Invert camera Y</span>
                 <label class="toggle-switch"><input type="checkbox" id="toggle-cam-invert-y" /><span class="toggle-slider"></span></label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">Invert flight pitch</span>
+                <label class="toggle-switch"><input type="checkbox" id="toggle-invert-flight-pitch" /><span class="toggle-slider"></span></label>
               </div>
               <div class="setting-row">
                 <span class="setting-label">Camera shake</span>
@@ -802,7 +832,7 @@
             <button id="pause-rescue-button" class="secondary-button" type="button">RESCUE FLIGHT</button>
           </div>
           <div class="pause-controls-ref">
-            <span><kbd>WASD</kbd> MOVE</span><span><kbd>F</kbd> CAR</span><span><kbd>E</kbd> USE</span><span><kbd>O</kbd> VIEW</span><span><kbd>M</kbd> MAP</span><span><kbd>U</kbd> ZEN</span>
+            <span><kbd data-bind="move_forward">WASD</kbd> MOVE</span><span><kbd data-bind="vehicle">F</kbd> CAR</span><span><kbd data-bind="interact">E</kbd> USE</span><span><kbd data-bind="shoulder_swap">O</kbd> VIEW</span><span><kbd data-bind="map">M</kbd> MAP</span><span><kbd data-bind="controls_card">U</kbd> ZEN</span>
           </div>
           <div id="pause-hint" class="pause-hint">Press ESC to return to the streets.</div>
         </div>
@@ -925,23 +955,52 @@
         </div>
       </section>
 
-      <div id="touch-controls" class="touch-controls hidden" aria-label="Mobile touch controls">
+      <div id="touch-controls" class="touch-controls hidden mode-on-foot" aria-label="Mobile touch controls">
         <div id="touch-look-zone" class="touch-look-zone" aria-label="Camera look drag area"></div>
-        <div id="touch-joystick" class="touch-joystick" aria-label="Movement joystick">
+        <div id="touch-joystick" class="touch-joystick" aria-label="Movement / steer / pitch-bank joystick">
           <div id="touch-joystick-knob" class="touch-joystick-knob"></div>
+          <div class="joystick-notch" aria-hidden="true"></div>
         </div>
-        <div class="touch-buttons">
-          <button class="touch-btn" data-touch="aim" type="button">AIM</button>
-          <button class="touch-btn touch-btn-primary" data-touch="attack" type="button">ACT</button>
-          <button class="touch-btn" data-touch="vehicle" type="button">CAR</button>
-          <button class="touch-btn" data-touch="interact" type="button">USE</button>
-          <button class="touch-btn" data-touch="cover" type="button">CVR</button>
-          <button class="touch-btn" data-touch="sprint" type="button">RUN</button>
-          <button class="touch-btn" data-touch="map" type="button">MAP</button>
-          <button class="touch-btn" data-touch="phone" type="button">PHN</button>
-          <button class="touch-btn" data-touch="career" type="button">STY</button>
-          <button class="touch-btn" data-touch="view" type="button">VIEW</button>
-          <button class="touch-btn" data-touch="radio" type="button">FM</button>
+
+        <!-- On-foot / combat arc buttons -->
+        <div class="touch-buttons" data-mode="on-foot" aria-label="On-foot actions">
+          <button class="touch-btn touch-btn-aim" data-touch="aim" type="button" aria-label="Aim / Parry (AIM)">AIM</button>
+          <button class="touch-btn touch-btn-primary touch-btn-attack" data-touch="attack" type="button" aria-label="Fire / Attack (ACT)">ACT</button>
+          <button class="touch-btn touch-btn-jump" data-touch="jump" type="button" aria-label="Jump / Vault / Swim Up (JMP)">JMP</button>
+          <button class="touch-btn touch-btn-cover" data-touch="cover" type="button" aria-label="Crouch / Prone / Cover (CVR)">CVR</button>
+          <button class="touch-btn touch-btn-sprint" data-touch="sprint" type="button" aria-label="Sprint / Dodge Roll (RUN)">RUN</button>
+          <button class="touch-btn touch-btn-weapon" data-touch="weapon" type="button" aria-label="Weapon Wheel (WPN)">WPN</button>
+          <button class="touch-btn touch-btn-vehicle contextual hidden" data-touch="vehicle" type="button" aria-label="Enter Vehicle (CAR)">CAR</button>
+          <button class="touch-btn touch-btn-interact contextual hidden" data-touch="interact" type="button" aria-label="Interact (USE)">USE</button>
+          <button class="touch-btn tiny touch-btn-reload contextual hidden" data-touch="reload" type="button" aria-label="Reload (RLD)">RLD</button>
+        </div>
+
+        <!-- Car / Boat: steer joystick + throttle / brake / drift / horn / radio / view / exit -->
+        <div class="touch-buttons" data-mode="vehicle boat" aria-label="Vehicle actions">
+          <button class="touch-btn touch-btn-primary touch-btn-throttle" data-touch="attack" type="button" aria-label="Throttle / Boost (ACT)">THROTTLE</button>
+          <button class="touch-btn touch-btn-brake" data-touch="aim" type="button" aria-label="Brake / Reverse (AIM)">BRAKE</button>
+          <button class="touch-btn touch-btn-handbrake" data-touch="sprint" type="button" aria-label="Handbrake / Drift (RUN)">DRIFT</button>
+          <button class="touch-btn touch-btn-horn" data-touch="cover" type="button" aria-label="Horn / Headlights (CVR)">HORN</button>
+          <button class="touch-btn touch-btn-radio" data-touch="interact" type="button" aria-label="Radio Cycle (USE)">RADIO</button>
+          <button class="touch-btn touch-btn-view" data-touch="view" type="button" aria-label="Camera Cycle (V)">VIEW</button>
+          <button class="touch-btn touch-btn-exit" data-touch="vehicle" type="button" aria-label="Exit Vehicle (CAR)">EXIT</button>
+        </div>
+
+        <!-- Sunbird plane: pitch/bank joystick + throttle / airbrake / auto-level / rudder / nav / exit -->
+        <div class="touch-buttons" data-mode="plane" aria-label="Plane actions">
+          <button class="touch-btn touch-btn-primary touch-btn-throttle-up" data-touch="attack" type="button" aria-label="Throttle Up (ACT)">THR&#8593;</button>
+          <button class="touch-btn touch-btn-throttle-down" data-touch="aim" type="button" aria-label="Throttle Down / Airbrake (AIM)">THR&#8595;</button>
+          <button class="touch-btn touch-btn-auto-level" data-touch="sprint" type="button" aria-label="Auto-Level Wings (RUN)">LVL</button>
+          <button class="touch-btn touch-btn-rudder-l" data-touch="rudder-left" type="button" aria-label="Rudder Left">RUD&#8592;</button>
+          <button class="touch-btn touch-btn-rudder-r" data-touch="rudder-right" type="button" aria-label="Rudder Right">RUD&#8594;</button>
+          <button class="touch-btn touch-btn-navlights" data-touch="nav-lights" type="button" aria-label="Nav Lights (CVR)">NAV</button>
+          <button class="touch-btn touch-btn-exit" data-touch="vehicle" type="button" aria-label="Exit Plane (CAR)">EXIT</button>
+        </div>
+
+        <!-- Top-right utility pills -->
+        <div class="touch-utils" aria-label="Utility pills">
+          <button class="touch-pill" data-touch="map" type="button" aria-label="City Map (MAP)">MAP</button>
+          <button class="touch-pill" data-touch="phone" type="button" aria-label="Brick Phone (PHN)">PHN</button>
         </div>
       </div>
       <div id="speed-lines-overlay" class="speed-lines-overlay" aria-hidden="true"></div>
