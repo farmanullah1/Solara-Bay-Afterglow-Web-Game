@@ -4,9 +4,8 @@ const SPRINT_LOCK_ANGLE_MIN = -0.78 * Math.PI;
 const SPRINT_LOCK_ANGLE_MAX = -0.22 * Math.PI;
 
 export class TouchControls {
-  constructor(rootEl, handlers = {}) {
+  constructor(rootEl) {
     this.root = rootEl;
-    this.handlers = handlers;
 
     // Context mode: 'on-foot' | 'vehicle' | 'boat' | 'plane' | 'hidden-in-modal'
     this.mode = 'on-foot';

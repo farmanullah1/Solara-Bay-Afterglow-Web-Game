@@ -812,28 +812,7 @@ export class GameApp {
       this._virtualKeys = Object.create(null);
       this._touchDodgeHold = 0;
       this._touchJumpHold = 0;
-      this.touchControls = new TouchControls(this.ui.touchControls, {
-        onVehicle: () => this.toggleVehicle(),
-        onInteract: () => this.interact(),
-        onCover: () => this.combat?.toggleCover?.(),
-        onMap: () => {
-          if (this.mapSystem) this.mapSystem.isVisible() ? this.mapSystem.hide() : this.mapSystem.show();
-        },
-        onPhone: () => {
-          if (this.running && !this.miniGameSystem?.isActive?.()) {
-            if (this.ui.phoneScreen && !this.ui.phoneScreen.classList.contains('hidden')) this.closePhone();
-            else this.openPhone();
-          }
-        },
-        onCareer: () => {
-          if (this.running && !this.photoModeController?.active) {
-            this.careerCloudController?.toggle?.('style');
-          }
-        },
-        onRadio: () => {
-          if (this.running) this.cycleRadioStation();
-        },
-      });
+      this.touchControls = new TouchControls(this.ui.touchControls);
       if (this.focusManager) {
         this.focusManager.onGamepadChange = (ev) => {
           if (this.hud) {
@@ -4881,6 +4860,10 @@ export class GameApp {
           if ((just('jump') || just('view')) && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane) {
             this.toggleCockpitView?.();
           }
+          if (just('radio') && this.running) this.cycleRadioStation();
+          if (just('career') && this.running && !this.photoModeController?.active) {
+            this.careerCloudController?.toggle?.('style');
+          }
           if (just('nav-lights') && this.playerState.inPlane) {
             this.headlightsManual = this.headlightsManual === null ? !(this.day < 0.45) : !this.headlightsManual;
             this.hud.toast(`NAV LIGHTS · ${this.headlightsManual ? 'ON' : 'OFF'}`);
@@ -4914,7 +4897,7 @@ export class GameApp {
           nextVirtual.KeyD = tx > 0.25 || gx > 0.25 || (inPlane && tx > 0.25);
           nextVirtual.ShiftLeft = Boolean(gp?.sprint) || (inPlane && tcPressed?.attack) || (onFoot && sprintHeld);
           nextVirtual.Space = Boolean(gp?.jump && !this.playerState.inVehicle) || (inVehicle && sprintHeld) || (inPlane && sprintHeld) || Boolean(this._touchJumpHold > 0);
-          nextVirtual.ControlLeft = Boolean(this._touchDodgeHold > 0) || (inPlane && tcPressed?.aim);
+          nextVirtual.ControlLeft = (onFoot && this._touchDodgeHold > 0) || (inPlane && tcPressed?.aim);
           nextVirtual.KeyQ = inPlane ? (tx < -0.25 || Boolean(tc.isPressed?.('rudder-left'))) : false;
           nextVirtual.KeyE = inPlane ? (tx > 0.25 || Boolean(tc.isPressed?.('rudder-right'))) : false;
           for (let vi = 0; vi < VIRTUAL_KEY_LIST.length; vi++) {
