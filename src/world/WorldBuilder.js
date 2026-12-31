@@ -31,6 +31,10 @@ import { CoastalLifeAndPolish } from './CoastalLifeAndPolish.js';
 import { WetNightLifeDetails } from './WetNightLifeDetails.js';
 import { LivingCityDetails } from './LivingCityDetails.js';
 import { CoastalBoardwalkLife } from './CoastalBoardwalkLife.js';
+import { CinematicPassDetails } from './CinematicPassDetails.js';
+import { applyInteriorParallaxHook, sampleUnifiedWind } from '../engine/CinematicShaders.js';
+
+const _unifiedWindScratch = { x: 0.86, z: 0.5, strength: 1.0, gust: 1.0 };
 
 const WORLD_SIZE = 252;
 const ROAD_GAP = 30;
@@ -583,6 +587,8 @@ function addBuildings(worldGroup, neonCollector) {
     vertexColors: true,
   });
   const litWindowMat = new THREE.MeshStandardMaterial({ map: windowTexLit, emissive: 0xffd29b, emissiveIntensity: 0.68 });
+  const interiorParallaxUniforms = applyInteriorParallaxHook(litWindowMat);
+  worldGroup.userData.interiorParallaxUniforms = interiorParallaxUniforms;
   const darkWindowMat = new THREE.MeshStandardMaterial({ map: windowTex, emissive: 0x050a10, emissiveIntensity: 0.2 });
   const windowFrameMat = mat(0x202935, 0.58, 0.22);
 
@@ -1541,6 +1547,8 @@ export class WorldBuilder {
     this.worldGroup.userData.livingCityDetails = this.livingCityDetails;
     this.coastalBoardwalkLife = new CoastalBoardwalkLife(this.worldGroup);
     this.worldGroup.userData.coastalBoardwalkLife = this.coastalBoardwalkLife;
+    this.cinematicPassDetails = new CinematicPassDetails(this.worldGroup);
+    this.worldGroup.userData.cinematicPassDetails = this.cinematicPassDetails;
 
     // Genuine THREE.LOD hero environment structures (LOD0 detail / LOD1 mid / LOD2 simplified impostor)
     const heroSpecs = [
@@ -1685,6 +1693,7 @@ export class WorldBuilder {
     this.wetNightLifeDetails?.setQuality(normalized);
     this.livingCityDetails?.setQuality(normalized);
     this.coastalBoardwalkLife?.setQuality(normalized);
+    this.cinematicPassDetails?.setQuality(normalized);
   }
 
   updateAtmosphereVisuals(timeSec = 0, dayFactor = 0.5, wetness = 0, overcast = 0, moodCfg = null) {
@@ -1695,11 +1704,19 @@ export class WorldBuilder {
     const duskWeight = Math.max(0, Math.min(1, (0.62 - dayFactor) / 0.42));
     const reducedMotion = Boolean(moodCfg?.reducedMotion);
 
-    // 1. GPU wind sway on palm fronds (stronger during storms)
+    // 1. Unified GPU wind sway on palm fronds, grass & Bayou mist wisps (zero allocations)
+    const wind = sampleUnifiedWind(t, overcast, wetness, _unifiedWindScratch);
     if (ud.palmWindUniforms) {
       const tierMult = tier === 'low' ? 0.45 : (tier === 'high' ? 1.15 : 0.85);
       ud.palmWindUniforms.uWindTime.value = t;
-      ud.palmWindUniforms.uWindStrength.value = (1.0 + overcast * 0.65 + wetness * 0.25) * tierMult;
+      ud.palmWindUniforms.uWindStrength.value = wind.strength * tierMult;
+    }
+    if (ud.interiorParallaxUniforms) {
+      ud.interiorParallaxUniforms.uParallaxNight.value = duskWeight;
+      ud.interiorParallaxUniforms.uParallaxTime.value = t;
+    }
+    if (this.cinematicPassDetails) {
+      this.cinematicPassDetails.update(0.016, { dayFactor, overcast, wetness });
     }
 
     // 2. Volumetric dusk/night street lamp cones (hidden in daytime or Low preset)
@@ -1892,6 +1909,7 @@ export class WorldBuilder {
   getWetNightLifeDetails() { return this.wetNightLifeDetails || null; }
   getLivingCityDetails() { return this.livingCityDetails || null; }
   getCoastalBoardwalkLife() { return this.coastalBoardwalkLife || null; }
+  getCinematicPassDetails() { return this.cinematicPassDetails || null; }
   getWaterUniforms() { return this.worldGroup.userData && this.worldGroup.userData.waterUniforms; }
   getStreetlightLights() { return this.worldGroup.userData && this.worldGroup.userData.streetlightLights; }
   getTrafficLights() { return this.worldGroup.userData && this.worldGroup.userData.trafficLights; }
@@ -1937,6 +1955,8 @@ export class WorldBuilder {
     this.livingCityDetails = null;
     this.coastalBoardwalkLife?.dispose?.();
     this.coastalBoardwalkLife = null;
+    this.cinematicPassDetails?.dispose?.();
+    this.cinematicPassDetails = null;
     disposeObject3DResources(this.worldGroup);
   }
 }

@@ -44,6 +44,8 @@ export const DISCOVERABLE_LOCATIONS = [
   { id: 'landmark.sunset-club', name: 'Sunset Strip Club', kind: 'landmark', district: 'OLD LANTERN', reward: 150, x: -30, z: -60 },
   { id: 'landmark.tech-hub', name: 'Mirage Tech Hub', kind: 'landmark', district: 'GLASSLINE', reward: 150, x: 92, z: -76 },
   { id: 'landmark.pelican-sandbar', name: 'Pelican Sandbar Beacon', kind: 'landmark', district: 'CORAL KEYS', reward: 200, x: -196, z: 36 },
+  { id: 'landmark.coral-diner', name: 'Coral Star 1985 Diner', kind: 'landmark', district: 'OLD LANTERN', reward: 125, x: -22, z: -34 },
+  { id: 'landmark.mirage-helipad', name: 'Mirage Tower Helipad', kind: 'landmark', district: 'GLASSLINE', reward: 175, x: 42, z: -14 },
 ];
 
 export class MapSystem {
@@ -948,6 +950,42 @@ export class MapSystem {
         ctx.font = `10px 'DM Mono',monospace`;
         ctx.textAlign = 'center';
         ctx.fillText('EVENT', ex, ey - 10 * scale);
+      }
+
+      // Live Pink-Slip Duel gate pin
+      const duelWp = this.app?.pinkSlipSystem?.getWaypoint?.();
+      if (duelWp) {
+        const dx = toScreenX(duelWp.x);
+        const dy = toScreenY(duelWp.z);
+        ctx.fillStyle = '#ff3fa4';
+        ctx.beginPath();
+        ctx.arc(dx, dy, 6.2 * scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5 * scale;
+        ctx.stroke();
+        ctx.fillStyle = '#ff85c2';
+        ctx.font = `10px 'DM Mono',monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText('DUEL', dx, dy - 10 * scale);
+      }
+
+      // Live Coast Guard Rescue flare / helipad drop pin
+      const rescueWp = this.app?.coastGuardSystem?.getWaypoint?.();
+      if (rescueWp?.position) {
+        const rx = toScreenX(rescueWp.position.x);
+        const ry = toScreenY(rescueWp.position.z);
+        ctx.fillStyle = rescueWp.id === 'helipad.mirage-tower' ? '#fde047' : '#f97316';
+        ctx.beginPath();
+        ctx.arc(rx, ry, 6.4 * scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5 * scale;
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.font = `10px 'DM Mono',monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText(rescueWp.id === 'helipad.mirage-tower' ? 'HELIPAD' : 'RESCUE', rx, ry - 10 * scale);
       }
     }
 

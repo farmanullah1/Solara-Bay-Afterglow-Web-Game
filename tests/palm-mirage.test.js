@@ -4004,6 +4004,128 @@ test('Round 24 polish & deep wiring: Economy grantVehicle, Coral Star Diner inte
   assert.equal(fakeUi.missionCount.textContent, 'PINK-SLIP DUEL · 20 SEC LEFT');
 });
 
+test('Round 25 wave: production SW shell caching, SW registration, MapSystem diner/helipad landmarks & live duel/rescue pins, and PhoneController records/duels/rescue hub', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { DISCOVERABLE_LOCATIONS } = await import('../src/ui/map/MapSystem.js');
+
+  // 1. Service Worker uses production-safe shell assets & cache lifecycle
+  const swSrc = fs.readFileSync(path.resolve('public/sw.js'), 'utf8');
+  assert.ok(!swSrc.includes('/src/main.js'), 'SW must not precache dev path /src/main.js');
+  assert.ok(!swSrc.includes('/src/style.css'), 'SW must not precache dev path /src/style.css');
+  for (const tok of ["'/manifest.json'", 'skipWaiting', 'clients.claim', "addEventListener('activate'"]) {
+    assert.ok(swSrc.includes(tok), `Missing SW token: ${tok}`);
+  }
+  const mainSrc = fs.readFileSync(path.resolve('src/main.js'), 'utf8');
+  assert.ok(mainSrc.includes("serviceWorker.register('/sw.js')"));
+  assert.ok(mainSrc.includes('import.meta.env?.PROD'));
+
+  // 2. MapSystem discoverable Round 24 landmarks & live duel/rescue pins
+  assert.ok(DISCOVERABLE_LOCATIONS.some((l) => l.id === 'landmark.coral-diner' && l.x === -22 && l.z === -34));
+  assert.ok(DISCOVERABLE_LOCATIONS.some((l) => l.id === 'landmark.mirage-helipad' && l.x === 42 && l.z === -14));
+  const mapSrc = fs.readFileSync(path.resolve('src/ui/map/MapSystem.js'), 'utf8');
+  for (const tok of ['this.app?.pinkSlipSystem?.getWaypoint?.()', "fillText('DUEL'", 'this.app?.coastGuardSystem?.getWaypoint?.()', "'HELIPAD' : 'RESCUE'"]) {
+    assert.ok(mapSrc.includes(tok), `Missing MapSystem token: ${tok}`);
+  }
+
+  // 3. PhoneController accurate arcade records + safe DOM + duels & rescue dispatch
+  const phoneSrc = fs.readFileSync(path.resolve('src/app/PhoneController.js'), 'utf8');
+  for (const tok of [
+    "mg.id === 'dice-85'",
+    "mg.id === 'ring-toss-85'",
+    "mg.id === 'claw-catch-85'",
+    'recs.clawGrabs',
+    'Pink-Slip Street Duels',
+    'Coast Guard Air Rescue',
+    'app.pinkSlipSystem.startDuel',
+    'app.startCoastGuardRescue?.()',
+  ]) {
+    assert.ok(phoneSrc.includes(tok), `Missing PhoneController token: ${tok}`);
+  }
+});
+
+test('Round 26 cinematic quality pass: PBR bark/terrazzo/brushed-metal/corrugated maps, interior parallax hook, unified wind, instanced grass, Bayou height fog, skyline horizon ring, and DayNight/PostProcessor calibration', async () => {
+  const {
+    createPalmBarkTextures,
+    createTerrazzoTextures,
+    createBrushedMetalTextures,
+    createCorrugatedSteelNormal,
+    createSkyDome,
+  } = await import('../src/engine/ProceduralTextures.js');
+  const {
+    sampleUnifiedWind,
+    applyInteriorParallaxHook,
+    createInteriorParallaxMaterial,
+    createBayouHeightFogMaterial,
+  } = await import('../src/engine/CinematicShaders.js');
+  const { CinematicPassDetails } = await import('../src/world/CinematicPassDetails.js');
+  const { WorldBuilder } = await import('../src/world/WorldBuilder.js');
+  const { KodakGradeShader } = await import('../src/engine/PostProcessor.js');
+  const THREE = await import('three');
+
+  // 1. Offline procedural PBR texture maps (sRGB albedo + linear data maps)
+  const bark = createPalmBarkTextures(32);
+  assert.equal(bark.map.colorSpace, THREE.SRGBColorSpace);
+  assert.equal(bark.roughnessMap.colorSpace, THREE.NoColorSpace);
+  assert.equal(bark.normalMap.colorSpace, THREE.NoColorSpace);
+  const terrazzo = createTerrazzoTextures(32);
+  assert.equal(terrazzo.map.colorSpace, THREE.SRGBColorSpace);
+  assert.equal(terrazzo.roughnessMap.colorSpace, THREE.NoColorSpace);
+  const metal = createBrushedMetalTextures(32);
+  assert.equal(metal.map.colorSpace, THREE.SRGBColorSpace);
+  assert.equal(metal.roughnessMap.colorSpace, THREE.NoColorSpace);
+  const corr = createCorrugatedSteelNormal(32);
+  assert.equal(corr.colorSpace, THREE.NoColorSpace);
+
+  // 2. Sky dome includes Rayleigh horizon scatter & self-shadowed clouds
+  const sky = createSkyDome();
+  assert.ok(sky.mesh.material.fragmentShader.includes('selfShadow'));
+  assert.ok(sky.mesh.material.fragmentShader.includes('Rayleigh'));
+  sky.mesh.geometry.dispose();
+  sky.mesh.material.dispose();
+
+  // 3. Unified wind vector (zero-allocation out buffer support)
+  const windOut = { x: 0, z: 0, strength: 0, gust: 0 };
+  const wDry = sampleUnifiedWind(2.5, 0, 0, windOut);
+  assert.equal(wDry, windOut);
+  const baseStrength = wDry.strength;
+  const wStorm = sampleUnifiedWind(2.5, 0.9, 0.8);
+  assert.ok(wStorm.strength > baseStrength);
+
+  // 4. Interior parallax mapping & Bayou height fog shaders
+  const testMat = new THREE.MeshStandardMaterial();
+  const hookUniforms = applyInteriorParallaxHook(testMat);
+  assert.ok(hookUniforms.uParallaxNight && hookUniforms.uParallaxTime);
+  assert.equal(testMat.customProgramCacheKey(), 'interior-parallax-room-v1');
+  testMat.dispose();
+  const parallaxHero = createInteriorParallaxMaterial();
+  assert.ok(parallaxHero.fragmentShader.includes('interiorUv'));
+  parallaxHero.dispose();
+  const bayouFogMat = createBayouHeightFogMaterial();
+  assert.ok(bayouFogMat.fragmentShader.includes('uSunBacklight'));
+  bayouFogMat.dispose();
+
+  // 5. CinematicPassDetails grass, height fog, horizon ring, quality tiers, update & dispose
+  const cine = new CinematicPassDetails(null);
+  assert.ok(cine._grassMesh && cine._grassMesh.count > 200);
+  assert.equal(cine._fogMats.length, 4);
+  cine.setQuality('low');
+  assert.equal(cine._grassGroup.visible, false);
+  assert.equal(cine._fogGroup.visible, false);
+  assert.equal(cine._horizonGroup.visible, true);
+  cine.setQuality('high');
+  assert.equal(cine._grassGroup.visible, true);
+  assert.equal(cine._fogGroup.visible, true);
+  const updWind = cine.update(0.1, { dayFactor: 0.35, overcast: 0.2, wetness: 0.3 });
+  assert.ok(Number.isFinite(updWind.strength) && updWind.strength > 0);
+  cine.dispose();
+
+  // 6. WorldBuilder & KodakGradeShader contracts
+  assert.equal(typeof WorldBuilder.prototype.getCinematicPassDetails, 'function');
+  assert.equal(KodakGradeShader.uniforms.uShadowTint.value.getHex(), 0x11243a);
+  assert.equal(KodakGradeShader.uniforms.uHighlightTint.value.getHex(), 0xffc994);
+});
+
 
 
 

@@ -13,9 +13,9 @@ const KEYFRAMES = [
   { h: 5,  horizon: 0x392b4f, mid: 0x1e2040, zenith: 0x091024, sun: 0xff8d6e, sunInt: 0.45, moonInt: 0.42, hemiSky: 0x5c4f7a, hemiGnd: 0x161d2b, hemiInt: 0.78, exp: 1.15 },
   { h: 7,  horizon: 0xff9f7a, mid: 0x9b6b8d, zenith: 0x264882, sun: 0xffb384, sunInt: 2.10, moonInt: 0.08, hemiSky: 0xffcdb2, hemiGnd: 0x253244, hemiInt: 1.25, exp: 1.12 },
   { h: 12, horizon: 0x9cd2ec, mid: 0x599ad4, zenith: 0x1d5aa8, sun: 0xfff3de, sunInt: 3.35, moonInt: 0.00, hemiSky: 0xcbe8ff, hemiGnd: 0x384654, hemiInt: 1.65, exp: 1.06 },
-  { h: 17, horizon: 0xf7b28b, mid: 0x7a6ca3, zenith: 0x1f407a, sun: 0xffcb96, sunInt: 2.95, moonInt: 0.02, hemiSky: 0xffdcc2, hemiGnd: 0x293748, hemiInt: 1.52, exp: 1.12 },
-  { h: 19.7, horizon: 0xf5957b, mid: 0x6f437e, zenith: 0x132652, sun: 0xffa675, sunInt: 2.05, moonInt: 0.22, hemiSky: 0xffc8ad, hemiGnd: 0x1d293b, hemiInt: 1.18, exp: 1.12 },
-  { h: 21.5, horizon: 0x261d42, mid: 0x151836, zenith: 0x070d1f, sun: 0x8d63a8, sunInt: 0.40, moonInt: 0.65, hemiSky: 0x455382, hemiGnd: 0x121926, hemiInt: 0.70, exp: 1.17 },
+  { h: 17, horizon: 0xf9a97c, mid: 0x775c9d, zenith: 0x1a3873, sun: 0xffbf86, sunInt: 3.05, moonInt: 0.02, hemiSky: 0xffd2b3, hemiGnd: 0x1e3044, hemiInt: 1.48, exp: 1.12 },
+  { h: 19.7, horizon: 0xf78c72, mid: 0x6b3d80, zenith: 0x10234d, sun: 0xff9b68, sunInt: 2.15, moonInt: 0.22, hemiSky: 0xffc0a1, hemiGnd: 0x17283d, hemiInt: 1.15, exp: 1.13 },
+  { h: 21.5, horizon: 0x241c44, mid: 0x14193a, zenith: 0x060d20, sun: 0x8d63a8, sunInt: 0.42, moonInt: 0.68, hemiSky: 0x42568a, hemiGnd: 0x0f1a2b, hemiInt: 0.72, exp: 1.18 },
   { h: 24, horizon: 0x161b33, mid: 0x0d142b, zenith: 0x050916, sun: 0x6b88c9, sunInt: 0.25, moonInt: 0.72, hemiSky: 0x3b4d78, hemiGnd: 0x101824, hemiInt: 0.62, exp: 1.18 },
 ];
 
@@ -266,6 +266,14 @@ export class DayNightSystem {
     }
     if (worldBuilder && worldBuilder.updateAtmosphereVisuals) {
       worldBuilder.updateAtmosphereVisuals(totalTime, this.dayFactor, this.wetness, this.overcast, moodCfg);
+    }
+    const cineDetails = worldBuilder?.getCinematicPassDetails?.();
+    if (cineDetails) {
+      if (cineDetails._skylineMat) cineDetails._skylineMat.color.copy(this.fogColor).multiplyScalar(0.62);
+      if (cineDetails._oceanSkirtMat) cineDetails._oceanSkirtMat.color.copy(this.fogColor).multiplyScalar(0.45);
+      for (let i = 0; i < cineDetails._fogMats.length; i++) {
+        cineDetails._fogMats[i].mat.uniforms.uSunColor.value.copy(this.sunColor);
+      }
     }
 
     if (rendererWrapper) {

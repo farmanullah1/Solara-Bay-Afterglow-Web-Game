@@ -731,17 +731,27 @@ export class PhoneController {
       for (const mg of Object.values(MINIGAME_DEFS)) {
         const row = document.createElement('div');
         row.className = 'shop-item';
-        const bestStr = mg.id === 'arcade'
-          ? `Best ${recs.arcadeHighScore || 0} pts`
-          : (mg.id === 'shooting-range'
-            ? `Best ${recs.rangeBestScore || 0} pts`
-            : (mg.id === 'blackjack'
-              ? `P/L ${(recs.blackjackProfit || 0) >= 0 ? '+' : ''}$${recs.blackjackProfit || 0}`
-              : (recs.rcBestTime ? `Best ${recs.rcBestTime}s` : 'No record')));
-        const descText = mg.id === 'blackjack'
-          ? `Stakes $50–$300 · 3:2 Payout · ${bestStr}`
+        let bestStr = 'No record';
+        if (mg.id === 'arcade') bestStr = `Best ${recs.arcadeHighScore || 0} pts`;
+        else if (mg.id === 'shooting-range') bestStr = `Best ${recs.rangeBestScore || 0} pts`;
+        else if (mg.id === 'blackjack') bestStr = `P/L ${(recs.blackjackProfit || 0) >= 0 ? '+' : ''}$${recs.blackjackProfit || 0}`;
+        else if (mg.id === 'dice-85') bestStr = `P/L ${(recs.diceProfit || 0) >= 0 ? '+' : ''}$${recs.diceProfit || 0}`;
+        else if (mg.id === 'ring-toss-85') bestStr = `Tickets ${recs.tickets || 0}`;
+        else if (mg.id === 'claw-catch-85') bestStr = `Grabs ${recs.clawGrabs || 0} · Tickets ${recs.tickets || 0}`;
+        else bestStr = recs.rcBestTime ? `Best ${recs.rcBestTime}s` : 'No record';
+        const descText = (mg.id === 'blackjack' || mg.id === 'dice-85')
+          ? `Table Stakes · ${bestStr}`
           : `Entry $${mg.cost} · Prize ~$${mg.baseReward} · ${bestStr}`;
-        row.innerHTML = `<div class="shop-item-info"><span class="shop-item-name">${mg.title}</span><span class="shop-item-desc">${descText}</span></div>`;
+        const info = document.createElement('div');
+        info.className = 'shop-item-info';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'shop-item-name';
+        nameEl.textContent = mg.title;
+        const descEl = document.createElement('span');
+        descEl.className = 'shop-item-desc';
+        descEl.textContent = descText;
+        info.append(nameEl, descEl);
+        row.appendChild(info);
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'shop-btn';
@@ -750,6 +760,79 @@ export class PhoneController {
         btn.addEventListener('click', () => {
           this.close();
           app.miniGameSystem?.start?.(mg.id);
+        });
+        row.appendChild(btn);
+        container.appendChild(row);
+      }
+
+      if (app.pinkSlipSystem?.getRivals) {
+        const psTitle = document.createElement('div');
+        psTitle.className = 'group-title';
+        psTitle.style.marginTop = '12px';
+        psTitle.textContent = 'Pink-Slip Street Duels';
+        container.appendChild(psTitle);
+        for (const rival of app.pinkSlipSystem.getRivals()) {
+          const row = document.createElement('div');
+          row.className = 'shop-item';
+          const info = document.createElement('div');
+          info.className = 'shop-item-info';
+          const nameEl = document.createElement('span');
+          nameEl.className = 'shop-item-name';
+          nameEl.textContent = `${rival.rivalName} · ${rival.title}`;
+          const fee = app.pinkSlipSystem.hardMode ? Math.round(rival.entryFee * 1.4) : rival.entryFee;
+          const descEl = document.createElement('span');
+          descEl.className = 'shop-item-desc';
+          descEl.textContent = rival.carUnlocked
+            ? `WON · ${rival.rewardVehicleName} in Garage · Rematch $${fee}`
+            : `Fee $${fee} · Trophy Car: ${rival.rewardVehicleName}`;
+          info.append(nameEl, descEl);
+          row.appendChild(info);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'shop-btn';
+          btn.textContent = rival.beaten ? 'REMATCH' : 'RACE';
+          btn.disabled = Boolean(app.pinkSlipSystem.activeDuel) || cash < fee;
+          btn.addEventListener('click', () => {
+            this.close();
+            const res = app.pinkSlipSystem.startDuel(rival.id, app.economy);
+            if (res?.ok) {
+              app.hud?.toast?.(`PINK-SLIP VS ${rival.rivalName.toUpperCase()} · WIN ${rival.rewardVehicleName.toUpperCase()}!`);
+            }
+          });
+          row.appendChild(btn);
+          container.appendChild(row);
+        }
+      }
+
+      if (app.coastGuardSystem) {
+        const cgTitle = document.createElement('div');
+        cgTitle.className = 'group-title';
+        cgTitle.style.marginTop = '12px';
+        cgTitle.textContent = 'Coast Guard Air Rescue';
+        container.appendChild(cgTitle);
+        const row = document.createElement('div');
+        row.className = 'shop-item';
+        const info = document.createElement('div');
+        info.className = 'shop-item-info';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'shop-item-name';
+        nameEl.textContent = 'Offshore Distress Dispatch';
+        const bestText = app.coastGuardSystem.bestTimeSec !== null
+          ? `Best ${app.coastGuardSystem.bestTimeSec}s`
+          : 'Hover to hoist, drop at Mirage Tower Helipad';
+        const descEl = document.createElement('span');
+        descEl.className = 'shop-item-desc';
+        descEl.textContent = `Rescued ${app.coastGuardSystem.rescuedTotal || 0} · ${bestText}`;
+        info.append(nameEl, descEl);
+        row.appendChild(info);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'shop-btn';
+        btn.textContent = app.coastGuardSystem.activeMission ? 'ACTIVE' : 'DISPATCH';
+        btn.disabled = Boolean(app.coastGuardSystem.activeMission);
+        btn.addEventListener('click', () => {
+          this.close();
+          app.startCoastGuardRescue?.();
         });
         row.appendChild(btn);
         container.appendChild(row);

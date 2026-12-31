@@ -427,11 +427,14 @@ export function createSkyDome() {
           float horizonFade = smoothstep(0.025, 0.22, d.y) * smoothstep(0.98, 0.45, d.y);
           float cloudAlpha = density * horizonFade * mix(0.68, 0.86, uOvercast);
 
-          vec3 cloudShadow = mix(uMidColor * 0.65, uZenithColor * 0.72, 0.45);
-          vec3 cloudLit = mix(uHorizonColor * 1.15, vec3(1.0, 0.96, 0.92), uDay * 0.65);
-          float sunEdge = pow(sunAmt, 4.0) * (1.0 - uOvercast * 0.75);
-          vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(0.32 + c2 * 0.5 + sunEdge * 0.65, 0.0, 1.0));
-          cloudCol += uSunColor * sunEdge * (1.0 - density * 0.45) * 0.52 * sunVis;
+          vec3 cloudShadow = mix(uMidColor * 0.56, uZenithColor * 0.62, 0.52);
+          vec3 cloudLit = mix(uHorizonColor * 1.18, vec3(1.0, 0.96, 0.90), uDay * 0.68);
+          float sunEdge = pow(sunAmt, 4.0) * (1.0 - uOvercast * 0.72);
+          float selfShadow = clamp(1.0 - c1 * 0.55 + c2 * 0.38, 0.15, 1.0);
+          vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(0.28 + selfShadow * 0.52 + sunEdge * 0.68, 0.0, 1.0));
+          cloudCol += uSunColor * sunEdge * (1.0 - density * 0.42) * 0.58 * sunVis;
+          // Rayleigh amber/peach forward scatter hugging the low sun horizon
+          col += uHorizonColor * pow(sunAmt, 6.0) * (1.0 - h) * 0.16 * (1.0 - uOvercast * 0.75);
           col = mix(col, cloudCol, cloudAlpha);
         }
 
@@ -458,4 +461,154 @@ export function createSkyDome() {
   mesh.frustumCulled = false;
   mesh.renderOrder = -10;
   return { mesh, uniforms };
+}
+
+/**
+ * Tileable ringed palm bark PBR maps (albedo sRGB + linear normal/roughness).
+ * Headless-safe (pure DataTexture generation, zero DOM/CDN dependencies).
+ */
+export function createPalmBarkTextures(size = 128) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  const normal = new Uint8Array(size * size * 4);
+  const tau = Math.PI * 2;
+  for (let y = 0; y < size; y++) {
+    const v = (y / size) * tau;
+    const ring = Math.sin(v * 9) * 0.5 + 0.5;
+    const groove = Math.pow(ring, 2.2);
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * tau;
+      const fiber = Math.sin(u * 14 + Math.sin(v * 3) * 0.8) * 0.5 + 0.5;
+      const wear = Math.sin(u * 5 - v * 2) * 0.5 + 0.5;
+      const lum = 0.42 + groove * 0.28 + fiber * 0.16 + wear * 0.1;
+      const idx = (y * size + x) * 4;
+      albedo[idx] = Math.min(255, Math.round(138 * lum));
+      albedo[idx + 1] = Math.min(255, Math.round(104 * lum));
+      albedo[idx + 2] = Math.min(255, Math.round(78 * lum));
+      albedo[idx + 3] = 255;
+
+      const rv = Math.min(255, Math.round((0.76 + (1 - groove) * 0.18 + fiber * 0.05) * 255));
+      rough[idx] = rv; rough[idx + 1] = rv; rough[idx + 2] = rv; rough[idx + 3] = 255;
+
+      const nx = Math.max(-1, Math.min(1, Math.cos(u * 14) * 0.28));
+      const ny = Math.max(-1, Math.min(1, Math.cos(v * 9) * 0.52));
+      const nz = Math.sqrt(Math.max(0.08, 1 - nx * nx - ny * ny));
+      normal[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      normal[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      normal[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      normal[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.needsUpdate = true;
+
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.needsUpdate = true;
+
+  const normalMap = registerManagedTexture(new THREE.DataTexture(normal, size, size, THREE.RGBAFormat));
+  normalMap.colorSpace = THREE.NoColorSpace;
+  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.needsUpdate = true;
+
+  return { map, roughnessMap, normalMap };
+}
+
+/**
+ * Tileable 1985 Miami terrazzo floor mosaic (warm cream matrix + pastel teal/coral/gold chips).
+ */
+export function createTerrazzoTextures(size = 128) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  const hash = (a, b) => {
+    const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      const gx = Math.floor(x / 6);
+      const gy = Math.floor(y / 6);
+      const h = hash(gx, gy);
+      const lx = (x % 6) - 2.5;
+      const ly = (y % 6) - 2.5;
+      const dist = Math.hypot(lx, ly);
+      let r = 224; let g = 216; let b = 204; let rv = 0.28;
+      if (h > 0.62 && dist < 1.9) {
+        if (h > 0.88) { r = 236; g = 104; b = 148; rv = 0.16; }
+        else if (h > 0.76) { r = 82; g = 196; b = 186; rv = 0.15; }
+        else { r = 232; g = 186; b = 120; rv = 0.20; }
+      }
+      albedo[idx] = r; albedo[idx + 1] = g; albedo[idx + 2] = b; albedo[idx + 3] = 255;
+      const ri = Math.round(rv * 255);
+      rough[idx] = ri; rough[idx + 1] = ri; rough[idx + 2] = ri; rough[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.needsUpdate = true;
+  return { map, roughnessMap };
+}
+
+/**
+ * Tileable anisotropic brushed chrome/steel map for bumpers, trim, and weapon slides.
+ */
+export function createBrushedMetalTextures(size = 128) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const streak = Math.sin(y * 1.9) * 0.5 + Math.sin(y * 6.3) * 0.35 + 0.5;
+    for (let x = 0; x < size; x++) {
+      const micro = Math.sin(x * 0.15 + y * 4.1) * 0.08;
+      const v = Math.max(0.6, Math.min(1.0, 0.78 + streak * 0.14 + micro));
+      const idx = (y * size + x) * 4;
+      const c = Math.round(v * 235);
+      albedo[idx] = c; albedo[idx + 1] = Math.min(255, c + 4); albedo[idx + 2] = Math.min(255, c + 9); albedo[idx + 3] = 255;
+      const rv = Math.round(Math.max(0.12, Math.min(0.42, 0.18 + (1 - streak) * 0.16)) * 255);
+      rough[idx] = rv; rough[idx + 1] = rv; rough[idx + 2] = rv; rough[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.needsUpdate = true;
+  return { map, roughnessMap };
+}
+
+/**
+ * Tileable linear normal map for breakwater corrugated steel shipping containers.
+ */
+export function createCorrugatedSteelNormal(size = 128) {
+  const data = new Uint8Array(size * size * 4);
+  const tau = Math.PI * 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * tau;
+      const nx = Math.max(-1, Math.min(1, Math.cos(u * 12) * 0.72));
+      const ny = Math.max(-1, Math.min(1, Math.sin((y / size) * tau * 4) * 0.04));
+      const nz = Math.sqrt(Math.max(0.12, 1 - nx * nx - ny * ny));
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = registerManagedTexture(new THREE.DataTexture(data, size, size, THREE.RGBAFormat));
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
 }

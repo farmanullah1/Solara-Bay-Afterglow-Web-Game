@@ -305,3 +305,9 @@ window.__solaraDialogue = dialogue;
 window.__solaraMap = mapSystem;
 window.__solaraSettings = settings;
 window.__solaraSubtitles = subtitleOverlay;
+
+if (import.meta.env?.PROD && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
