@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../engine/Time.js';
 import { CORAL_KEY_ISLANDS } from '../world/DistrictRegistry.js';
+import { WORLD_BOUNDS } from '../data/world-bounds.js';
 
 export function makeBoat(color = 0xf2f4f8, accentColor = 0xff4f79) {
   const group = new THREE.Group();
@@ -193,6 +194,9 @@ export function applyBoatStyle(mesh, style = {}) {
   return true;
 }
 
+const _boatFwd = new THREE.Vector3();
+const _boatNext = new THREE.Vector3();
+
 export class BoatController {
   constructor(mesh, worldBuilder = null) {
     this.mesh = mesh;
@@ -202,51 +206,61 @@ export class BoatController {
       yaw: 0,
       steer: 0,
       maxSpeed: 32,
+      throttleRamp: 0,
       active: false,
     };
     this.waterBounds = { minX: -242, maxX: -129, minZ: -124, maxZ: 124 };
   }
 
   update(dt, input, totalTime = 0) {
+    const safeDt = clamp(dt || 1 / 60, 0.0005, 0.05);
     const bob = Math.sin(totalTime * 2.1 + this.mesh.position.z * 0.2) * 0.08;
     if (!this.state.active) {
-      this.state.velocity = lerp(this.state.velocity, 0, clamp(dt * 1.4, 0, 1));
+      this.state.velocity = lerp(this.state.velocity, 0, clamp(safeDt * 1.4, 0, 1));
+      this.state.throttleRamp = lerp(this.state.throttleRamp || 0, 0, clamp(safeDt * 2.8, 0, 1));
+      // Allow empty boat to coast briefly along heading via real drag
+      if (Math.abs(this.state.velocity) > 0.05) {
+        _boatFwd.set(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
+        this.mesh.position.x = clamp(this.mesh.position.x + _boatFwd.x * this.state.velocity * safeDt, this.waterBounds.minX, this.waterBounds.maxX);
+        this.mesh.position.z = clamp(this.mesh.position.z + _boatFwd.z * this.state.velocity * safeDt, this.waterBounds.minZ, this.waterBounds.maxZ);
+      }
       this.mesh.position.y = -0.22 + bob;
-      this.mesh.rotation.z = lerp(this.mesh.rotation.z, Math.sin(totalTime * 1.3) * 0.025, clamp(dt * 3, 0, 1));
-      this.mesh.rotation.x = lerp(this.mesh.rotation.x, 0, clamp(dt * 3, 0, 1));
+      this.mesh.rotation.z = lerp(this.mesh.rotation.z, Math.sin(totalTime * 1.3) * 0.025, clamp(safeDt * 3, 0, 1));
+      this.mesh.rotation.x = lerp(this.mesh.rotation.x, 0, clamp(safeDt * 3, 0, 1));
       return;
     }
 
     const throttle = (input.throttleHeld() ? 1 : 0) - (input.reverseHeld() ? 0.55 : 0);
     const steerInput = input.steerInput();
+    this.state.throttleRamp = lerp(this.state.throttleRamp || 0, Math.abs(throttle) > 0 ? 1 : 0.25, clamp(safeDt * 3.8, 0, 1));
 
     if (throttle !== 0) {
-      this.state.velocity += throttle * 16.5 * dt;
+      this.state.velocity += throttle * 16.5 * (0.45 + 0.55 * this.state.throttleRamp) * safeDt;
     } else {
       // Water drag
-      this.state.velocity = lerp(this.state.velocity, 0, clamp(dt * 0.95, 0, 1));
+      this.state.velocity = lerp(this.state.velocity, 0, clamp(safeDt * 0.95, 0, 1));
     }
     if (input.brakeHeld()) {
-      this.state.velocity = lerp(this.state.velocity, 0, clamp(dt * 3.5, 0, 1));
+      this.state.velocity = lerp(this.state.velocity, 0, clamp(safeDt * 3.5, 0, 1));
     }
 
     this.state.velocity = clamp(this.state.velocity, -9, this.state.maxSpeed);
 
     const speedRatio = Math.min(1, Math.abs(this.state.velocity) / 14);
     const turnDir = this.state.velocity >= -0.2 ? 1 : -1;
-    this.state.steer = lerp(this.state.steer, -steerInput * 0.85, clamp(dt * 5.0, 0, 1));
-    this.state.yaw += this.state.steer * (0.65 + speedRatio * 1.35) * turnDir * dt;
+    this.state.steer = lerp(this.state.steer, -steerInput * 0.85, clamp(safeDt * 5.0, 0, 1));
+    this.state.yaw += this.state.steer * (0.65 + speedRatio * 1.35) * turnDir * safeDt;
 
-    const forward = new THREE.Vector3(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
-    const next = this.mesh.position.clone().addScaledVector(forward, this.state.velocity * dt);
+    _boatFwd.set(Math.sin(this.state.yaw), 0, Math.cos(this.state.yaw));
+    _boatNext.copy(this.mesh.position).addScaledVector(_boatFwd, this.state.velocity * safeDt);
 
     // Allow shallow entry at Marina Pier Slip & Crescent Beach Launch (-120), otherwise seawall (-129)
-    const inLaunch = this.worldBuilder && this.worldBuilder.isBoatLaunchAt ? this.worldBuilder.isBoatLaunchAt(next.x, next.z) : null;
+    const inLaunch = this.worldBuilder && this.worldBuilder.isBoatLaunchAt ? this.worldBuilder.isBoatLaunchAt(_boatNext.x, _boatNext.z) : null;
     const effectiveMaxX = inLaunch ? -120 : this.waterBounds.maxX;
 
-    next.x = clamp(next.x, this.waterBounds.minX, effectiveMaxX);
-    next.z = clamp(next.z, this.waterBounds.minZ, this.waterBounds.maxZ);
-    if (next.x === effectiveMaxX || next.x === this.waterBounds.minX) {
+    _boatNext.x = clamp(_boatNext.x, this.waterBounds.minX, effectiveMaxX);
+    _boatNext.z = clamp(_boatNext.z, this.waterBounds.minZ, this.waterBounds.maxZ);
+    if (_boatNext.x === effectiveMaxX || _boatNext.x === this.waterBounds.minX) {
       this.state.velocity *= 0.65;
     }
 
@@ -254,24 +268,24 @@ export class BoatController {
     for (const isl of CORAL_KEY_ISLANDS) {
       const rx = isl.rx + 2.0;
       const rz = isl.rz + 2.0;
-      const dx = next.x - isl.x;
-      const dz = next.z - isl.z;
+      const dx = _boatNext.x - isl.x;
+      const dz = _boatNext.z - isl.z;
       const d2 = (dx / rx) * (dx / rx) + (dz / rz) * (dz / rz);
       if (d2 < 1.0 && d2 > 0.0001) {
         const s = 1 / Math.sqrt(d2);
-        next.x = isl.x + dx * s;
-        next.z = isl.z + dz * s;
+        _boatNext.x = isl.x + dx * s;
+        _boatNext.z = isl.z + dz * s;
         this.state.velocity *= 0.5;
       }
     }
 
-    this.mesh.position.x = next.x;
-    this.mesh.position.z = next.z;
+    this.mesh.position.x = _boatNext.x;
+    this.mesh.position.z = _boatNext.z;
     this.mesh.position.y = -0.20 + bob + Math.abs(this.state.velocity) * 0.004;
     this.mesh.rotation.y = this.state.yaw;
     // Planing pitch & turn banking
-    this.mesh.rotation.x = lerp(this.mesh.rotation.x, -Math.max(0, this.state.velocity) * 0.0045, clamp(dt * 4, 0, 1));
-    this.mesh.rotation.z = lerp(this.mesh.rotation.z, -this.state.steer * speedRatio * 0.22, clamp(dt * 5, 0, 1));
+    this.mesh.rotation.x = lerp(this.mesh.rotation.x, -Math.max(0, this.state.velocity) * 0.0045, clamp(safeDt * 4, 0, 1));
+    this.mesh.rotation.z = lerp(this.mesh.rotation.z, -this.state.steer * speedRatio * 0.22, clamp(safeDt * 5, 0, 1));
   }
 }
 
@@ -298,19 +312,30 @@ export function resolveBoatExitPosition(boatPos, worldBuilder = null) {
     const dx = bx - bestIsland.x;
     const dz = bz - bestIsland.z;
     const ang = Math.atan2(dz, dx);
-    const lx = bestIsland.x + Math.cos(ang) * bestIsland.rx * 0.55;
-    const lz = bestIsland.z + Math.sin(ang) * bestIsland.rz * 0.55;
+    const lx = clamp(bestIsland.x + Math.cos(ang) * bestIsland.rx * 0.55, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2);
+    const lz = clamp(bestIsland.z + Math.sin(ang) * bestIsland.rz * 0.55, WORLD_BOUNDS.minZ + 2, WORLD_BOUNDS.maxZ - 2);
     const ly = typeof worldBuilder?.groundHeightAt === 'function'
       ? Math.max(0.15, worldBuilder.groundHeightAt(lx, lz))
       : bestIsland.height * 0.6;
     return { x: lx, y: ly, z: lz, zone: bestIsland.id };
   }
 
-  // Default mainland boardwalk promenade
+  // Near mainland seawall / pier -> step directly onto dock/boardwalk
+  if (bx >= -138) {
+    const ex = clamp(bx + 12, -118, -104);
+    const ez = clamp(bz, -110, 110);
+    const ey = typeof worldBuilder?.groundHeightAt === 'function'
+      ? Math.max(0, worldBuilder.groundHeightAt(ex, ez))
+      : 0;
+    return { x: ex, y: ey, z: ez, zone: 'mainland' };
+  }
+
+  // Open water -> drop cleanly alongside boat for swimming
   return {
-    x: clamp(bx + 12, -118, -104),
-    y: 0,
-    z: clamp(bz, -110, 110),
-    zone: 'mainland',
+    x: clamp(bx + 2.4, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2),
+    y: -0.35,
+    z: clamp(bz, WORLD_BOUNDS.minZ + 2, WORLD_BOUNDS.maxZ - 2),
+    zone: 'water',
   };
 }
+

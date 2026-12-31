@@ -4434,6 +4434,215 @@ test('Mako character upgrade: 4 outfit PBR profiles, joint caps, wetness gloss f
   assert.ok(cam.fov > baseFov + 1.0, 'Sprinting on foot should expand camera FOV');
 });
 
+test('Seamless multi-modal transitions: overhead clearance, prone chain, vault, fall damage, swim/dock climb, hijack pull-out, slide-across, empty-car coast, boat/plane boarding, and prompt glyphs', async () => {
+  const { makeHumanoid } = await import('../src/actors/CharacterModel.js');
+  const {
+    CharacterController,
+    VehicleController,
+    makeCar,
+    updateVehicleDoorPivot,
+  } = await import('../src/actors/CharacterController.js');
+  const { VehicleMountSequence } = await import('../src/actors/VehicleMountSequence.js');
+  const { BoatController, makeBoat, resolveBoatExitPosition } = await import('../src/actors/BoatController.js');
+  const { AircraftController, makePlane } = await import('../src/actors/AircraftController.js');
+  const { promptActionForLabel } = await import('../src/ui/prompt-key.js');
+  const { WORLD_BOUNDS } = await import('../src/data/world-bounds.js');
+
+  const idleInput = (overrides = {}) => ({
+    moveAxes: (out) => { out.forward = 0; out.right = 0; return out; },
+    walkHeld: () => false,
+    sprintHeld: () => false,
+    brakeHeld: () => false,
+    crouchHeld: () => false,
+    proneHeld: () => false,
+    jumpPressed: () => false,
+    ...overrides,
+  });
+
+  // 1. Overhead clearance holds crouch under a low ceiling; prone Z chains prone -> crouch -> stand
+  let ceilingY = 1.15;
+  const wbLow = {
+    collidesWithBuildings: () => false,
+    groundHeightAt: () => 0,
+    getWaterDepthAt: () => 0,
+    getCeilingHeightAt: () => ceilingY,
+  };
+  const mako = makeHumanoid('outfit.linen', 'face.default', true);
+  const cc = new CharacterController(mako, wbLow, null, null);
+  cc.crouch = true;
+  cc.grounded = true;
+  cc.update(1 / 60, idleInput(), 0);
+  assert.equal(cc.crouch, true, 'Must stay crouched under low ceiling');
+  ceilingY = 10;
+  assert.equal(cc.hasOverheadClearance(cc.mesh.position, 1.75), true);
+  cc.prone = true;
+  cc.crouch = true;
+  cc.update(1 / 60, idleInput({ proneHeld: () => true }), 0);
+  assert.equal(cc.prone, false, 'Prone toggle from prone should exit prone');
+  assert.equal(cc.crouch, true, 'Prone toggle from prone should chain into crouch');
+
+  // 2. Wall-safe dodgeRoll refuses rolling straight into a wall
+  const wbWall = {
+    collidesWithBuildings: (pos) => pos.z > 0.4,
+    groundHeightAt: () => 0,
+    getWaterDepthAt: () => 0,
+  };
+  const ccWall = new CharacterController(makeHumanoid('outfit.jacket', 'face.default', true), wbWall, null, null);
+  ccWall.mesh.position.set(0, 0, 0.1);
+  assert.equal(ccWall.dodgeRoll(0, 1, 0), false, 'dodgeRoll must not launch directly into a close wall');
+
+  // 3. Auto-vault on jump near a low barrier + height-scaled landing & rooftop fall damage (waived in water)
+  const wbVault = {
+    collidesWithBuildings: () => false,
+    groundHeightAt: () => 0,
+    getWaterDepthAt: () => 0,
+    getMovementAffordances: () => [{
+      id: 'test-barrier',
+      type: 'vault',
+      x: 0,
+      z: 1.0,
+      hx: 1.4,
+      hz: 0.35,
+      height: 0.9,
+    }],
+  };
+  const ccVault = new CharacterController(makeHumanoid('outfit.bomber', 'face.default', true), wbVault, null, null);
+  ccVault.mesh.position.set(0, 0, 0);
+  ccVault.update(1 / 60, idleInput({
+    brakeHeld: () => true,
+    moveAxes: (out) => { out.forward = 1; out.right = 0; return out; },
+  }), 0);
+  assert.equal(ccVault.state.traversalType, 'vault', 'Pressing jump near a vault affordance should auto-vault');
+
+  // Fall damage & landingKind on dry ground
+  const ccFall = new CharacterController(makeHumanoid('outfit.velvet', 'face.default', true), {
+    collidesWithBuildings: () => false,
+    groundHeightAt: () => 0,
+    getWaterDepthAt: () => 0,
+  }, null, null);
+  ccFall.grounded = false;
+  ccFall.mesh.position.y = 0.05;
+  ccFall.verticalVel = -19.5;
+  ccFall.update(1 / 60, idleInput(), 0);
+  assert.equal(ccFall.state.landingKind, 'heavy');
+  assert.ok(ccFall.state.lastFallDamage > 0, 'High dry rooftop drop should apply fall damage');
+
+  // Same drop into deep water waives fall damage & enables CLIMB DOCK
+  const ccWater = new CharacterController(makeHumanoid('outfit.velvet', 'face.default', true), {
+    collidesWithBuildings: () => false,
+    groundHeightAt: () => 0,
+    getWaterDepthAt: (x) => (x < 1.0 ? 2.0 : 0.1),
+  }, null, null);
+  ccWater.mesh.position.set(0, 0.05, 0);
+  ccWater.grounded = false;
+  ccWater.verticalVel = -20;
+  ccWater.update(1 / 60, idleInput(), 0);
+  assert.equal(ccWater.state.lastFallDamage, 0, 'Water landing should waive fall damage');
+  assert.equal(ccWater.state.swimming, true);
+  assert.equal(ccWater.state.swimState, 'tread');
+  const climbTarget = ccWater.findDockClimbTarget(ccWater.mesh.position);
+  assert.ok(climbTarget && climbTarget.label === 'CLIMB DOCK', 'Should find nearby dry dock edge from water');
+  assert.equal(ccWater.climbOutOfWater(), true);
+  assert.equal(ccWater.state.traversalType, 'climb');
+  assert.equal(ccWater.state.swimState, 'dry');
+
+  // 4. VehicleMountSequence: slide-across fallback, hijack pullOutTriggered, gunwale/wing-step, cancelExit
+  const wbDriverBlocked = {
+    groundHeightAt: () => 0,
+    getWaterDepthAt: () => 0,
+    collidesWithBuildings: (pos) => pos.x < -0.5,
+  };
+  const seqSlide = new VehicleMountSequence(wbDriverBlocked, null);
+  seqSlide.beginEntry({
+    defId: 'vehicle.coupe',
+    kind: 'car',
+    mesh: { position: { x: 0, y: 0, z: 0 } },
+    pos: { x: 0, y: 0, z: 0 },
+    yaw: 0,
+    now: 0,
+    occupied: true,
+  });
+  assert.equal(seqSlide.entry.doorSide, 'passenger');
+  assert.equal(seqSlide.entry.slideAcross, true);
+  const hijackStep = seqSlide.updateEntry(0.016, seqSlide.entry.duration * 0.5, false);
+  assert.equal(hijackStep.pullOutTriggered, true, 'Hijack must trigger physical NPC pull-out when door opens');
+
+  const seqPlane = new VehicleMountSequence(null, null);
+  seqPlane.beginEntry({ defId: 'aircraft.sunbird', kind: 'plane', pos: { x: 0, y: 0, z: 0 }, yaw: 0, now: 0 });
+  assert.equal(seqPlane.entry.style, 'wing-step');
+  const pOut = seqPlane.updateEntry(0.016, 0.25, false);
+  assert.ok(pOut.propSpinFactor > 0, 'Sunbird boarding should smoothly ramp propSpinFactor');
+  seqPlane.cancelEntry();
+  seqPlane.beginExit({ defId: 'aircraft.sunbird', kind: 'plane', yaw: 0, speed: 0, now: 0 });
+  assert.equal(seqPlane.isExitActive(), true);
+  assert.equal(seqPlane.cancelExit(), true);
+  assert.equal(seqPlane.isAnyActive(), false);
+
+  // 5. VehicleController: ignition delay ('starting' -> 'idle'), empty-car coasting, door pivot helper
+  const carMesh = makeCar('vehicle.coupe', 0xff3fa4);
+  const vc = new VehicleController(carMesh, { collidesWithBuildings: () => false, groundHeightAt: () => 0 }, null, null);
+  vc.setEngine(true, 0.28);
+  assert.equal(vc.state.engineState, 'starting');
+  assert.equal(vc.state.engineOn, false);
+  carMesh.userData.playerInCar = true;
+  for (let i = 0; i < 25; i++) vc.update(1 / 60, { throttleHeld: () => false, reverseHeld: () => false, steerInput: () => 0, brakeHeld: () => false });
+  assert.equal(vc.state.engineOn, true);
+  assert.equal(vc.state.engineState, 'idle');
+
+  // Empty-car coasting (never stops dead on bailout)
+  carMesh.userData.playerInCar = false;
+  carMesh.position.set(0, 0, 0);
+  vc.velVec.set(0, 0, 12);
+  vc.update(1 / 60, { throttleHeld: () => false, reverseHeld: () => false, steerInput: () => 0, brakeHeld: () => false });
+  assert.ok(carMesh.position.z > 0.1, 'Empty car must coast forward under momentum');
+  assert.ok(vc.velVec.z < 12 && vc.velVec.z > 0, 'Empty car must decelerate via real drag');
+
+  // Standalone door pivot animation before mounting
+  carMesh.userData.doorTargetAngle = 1.1;
+  updateVehicleDoorPivot(carMesh, 0.1);
+  assert.ok(carMesh.userData.doorAngle > 0, 'updateVehicleDoorPivot should animate parked vehicle door hinge');
+
+  // 6. BoatController throttleRamp, empty-boat coast, & WORLD_BOUNDS water exit
+  const boat = new BoatController(makeBoat(), { isBoatLaunchAt: () => null, groundHeightAt: () => 0 });
+  boat.state.active = true;
+  boat.update(1 / 60, { throttleHeld: () => true, reverseHeld: () => false, steerInput: () => 0, brakeHeld: () => false }, 0);
+  assert.ok(boat.state.throttleRamp > 0, 'Boat throttle should ramp smoothly');
+  const openWaterExit = resolveBoatExitPosition({ x: -180, z: 0 });
+  assert.equal(openWaterExit.zone, 'water');
+  assert.ok(openWaterExit.x >= WORLD_BOUNDS.minX && openWaterExit.x <= WORLD_BOUNDS.maxX);
+  const villaExit = resolveBoatExitPosition({ x: -174, z: 36 });
+  assert.equal(villaExit.zone, 'coral-villa-dock');
+  const dockExit = resolveBoatExitPosition({ x: -132, z: 0 });
+  assert.equal(dockExit.zone, 'mainland');
+
+  // 7. AircraftController cabin door pivot, canBoard(), isSafeExit(), propSpinFactor
+  const planeMesh = makePlane();
+  assert.ok(planeMesh.userData.driverDoorPivot?.name === 'sunbird_cabin_door');
+  const ac = new AircraftController(planeMesh, { groundHeightAt: () => 0, collidesWithBuildings: () => false });
+  assert.equal(ac.canBoard(), true);
+  assert.equal(ac.isSafeExit(), true);
+  ac.state.velocity = 14;
+  assert.equal(ac.canBoard(), false);
+  assert.equal(ac.isSafeExit(), false);
+  ac.setActive(true);
+  ac.update(0.05, { aircraftThrottleAxis: () => 0, aircraftBankAxis: () => 0, aircraftYawAxis: () => 0, aircraftPitchAxis: () => 0 });
+  assert.ok(ac.state.propSpinFactor > 0, 'Aircraft propSpinFactor should spin up when active');
+
+  // 8. promptActionForLabel covers all contextual multi-modal action labels
+  for (const [label, expected] of [
+    ['ENTER COUPE', 'vehicle'],
+    ['HIJACK SEDAN', 'vehicle'],
+    ['MOUNT MOTORCYCLE', 'vehicle'],
+    ['MOUNT GOLF CART', 'vehicle'],
+    ['BOARD SPEEDBOAT', 'vehicle'],
+    ['BOARD SUNBIRD', 'vehicle'],
+    ['BAIL OUT', 'vehicle'],
+    ['CLIMB DOCK', 'interact'],
+  ]) {
+    assert.equal(promptActionForLabel(label), expected, `Label "${label}" should map to "${expected}"`);
+  }
+});
+
 
 
 

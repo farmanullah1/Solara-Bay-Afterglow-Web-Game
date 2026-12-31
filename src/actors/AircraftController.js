@@ -83,9 +83,21 @@ export function makePlane(color = 0xf4ece2, accentColor = 0xff7b63) {
     group.add(strut, wheel);
   }
 
+  // Articulated cabin door pivot on port side for wing-step boarding
+  const cabinDoorPivot = new THREE.Group();
+  cabinDoorPivot.name = 'sunbird_cabin_door';
+  cabinDoorPivot.position.set(-0.74, 1.25, 0.92);
+  const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.72, 0.85), accentMat);
+  doorLeaf.position.set(0, 0, -0.42);
+  cabinDoorPivot.add(doorLeaf);
+  group.add(cabinDoorPivot);
+
   group.userData = {
     defId: 'aircraft.sunbird',
     propeller: propPivot,
+    driverDoorPivot: cabinDoorPivot,
+    doorTargetAngle: 0,
+    doorAngle: 0,
   };
   return group;
 }
@@ -104,6 +116,7 @@ export class AircraftController {
       altitude: 0,
       maxSpeed: 64,
       takeoffSpeed: 22,
+      propSpinFactor: 0,
       active: false,
       airborne: false,
       onRunway: true,
@@ -117,6 +130,15 @@ export class AircraftController {
     this.state.active = Boolean(active);
   }
 
+  canBoard(maxTaxiSpeed = 6.0) {
+    return !this.state.airborne && Math.abs(this.state.velocity || 0) <= maxTaxiSpeed;
+  }
+
+  isSafeExit(safeSpeed = 8.5) {
+    const y = this.mesh?.position?.y || 0;
+    return y <= 4.0 && Math.abs(this.state.velocity || 0) <= safeSpeed;
+  }
+
   isNearSunfieldRunway(x, z) {
     const r = this.runwayBounds;
     return x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
@@ -126,8 +148,10 @@ export class AircraftController {
     const safeDt = clamp(dt || 1 / 60, 0.0005, 0.05);
     const pos = this.mesh.position;
 
+    const targetSpin = this.state.active ? 1.0 : 0.0;
+    this.state.propSpinFactor = lerp(this.state.propSpinFactor || 0, targetSpin, expBlend(this.state.active ? 2.8 : 1.4, safeDt));
     if (this.mesh.userData && this.mesh.userData.propeller) {
-      const spinRate = this.state.active ? (12 + Math.abs(this.state.velocity) * 0.9) : 0.4;
+      const spinRate = 0.35 + this.state.propSpinFactor * (12 + Math.abs(this.state.velocity) * 0.9);
       this.mesh.userData.propeller.rotation.z += spinRate * safeDt;
     }
 

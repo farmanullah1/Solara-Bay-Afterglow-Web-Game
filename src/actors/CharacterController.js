@@ -6,6 +6,7 @@ import { makeHumanoid as makeSkeletonHumanoid, createContactShadowDisc, updateCo
 import { MOVEMENT_CONFIG, mergeMovementConfig } from '../data/movement-config.js';
 import { RaycastVehicleController } from './RaycastVehicleController.js';
 import { getPaintFinishDef, getWindowTintDef } from '../data/economy/customization-catalog.js';
+import { WORLD_BOUNDS } from '../data/world-bounds.js';
 
 export function computeWetGripScale(wetness = 0) {
   const w = Math.max(0, Math.min(1, Number(wetness) || 0));
@@ -949,6 +950,10 @@ export class CharacterController {
        footBobOffset: 0,
        recoveryPuff: false,
        sprinting: false,
+       skidding: false,
+       swimState: 'dry',
+       landingKind: null,
+       lastFallDamage: 0,
        footPlantSide: 'left',
      };
     this.mesh.position.set(0, 0, 53);
@@ -958,6 +963,8 @@ export class CharacterController {
     this.jumpBufferTimer = 0;
     this._prevJumpHeld = false;
     this._prevProneHeld = false;
+    this._wasSwimming = false;
+    this._dockClimbTarget = null;
     this._jumpCutApplied = false;
     this.sprintExhausted = false;
     this.crouch = false;
@@ -1014,6 +1021,18 @@ export class CharacterController {
     } else {
       const yaw = this.state.yaw || 0;
       this._dodgeDir.set(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+    }
+
+    // Wall-safe dodge: disallow rolling head-first into an immediate solid wall
+    if (this.worldBuilder && typeof this.worldBuilder.collidesWithBuildings === 'function') {
+      _dodgeFallback.set(
+        this.mesh.position.x + this._dodgeDir.x * 0.95,
+        this.mesh.position.y,
+        this.mesh.position.z + this._dodgeDir.z * 0.95,
+      );
+      if (this.worldBuilder.collidesWithBuildings(_dodgeFallback, 0.42, { allowWater: true, y: this.mesh.position.y })) {
+        return false;
+      }
     }
 
     this.dodgeDuration = duration;
@@ -1386,6 +1405,82 @@ export class CharacterController {
     return null;
   }
 
+  /**
+   * Check whether Mako has overhead clearance to stand up (checks low ceilings,
+   * overhangs, and parked/active vehicle canopies).
+   */
+  hasOverheadClearance(pos = this.mesh.position, requiredHeight = 1.75) {
+    if (!pos) return true;
+    if (this.worldBuilder && typeof this.worldBuilder.getCeilingHeightAt === 'function') {
+      const ceil = this.worldBuilder.getCeilingHeightAt(pos.x, pos.z);
+      if (Number.isFinite(ceil) && ceil - pos.y < requiredHeight) return false;
+    }
+    if (this.worldBuilder && typeof this.worldBuilder.getBuildingCollision === 'function') {
+      const boxes = this.worldBuilder.getBuildingCollision();
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        if (!b || b.isOpen || !b.minY) continue;
+        if (Math.abs(pos.x - b.x) <= (b.hx || 0) + 0.35 && Math.abs(pos.z - b.z) <= (b.hz || 0) + 0.35) {
+          if (b.minY > pos.y + 0.25 && b.minY - pos.y < requiredHeight) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Detect a nearby dry dock, pier, Coral Keys boat slip, or shoreline edge
+   * while swimming so Mako can climb out cleanly onto land.
+   */
+  findDockClimbTarget(pos = this.mesh.position) {
+    if (!this.state.swimming || !this.worldBuilder || typeof this.worldBuilder.getWaterDepthAt !== 'function') {
+      return null;
+    }
+    const reach = this.config.water?.dockClimbReach || 3.2;
+    const dirs = [
+      [1, 0], [-1, 0], [0, 1], [0, -1],
+      [0.707, 0.707], [0.707, -0.707], [-0.707, 0.707], [-0.707, -0.707],
+    ];
+    for (let dist = 1.4; dist <= reach; dist += 0.9) {
+      for (let i = 0; i < dirs.length; i++) {
+        const tx = clamp(pos.x + dirs[i][0] * dist, WORLD_BOUNDS.minX + 1.5, WORLD_BOUNDS.maxX - 1.5);
+        const tz = clamp(pos.z + dirs[i][1] * dist, WORLD_BOUNDS.minZ + 1.5, WORLD_BOUNDS.maxZ - 1.5);
+        const depth = this.worldBuilder.getWaterDepthAt(tx, tz);
+        if (depth <= 0.35) {
+          const ty = typeof this.worldBuilder.groundHeightAt === 'function'
+            ? Math.max(0, this.worldBuilder.groundHeightAt(tx, tz))
+            : 0;
+          _dodgeFallback.set(tx, ty, tz);
+          const blocked = this.worldBuilder.collidesWithBuildings
+            && this.worldBuilder.collidesWithBuildings(_dodgeFallback, 0.45, { allowWater: false, y: ty });
+          if (!blocked) {
+            return { x: tx, y: ty, z: tz, label: 'CLIMB DOCK' };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  climbOutOfWater() {
+    if (!this.state.swimming || this._traversal) return false;
+    const target = this.findDockClimbTarget(this.mesh.position);
+    if (!target) return false;
+    this._traversal = {
+      type: 'climb',
+      startPos: this.mesh.position.clone(),
+      endPos: new THREE.Vector3(target.x, target.y, target.z),
+      peakY: Math.max(target.y, this.mesh.position.y) + 0.45,
+      elapsed: 0,
+      duration: 0.46,
+    };
+    this.state.traversalType = 'climb';
+    this.state.swimming = false;
+    this._wasSwimming = false;
+    this.state.swimState = 'dry';
+    return true;
+  }
+
   recoverToSafeGround() {
     this.mesh.position.copy(this.lastSafeGroundPos);
     this.state.velocity.set(0, 0, 0);
@@ -1447,8 +1542,14 @@ export class CharacterController {
       ? input.proneHeld()
       : (typeof input.isPressed === 'function' && input.isPressed('KeyZ'));
     if (proneHeld && !this._prevProneHeld) {
-      this.prone = !this.prone;
-      if (this.prone) this.crouchTimer = 0;
+      if (this.prone) {
+        // Chain prone -> crouch -> stand smoothly
+        this.prone = false;
+        this.crouchTimer = Math.max(this.crouchTimer, 0.45);
+      } else {
+        this.prone = true;
+        this.crouchTimer = 0;
+      }
     }
     this._prevProneHeld = proneHeld;
 
@@ -1456,7 +1557,10 @@ export class CharacterController {
     const waterDepth = (!inInterior && this.worldBuilder && this.worldBuilder.getWaterDepthAt)
       ? this.worldBuilder.getWaterDepthAt(this.mesh.position.x, this.mesh.position.z)
       : 0;
-    const isSwimming = waterDepth > 0.75;
+    const wCfg = this.config.water || { wadeDepth: 0.45, swimDepth: 0.75, exitSwimDepth: 0.60 };
+    const swimThreshold = this._wasSwimming ? (wCfg.exitSwimDepth ?? 0.60) : (wCfg.swimDepth ?? 0.75);
+    const isSwimming = waterDepth > swimThreshold;
+    this._wasSwimming = isSwimming;
     this.state.swimming = isSwimming;
     if (this.mesh.userData) this.mesh.userData.swimming = isSwimming;
 
@@ -1523,8 +1627,17 @@ export class CharacterController {
     const sprint = wantSprint && postureCfg.allowSprint && !this.sprintExhausted && !this.state.sliding;
     this.state.walking = Boolean(walkMode && !sprint && !this.crouch && !this.prone && this.state.moving);
 
+    // Track distinct swim gait state (dry / wade / tread / freestyle / sprint)
+    if (isSwimming) {
+      this.state.swimState = !this.state.moving ? 'tread' : (sprint ? 'sprint' : 'freestyle');
+    } else if (waterDepth > (wCfg.wadeDepth ?? 0.45)) {
+      this.state.swimState = 'wade';
+    } else {
+      this.state.swimState = 'dry';
+    }
+
     // 180° pivot brake: detect sprint-speed direction reversal and apply a
-    // momentary brake + lean, emitting a dust-puff signal for the first frame.
+    // momentary brake + lean, emitting a skid/dust-puff signal.
     if (this.state.moving && this._lastMoveDir.lengthSq() > 0.001) {
       const dot = _move.x * this._lastMoveDir.x + _move.z * this._lastMoveDir.z;
       const angleDeg = Math.acos(clamp(dot, -1, 1)) * (180 / Math.PI);
@@ -1535,14 +1648,17 @@ export class CharacterController {
         this.state.pivotLean = -1;
       }
     }
+    this.state.skidding = this._pivotTimer > 0;
     if (this.state.moving) {
       this._lastMoveDir.set(_move.x, _move.z);
     } else if (this.state.velocity.x * this.state.velocity.x + this.state.velocity.z * this.state.velocity.z < 0.05) {
       this._lastMoveDir.set(0, 0);
     }
 
-    // Crouch -> sprint burst window
-    if (sprint && this._crouchSprintBurstTimer <= 0 && this.crouchTimer > 0) {
+    // Crouch -> sprint burst window (lets Mako pop smoothly out of crouch)
+    if (wantSprint && this.crouchTimer > 0 && this.hasOverheadClearance(this.mesh.position)) {
+      this.crouchTimer = 0;
+      this.crouch = false;
       this._crouchSprintBurstTimer = this.config.acceleration.crouchSprintBurstSeconds || 0.22;
     }
 
@@ -1729,6 +1845,16 @@ export class CharacterController {
       this.state.coyoteActive = !this.grounded && this.coyoteTimer > 0;
 
       if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && !this.state.sliding) {
+        // Auto-detect low barrier/ledge vault when pressing Space near one
+        const nearAff = this.findNearbyAffordance();
+        if (nearAff && (nearAff.type === 'vault' || nearAff.type === 'ledge')) {
+          const vaulted = this.triggerContextualAction();
+          if (vaulted) {
+            this.jumpBufferTimer = 0;
+            this.coyoteTimer = 0;
+            return;
+          }
+        }
         this.verticalVel = jCfg.velocity;
         this.grounded = false;
         this.prone = false;
@@ -1758,15 +1884,34 @@ export class CharacterController {
         this.mesh.position.y >= groundY - 2.5 &&
         this.mesh.position.y <= groundY + (wasGrounded && this.verticalVel <= 0 ? 0.04 : 0)
       ) {
+        this.state.lastFallDamage = 0;
         if (!wasGrounded && prevVertVel < -jCfg.effectLandThreshold) {
+          const fallSpeed = Math.abs(prevVertVel);
+          const landingKind = fallSpeed >= jCfg.hardLandThreshold
+            ? 'heavy'
+            : (fallSpeed >= (jCfg.tuckLandThreshold ?? 8.5) ? 'tuck' : 'soft');
+          this.state.landingKind = landingKind;
           this.state.lastLanding = {
-            speed: Math.abs(prevVertVel),
+            speed: fallSpeed,
+            kind: landingKind,
             x: this.mesh.position.x,
             y: groundY,
             z: this.mesh.position.z,
             isWater: waterDepth > 0.1,
             surfaceType: postSample.surfaceType,
           };
+          // Fall damage only beyond safe rooftop drop speed threshold (waived over water)
+          const dmgMin = jCfg.fallDamageMinSpeed ?? 15.5;
+          if (waterDepth <= 0.35 && fallSpeed >= dmgMin) {
+            const dmg = Math.min(
+              jCfg.fallDamageMax ?? 65,
+              Math.round((fallSpeed - dmgMin) * (jCfg.fallDamagePerSpeed ?? 3.2) + 8),
+            );
+            this.state.lastFallDamage = dmg;
+            if (typeof this.state.health === 'number') {
+              this.state.health = Math.max(1, this.state.health - dmg);
+            }
+          }
         }
         if (!wasGrounded && prevVertVel < -jCfg.hardLandThreshold) {
           this.stumbleTimer = Math.max(this.stumbleTimer, 0.5);
@@ -1782,6 +1927,9 @@ export class CharacterController {
       if (this.crouchTimer > 0 && this.grounded && !this.prone) {
         this.crouch = true;
         this.crouchTimer = Math.max(0, this.crouchTimer - safeDt);
+      } else if (this.crouch && this.grounded && !this.prone && !this.hasOverheadClearance(this.mesh.position)) {
+        // Keep crouched under low ceilings / overhangs / canopies
+        this.crouch = true;
       } else {
         this.crouch = false;
       }
@@ -2023,12 +2171,20 @@ export class VehicleController {
     this.state.maxSpeed = this.def.maxSpeed;
   }
 
-  setEngine(on) {
+  setEngine(on, delaySec = 0) {
     if (this.state.destroyed || this.state.health <= 0) {
       this.state.engineOn = false;
       this.state.engineState = 'disabled';
+      this._ignitionTimer = 0;
       return;
     }
+    if (on && delaySec > 0) {
+      this._ignitionTimer = delaySec;
+      this.state.engineOn = false;
+      this.state.engineState = 'starting';
+      return;
+    }
+    this._ignitionTimer = 0;
     this.state.engineOn = Boolean(on);
     this.state.engineState = this.state.engineOn ? 'idle' : 'off';
   }
@@ -2043,22 +2199,7 @@ export class VehicleController {
   }
 
   updateDoor(dt) {
-    if (!this.mesh || !this.mesh.userData) return;
-    const ud = this.mesh.userData;
-    if ((ud.doorHoldTimer || 0) > 0) {
-      ud.doorHoldTimer = Math.max(0, ud.doorHoldTimer - dt);
-      if (ud.doorHoldTimer === 0) ud.doorTargetAngle = 0;
-    }
-    const target = ud.doorTargetAngle || 0;
-    const current = ud.doorAngle || 0;
-    const next = lerp(current, target, expBlend(MOVEMENT_CONFIG.vehicle.doorAnimSpeed, dt));
-    ud.doorAngle = Math.abs(next) < 0.005 && target === 0 ? 0 : next;
-    if (ud.driverDoorPivot) {
-      ud.driverDoorPivot.rotation.y = ud.doorSide === 'passenger' ? 0 : -ud.doorAngle;
-    }
-    if (ud.passengerDoorPivot) {
-      ud.passengerDoorPivot.rotation.y = ud.doorSide === 'passenger' ? -ud.doorAngle : 0;
-    }
+    updateVehicleDoorPivot(this.mesh, dt);
   }
 
   takeDamage(amount) {
@@ -2221,13 +2362,46 @@ export class VehicleController {
     }
 
     if (!this.mesh.userData.playerInCar) {
-      const parkDecay = Math.exp(-1.8 * safeDt);
+      // Empty vehicle coasts forward and decelerates via real drag/collision physics
+      const parkDecay = Math.exp(-1.35 * safeDt);
       this.velVec.multiplyScalar(parkDecay);
       this.state.velocity *= parkDecay;
+      if (this.velVec.lengthSq() > 0.02) {
+        this.mesh.position.x = clamp(this.mesh.position.x + this.velVec.x * safeDt, WORLD_BOUNDS.minX + 1.5, WORLD_BOUNDS.maxX - 1.5);
+        this.mesh.position.z = clamp(this.mesh.position.z + this.velVec.z * safeDt, WORLD_BOUNDS.minZ + 1.5, WORLD_BOUNDS.maxZ - 1.5);
+        if (this.physics && typeof this.physics.resolveBuildingCollision === 'function') {
+          this.physics.resolveBuildingCollision(this.mesh.position, this.velVec, 1.38, 0.28, { allowWater: true });
+        } else if (this.worldBuilder && this.worldBuilder.collidesWithBuildings && this.worldBuilder.collidesWithBuildings(this.mesh.position, 1.38, { allowWater: true })) {
+          this.mesh.position.x -= this.velVec.x * safeDt;
+          this.mesh.position.z -= this.velVec.z * safeDt;
+          this.velVec.multiplyScalar(-0.2);
+          this.state.velocity *= -0.2;
+        }
+        const coastWheelR = (this.raycastVehicle?.suspension?.wheelRadius) || 0.42;
+        const coastWheels = this.mesh.userData.wheels || [];
+        for (let wi = 0; wi < coastWheels.length; wi++) {
+          coastWheels[wi].rotation.x += (this.state.velocity * safeDt) / coastWheelR;
+        }
+      } else {
+        this.velVec.set(0, 0, 0);
+        this.state.velocity = 0;
+      }
+      this._ignitionTimer = 0;
       this.state.engineOn = false;
       this.state.engineState = 'off';
       this.state.rpm = lerp(this.state.rpm || 0, 0, expBlend(8, safeDt));
       this._syncLightEmissives(false, false);
+      return;
+    }
+    if ((this._ignitionTimer || 0) > 0) {
+      this._ignitionTimer = Math.max(0, this._ignitionTimer - safeDt);
+      this.state.engineState = 'starting';
+      this.state.rpm = lerp(this.state.rpm || 0, 0.36, expBlend(12, safeDt));
+      if (this._ignitionTimer === 0) {
+        this.state.engineOn = true;
+        this.state.engineState = 'idle';
+      }
+      this._syncLightEmissives(false, this.state.headlightsOn);
       return;
     }
     if (!this.state.engineOn) {
@@ -2463,6 +2637,29 @@ export class VehicleController {
  * buildings, parked vehicles, and deep water. Tries driver side first, then
  * passenger side, then front/rear/diagonal safe offsets.
  */
+/**
+ * Animate hinged vehicle/aircraft door pivots cleanly even when the vehicle
+ * is parked, traffic-driven, or mid-entry before VehicleController takes over.
+ */
+export function updateVehicleDoorPivot(mesh, dt) {
+  if (!mesh || !mesh.userData) return;
+  const ud = mesh.userData;
+  if ((ud.doorHoldTimer || 0) > 0) {
+    ud.doorHoldTimer = Math.max(0, ud.doorHoldTimer - dt);
+    if (ud.doorHoldTimer === 0) ud.doorTargetAngle = 0;
+  }
+  const target = ud.doorTargetAngle || 0;
+  const current = ud.doorAngle || 0;
+  const next = lerp(current, target, expBlend(MOVEMENT_CONFIG.vehicle.doorAnimSpeed, dt));
+  ud.doorAngle = Math.abs(next) < 0.005 && target === 0 ? 0 : next;
+  if (ud.driverDoorPivot) {
+    ud.driverDoorPivot.rotation.y = ud.doorSide === 'passenger' ? 0 : -ud.doorAngle;
+  }
+  if (ud.passengerDoorPivot) {
+    ud.passengerDoorPivot.rotation.y = ud.doorSide === 'passenger' ? -ud.doorAngle : 0;
+  }
+}
+
 export function resolveVehicleExitPosition(carPos, carYaw, worldBuilder, parkedVehicles = []) {
   const side = new THREE.Vector3(Math.cos(carYaw), 0, -Math.sin(carYaw));
   const fwd = new THREE.Vector3(Math.sin(carYaw), 0, Math.cos(carYaw));
@@ -2479,15 +2676,21 @@ export function resolveVehicleExitPosition(carPos, carYaw, worldBuilder, parkedV
     { offset: fwd.clone().multiplyScalar(fbOff), doorSide: 'driver' },
     { offset: side.clone().multiplyScalar(-2.0).addScaledVector(fwd, -2.2), doorSide: 'driver' },
     { offset: side.clone().multiplyScalar(2.0).addScaledVector(fwd, -2.2), doorSide: 'passenger' },
+    { offset: new THREE.Vector3(0, 1.55, 0), doorSide: 'roof' },
   ];
 
-  const isCandidateClear = (pos, allowShallowWater = false) => {
-    // Must be outside current vehicle chassis (half width 1.05, half length 2.08 + radius 0.48)
-    const dx = pos.x - carPos.x;
-    const dz = pos.z - carPos.z;
-    const localX = dx * side.x + dz * side.z;
-    const localZ = dx * fwd.x + dz * fwd.z;
-    if (Math.abs(localX) < 1.45 && Math.abs(localZ) < 2.45) return false;
+  const isCandidateClear = (pos, allowShallowWater = false, isRoof = false) => {
+    if (pos.x < WORLD_BOUNDS.minX + 1 || pos.x > WORLD_BOUNDS.maxX - 1 || pos.z < WORLD_BOUNDS.minZ + 1 || pos.z > WORLD_BOUNDS.maxZ - 1) {
+      return false;
+    }
+    if (!isRoof) {
+      // Must be outside current vehicle chassis (half width 1.05, half length 2.08 + radius 0.48)
+      const dx = pos.x - carPos.x;
+      const dz = pos.z - carPos.z;
+      const localX = dx * side.x + dz * side.z;
+      const localZ = dx * fwd.x + dz * fwd.z;
+      if (Math.abs(localX) < 1.45 && Math.abs(localZ) < 2.45) return false;
+    }
 
     if (worldBuilder && worldBuilder.collidesWithBuildings) {
       if (worldBuilder.collidesWithBuildings(pos, 0.55, { allowWater: allowShallowWater, y: pos.y || 0 })) {
@@ -2512,17 +2715,22 @@ export function resolveVehicleExitPosition(carPos, carYaw, worldBuilder, parkedV
     const allowWater = pass === 1;
     for (let i = 0; i < candidates.length; i++) {
       const c = candidates[i];
+      const isRoof = c.doorSide === 'roof';
       const testPos = carPos.clone().add(c.offset);
-      testPos.y = worldBuilder && worldBuilder.groundHeightAt
-        ? worldBuilder.groundHeightAt(testPos.x, testPos.z)
-        : 0;
-      if (isCandidateClear(testPos, allowWater)) {
+      if (!isRoof) {
+        testPos.y = worldBuilder && worldBuilder.groundHeightAt
+          ? worldBuilder.groundHeightAt(testPos.x, testPos.z)
+          : 0;
+      }
+      if (isCandidateClear(testPos, allowWater, isRoof)) {
         return { position: testPos, doorSide: c.doorSide };
       }
     }
   }
 
   const fallback = carPos.clone().addScaledVector(side, -sOff);
+  fallback.x = clamp(fallback.x, WORLD_BOUNDS.minX + 1.5, WORLD_BOUNDS.maxX - 1.5);
+  fallback.z = clamp(fallback.z, WORLD_BOUNDS.minZ + 1.5, WORLD_BOUNDS.maxZ - 1.5);
   fallback.y = worldBuilder && worldBuilder.groundHeightAt
     ? worldBuilder.groundHeightAt(fallback.x, fallback.z)
     : 0;

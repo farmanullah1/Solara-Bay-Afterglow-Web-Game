@@ -10,8 +10,9 @@ import { RagdollPool } from '../engine/RagdollPool.js';
 import { SpatialGrid2D } from '../engine/SpatialGrid.js';
 import { SIM_SEEDS } from '../engine/SeededRandom.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
-import { makeHumanoid, makeCar, makeVehicleMesh, makeVehicleLOD, CharacterController, VehicleController, resolveVehicleExitPosition } from '../actors/CharacterController.js';
+import { makeHumanoid, makeCar, makeVehicleMesh, makeVehicleLOD, CharacterController, VehicleController, resolveVehicleExitPosition, updateVehicleDoorPivot } from '../actors/CharacterController.js';
 import { MOVEMENT_CONFIG } from '../data/movement-config.js';
+import { WORLD_BOUNDS } from '../data/world-bounds.js';
 import { applyOutfitToHumanoid, updateHumanoidWetness, applySpringSway } from '../actors/CharacterModel.js';
 import { disposeObject3DResources } from '../world/WorldStreamer.js';
 import { CharacterAnimator } from '../actors/CharacterAnimator.js';
@@ -1212,7 +1213,7 @@ export class GameApp {
     return bestIdx;
   }
 
-  _mountVehicleInstance(mesh, defId, pos, yaw, parkedRecord = null, healthOverride = null) {
+  _mountVehicleInstance(mesh, defId, pos, yaw, parkedRecord = null, healthOverride = null, options = {}) {
     const def = getVehicleDef(defId);
     if (this.playerCar && this.playerCar !== mesh) {
       this.playerCar.userData.playerInCar = false;
@@ -1274,11 +1275,11 @@ export class GameApp {
     };
 
     this.vehicle = new VehicleController(this.playerCar, this.worldBuilder, def, this.physics, upgrades, {
-      onBackfire: (pos, yaw) => this._emitExhaustBackfire(pos, yaw),
+      onBackfire: (p, y) => this._emitExhaustBackfire(p, y),
     });
     this.vehicle.state = this.carState;
     this.vehicle.takeDamage(0);
-    this.vehicle.setEngine(true);
+    this.vehicle.setEngine(true, options.ignitionDelaySec || 0);
 
     if (Array.isArray(this.playerCar.userData.paintMeshes)) {
       this.playerCar.userData.baseColor = paintHex;
@@ -1302,7 +1303,7 @@ export class GameApp {
     }
     this.player.visible = false;
     if (typeof this.vehicle.triggerDoor === 'function') {
-      this.vehicle.triggerDoor(0.55, 'driver');
+      this.vehicle.triggerDoor(0.32, options.doorSide || 'driver');
     }
     this.cameraController.setAiming(false);
     this.cameraController.setInVehicle(true);
@@ -1320,7 +1321,9 @@ export class GameApp {
     if (this.radioStation && this.radioStation !== 'none' && this.hud?.showStereoBanner) {
       this.hud.showStereoBanner(getRadioStationMeta(this.radioStation));
     }
-    eventBus.emit('vehicle:entered', { vehicleId: defId, mode: 'car' });
+    if (!options.suppressEmit) {
+      eventBus.emit('vehicle:entered', { vehicleId: defId, mode: 'car' });
+    }
   }
 
   /* ======================== VEHICLE ENTRY / EXIT SEQUENCING ======================== */
@@ -1365,32 +1368,56 @@ export class GameApp {
    * Total time: 0.65-0.95s normal, 0.45s rush (Shift held).
    * Cancellable before seated by moving (WASD) or tapping the vehicle key again.
    */
+  _vehicleShortLabel(defId) {
+    const def = getVehicleDef(defId);
+    const cls = String(def?.class || '').toLowerCase();
+    if (cls === 'motorcycle') return 'MOTORCYCLE';
+    if (cls === 'golf-cart') return 'GOLF CART';
+    if (cls === 'sports-coupe') return 'COUPE';
+    if (cls === 'sports' || cls === 'sport') return 'SPORT CAR';
+    if (cls === 'muscle') return 'MUSCLE CAR';
+    if (cls === 'utility-van' || cls === 'swat-van') return 'VAN';
+    if (cls === 'flatbed') return 'FLATBED';
+    if (cls === 'compact') return 'COMPACT';
+    if (cls === 'pursuit') return 'INTERCEPTOR';
+    return 'SEDAN';
+  }
+
   _beginEntry(mesh, defId, pos, yaw, opts = {}) {
     if (this._mountSeq.isExitActive()) return;
+    const entryMeta = opts.entryMeta || this._getEntryMeta(defId);
+    const vehicleLabel = opts.vehicleLabel || this._vehicleShortLabel(defId);
     this._mountSeq.beginEntry({
       defId,
       kind: opts.kind || 'car',
-      entryMeta: opts.entryMeta || null,
+      entryMeta,
       mesh,
       yaw: yaw || 0,
       pos: pos ? pos.clone() : null,
       now: this.totalTime || 0,
       rush: Boolean(opts.rush),
       parkedRecord: opts.parkedRecord || null,
-      trafficIdx: opts.trafficIdx || -1,
+      trafficIdx: opts.trafficIdx ?? -1,
       trafficMesh: opts.trafficMesh || null,
       trafficColor: opts.trafficColor || null,
       occupied: Boolean(opts.occupied),
+      isPolice: Boolean(opts.isPolice),
       heatReported: Boolean(opts.heatReported),
+      lawEvaluated: Boolean(opts.lawEvaluated),
       healthOverride: opts.healthOverride != null ? opts.healthOverride : null,
+      vehicleLabel,
     });
-    if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
+    if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.34);
     const e0 = this._mountSeq.entry;
     if (mesh && e0) {
       mesh.userData.doorSide = e0.doorSide || 'driver';
       mesh.userData.doorHoldTimer = 0;
     }
-    this.hud?.toast?.('ENTERING VEHICLE');
+    if (opts.kind === 'plane') this.hud?.toast?.('BOARDING SUNBIRD SEAPLANE');
+    else if (opts.kind === 'boat') this.hud?.toast?.('BOARDING SPEEDBOAT');
+    else if (opts.occupied) this.hud?.toast?.(`HIJACKING ${vehicleLabel}`);
+    else if (entryMeta?.transitionStyle === 'straddle') this.hud?.toast?.(`MOUNTING ${vehicleLabel}`);
+    else this.hud?.toast?.(`ENTERING ${vehicleLabel}`);
   }
 
   /** Map a 0..1 open amount to the vehicle's hinged door target angle. */
@@ -1405,14 +1432,85 @@ export class GameApp {
   _cancelEntry() {
     if (!this._mountSeq.isEntryActive()) return;
     const e = this._mountSeq.entry;
-    if (e && e.mesh && typeof e.mesh.triggerDoor === 'function') e.mesh.triggerDoor(0.2, e.doorSide);
+    if (e && e.mesh && e.mesh.userData) {
+      e.mesh.userData.doorTargetAngle = 0;
+    }
     this._mountSeq.cancelEntry();
+    if (this.player && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane) {
+      this.player.visible = true;
+    }
     if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.2);
+  }
+
+  _cancelMountTransitions(reason = 'cancel') {
+    const hadEntry = this._mountSeq.isEntryActive();
+    const hadExit = this._mountSeq.isExitActive();
+    if (hadEntry) {
+      const e = this._mountSeq.entry;
+      if (e?.mesh?.userData) e.mesh.userData.doorTargetAngle = 0;
+      this._mountSeq.cancelEntry();
+    }
+    if (hadExit) {
+      const x = this._mountSeq.exit;
+      if (x?.mesh?.userData) x.mesh.userData.doorTargetAngle = 0;
+      this._mountSeq.cancelExit();
+    }
+    if ((hadEntry || hadExit) && this.player && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane) {
+      this.player.visible = true;
+    }
+    if (reason === 'cancel' && hadEntry) {
+      this.hud?.toast?.('ENTRY CANCELLED');
+    }
+  }
+
+  _performHijackPullOut(e) {
+    if (!e || !e.pos) return;
+    if (!e.lawEvaluated && this.trafficLaw) {
+      const district = this.districtFor(e.pos);
+      const witnesses = this._collectLawWitnesses(e.pos);
+      const lawRes = this.trafficLaw.evaluateVehicleEntry({
+        occupied: true,
+        owned: false,
+        district,
+        pos: e.pos,
+        witnesses,
+        wantedSystem,
+      });
+      e.heatReported = Boolean(lawRes?.heatReported);
+      e.lawEvaluated = true;
+      this.hud?.setLawStatus?.(this.trafficLaw.getHudLabel());
+    }
+    // Pull driver NPC out onto the street with physical push impulse (never deleted!)
+    if (this.pedestrianAI && typeof this.pedestrianAI.getNPCs === 'function') {
+      const driverNpc = this.pedestrianAI.getNPCs().find((n) => !n.dead);
+      if (driverNpc) {
+        const pushSign = e.doorSide === 'passenger' ? 1 : -1;
+        const sideX = Math.cos(e.yaw) * pushSign;
+        const sideZ = -Math.sin(e.yaw) * pushSign;
+        const tx = clamp(e.pos.x + sideX * 2.4, WORLD_BOUNDS.minX + 1.5, WORLD_BOUNDS.maxX - 1.5);
+        const tz = clamp(e.pos.z + sideZ * 2.4, WORLD_BOUNDS.minZ + 1.5, WORLD_BOUNDS.maxZ - 1.5);
+        driverNpc.position.set(tx, 0, tz);
+        driverNpc.state = 'flee';
+        driverNpc.stateTimer = 7.5;
+        driverNpc.stagger = Math.min(100, (driverNpc.stagger || 0) + 45);
+        driverNpc.staggerTimer = 0.8;
+        if (driverNpc._fleeFromVec) {
+          driverNpc._fleeFromVec.copy(e.pos);
+          driverNpc.fleeFrom = driverNpc._fleeFromVec;
+        } else {
+          driverNpc.fleeFrom = e.pos.clone();
+        }
+      }
+    }
+    if (e.isPolice && this.police && typeof this.police.investigateLocation === 'function') {
+      this.police.investigateLocation(e.pos);
+    }
+    audio.playImpact();
   }
 
   /**
    * Shared post-mount setup so every entry path emits identical, valid
-   * EventBus 'vehicle:entered' payloads and applies camera / wanted / radio state.
+   * EventBus 'vehicle:entered' payloads once per completed transition.
    */
   _finalizeVehicleMount(defId) {
     this.playerState.inVehicle = true;
@@ -1450,6 +1548,7 @@ export class GameApp {
     this.playerState.inPlane = true;
     this.player.visible = false;
     this.aircraft.setActive(true);
+    this.aircraft.state.propSpinFactor = 1.0;
     this.cameraController.setAiming(false);
     this.cameraController.setInVehicle(true);
     if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.45);
@@ -1467,6 +1566,7 @@ export class GameApp {
     this.playerState.inBoat = true;
     this.boat.state.active = true;
     this.boat.state.velocity = 0;
+    this.boat.state.throttleRamp = 0.25;
     this.player.visible = false;
     this.cameraController.setAiming(false);
     this.cameraController.setInVehicle(true);
@@ -1489,10 +1589,14 @@ export class GameApp {
       this._finalizeBoatEntry(e);
       return;
     }
+    const mountOpts = {
+      suppressEmit: true,
+      ignitionDelaySec: MOVEMENT_CONFIG.vehicle.ignitionDelaySec || 0.28,
+      doorSide: e.doorSide || 'driver',
+    };
     if (e.occupied) {
-      // Hijack: mount a fresh stolen sedan at the traffic car's spot, retire the traffic car.
-      const stolenMesh = makeVehicleMesh('vehicle.sedan', e.trafficColor || 0x7396a6, false);
-      this._mountVehicleInstance(stolenMesh, 'vehicle.sedan', e.pos, e.yaw, null, 100);
+      const stolenMesh = makeVehicleMesh(e.defId || 'vehicle.sedan', e.trafficColor || 0x7396a6, Boolean(e.isPolice));
+      this._mountVehicleInstance(stolenMesh, e.defId || 'vehicle.sedan', e.pos, e.yaw, null, 100, mountOpts);
       if (e.trafficIdx >= 0 && Array.isArray(this.traffic)) {
         const tr = this.traffic[e.trafficIdx];
         if (tr) { tr.hijacked = true; tr.speed = 0; }
@@ -1501,7 +1605,7 @@ export class GameApp {
         ? 'VEHICLE HIJACKED · WITNESS ALERTED POLICE'
         : 'VEHICLE HIJACKED');
     } else {
-      this._mountVehicleInstance(e.mesh, e.defId, e.pos, e.yaw, e.parkedRecord, e.healthOverride);
+      this._mountVehicleInstance(e.mesh, e.defId, e.pos, e.yaw, e.parkedRecord, e.healthOverride, mountOpts);
       this.hud?.toast?.('VEHICLE ACQUIRED');
     }
     this._finalizeVehicleMount(e.defId);
@@ -1513,25 +1617,7 @@ export class GameApp {
    * railings, or bay water.
    */
   _pickExitSide(mesh, yaw) {
-    const cfg = MOVEMENT_CONFIG.vehicle;
-    const sOff = cfg.exitSideOffset;
-    const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-    const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-    const sides = [
-      { id: 'driver', offset: side.clone().multiplyScalar(-sOff) },
-      { id: 'passenger', offset: side.clone().multiplyScalar(sOff) },
-    ];
-    for (const s of sides) {
-      const pos = mesh.position.clone().add(s.offset);
-      pos.y = (this.worldBuilder && this.worldBuilder.groundHeightAt)
-        ? this.worldBuilder.groundHeightAt(pos.x, pos.z) : 0;
-      const blocked = this.worldBuilder && this.worldBuilder.collidesWithBuildings &&
-        this.worldBuilder.collidesWithBuildings(pos, 0.55, { allowWater: false, y: pos.y });
-      const deepWater = this.worldBuilder && this.worldBuilder.getWaterDepthAt &&
-        this.worldBuilder.getWaterDepthAt(pos.x, pos.z) > 0.65;
-      if (!blocked && !deepWater) return s.id;
-    }
-    return 'driver';
+    return this._mountSeq._pickExitSide(mesh, yaw);
   }
 
   /**
@@ -1543,10 +1629,11 @@ export class GameApp {
     const defId = this.playerCar ? this.playerCar.userData.defId : 'vehicle.coupe';
     const def = getVehicleDef(defId);
     const speed = this.carState ? Math.abs(this.carState.velocity || 0) : 0;
-    const bail = speed > 14;
+    const bail = speed > (MOVEMENT_CONFIG.vehicle.bailSpeedThreshold || 14);
     const doorSide = this._pickExitSide(this.playerCar, this.carState ? this.carState.yaw : 0);
     this._mountSeq.beginExit({
       defId,
+      def,
       mesh: this.playerCar,
       yaw: this.carState ? this.carState.yaw : 0,
       speed,
@@ -1564,27 +1651,52 @@ export class GameApp {
     if (!e || !e.active) return;
     const now = this.totalTime || 0;
     const out = this._mountSeq.updateEntry(dt, now, this._playerInputMoving());
-    if (out.cancelled) return;
-
-    // Apply hinged door swing driven by the sequence (open during approach/enter,
-    // latch closed during seated) via the vehicle's door pivot target.
-    if (out.active && e.mesh && e.mesh.userData) {
-      this._applyMountDoor(e.mesh, e.doorSide || 'driver', out.doorAngle);
+    if (out.cancelled) {
+      if (e.mesh?.userData) e.mesh.userData.doorTargetAngle = 0;
+      if (this.player) this.player.visible = true;
+      this.hud?.toast?.('ENTRY CANCELLED');
+      return;
     }
 
-    // Camera dolly/FOV handover from on-foot shoulder cam to the class chase distance.
+    if (out.pullOutTriggered) {
+      this._performHijackPullOut(e);
+    }
+
+    // Apply hinged door swing on any vehicle/plane even before VehicleController owns it
+    if (out.active && e.mesh && e.mesh.userData) {
+      this._applyMountDoor(e.mesh, e.doorSide || 'driver', out.doorAngle);
+      updateVehicleDoorPivot(e.mesh, dt);
+    }
+
+    // Spin up Sunbird propeller smoothly during wing-step boarding
+    if (out.active && e.kind === 'plane' && this.aircraft?.state) {
+      this.aircraft.state.propSpinFactor = Math.max(this.aircraft.state.propSpinFactor || 0, out.propSpinFactor || 0);
+    }
+
+    // Camera dolly handover from on-foot shoulder cam to the class chase distance
     if (out.cameraTargetDist != null && this.cameraController && e.mesh) {
       const curDist = this.cameraController.distance || out.cameraTargetDist;
       this.cameraController.distance = lerp(curDist, out.cameraTargetDist, clamp(out.progress * 1.75, 0, 1));
-      if (this.cameraController.camera && typeof this.cameraController.camera.updateProjectionMatrix === 'function') {
-        this.cameraController.camera.updateProjectionMatrix();
-      }
     }
 
-    // Character placement: player glides to the door in approach, then hides
-    // (seated) during enter; the real occupancy handoff happens on complete.
-    if (out.active && (e.phase === 'approach' || e.phase === 'enter') && e.mesh) {
-      if (e.phase === 'enter') this.player.visible = false;
+    // Physically glide Mako along the approach/straddle/gunwale/wing-step offset arc
+    if (out.active && e.mesh && this.player) {
+      if (out.playerOffset) {
+        const sy = Math.sin(e.yaw);
+        const cy = Math.cos(e.yaw);
+        const ox = out.playerOffset.x;
+        const oy = out.playerOffset.y;
+        const oz = out.playerOffset.z;
+        this.player.position.set(
+          e.mesh.position.x + cy * ox + sy * oz,
+          e.mesh.position.y + oy,
+          e.mesh.position.z - sy * ox + cy * oz,
+        );
+        this.playerState.yaw = out.playerYaw;
+        this.player.rotation.y = out.playerYaw;
+      }
+      if (e.phase === 'seated') this.player.visible = false;
+      else if (e.phase === 'enter' && e.style === 'door') this.player.visible = out.progress < 0.72;
     }
 
     if (out.complete && out.completeOpts) {
@@ -1600,10 +1712,11 @@ export class GameApp {
 
     if (out.active && x.mesh && x.mesh.userData) {
       this._applyMountDoor(x.mesh, x.doorSide || 'driver', out.doorAngle);
+      updateVehicleDoorPivot(x.mesh, dt);
     }
 
     if (out.complete && out.completeOpts) {
-      this._completeExit({ bail: out.bail, doorSide: out.exitDoorSide, yaw: out.exitYaw });
+      this._completeExit({ bail: out.bail, doorSide: out.exitDoorSide, yaw: out.exitYaw, speed: x.speed });
     }
   }
 
@@ -1622,56 +1735,72 @@ export class GameApp {
     this.player.position.copy(exitRes.position);
     this.playerState.yaw = opts.yaw != null ? opts.yaw : x.yaw;
     this.player.visible = true;
+    // Empty car coasts forward via real physics (VehicleController keeps velVec intact!)
     if (this.playerCar) this.playerCar.userData.playerInCar = false;
     if (x.mesh && x.mesh.userData && x.mesh.userData.defId && this.economy.ownsVehicle(x.mesh.userData.defId)) {
       this.economy.setVehicleHealth(x.mesh.userData.defId, this.carState ? this.carState.health : 100);
     }
     if (this.vehicle && typeof this.vehicle.triggerDoor === 'function') {
-      this.vehicle.triggerDoor(0.55, opts.doorSide || x.doorSide);
+      this.vehicle.triggerDoor(0.55, exitRes.doorSide || opts.doorSide || x.doorSide);
     }
     this.cameraController.setAiming(false);
     this.cameraController.setInVehicle(false);
     if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.35);
     if (bail && this.particles) this.particles.emitSparks(this.player.position);
     if (bail) {
-      const fallDmg = Math.min(15, Math.round(((opts.speed != null ? opts.speed : x.speed) - 14) * 0.8));
-      if (fallDmg > 0 && this.character && typeof this.character.takeDamage === 'function') {
-        this.character.takeDamage(fallDmg);
+      const spd = opts.speed != null ? opts.speed : x.speed;
+      const fallDmg = Math.min(18, Math.round((spd - 14) * 0.8));
+      if (this.character?.state) {
+        this.character.state.velocity.set(Math.sin(x.yaw) * Math.min(9, spd * 0.4), 0, Math.cos(x.yaw) * Math.min(9, spd * 0.4));
+        this.character.stumbleTimer = Math.max(this.character.stumbleTimer || 0, 0.55);
       }
-      this.hud?.toast?.(`BAILED · ${fallDmg > 0 ? fallDmg + ' DMG' : 'OK'}`);
+      if (fallDmg > 0 && this.playerState) {
+        this.playerState.health = Math.max(1, (this.playerState.health ?? 100) - fallDmg);
+      }
+      this.hud?.toast?.(`BAILED · ${fallDmg > 0 ? fallDmg + ' DMG' : 'ROLL OK'}`);
     } else {
       this.hud?.toast?.('YOU LEFT THE VEHICLE');
     }
-    eventBus.emit('vehicle:exited', { vehicleId: exitedDefId, mode: 'car' });
+    eventBus.emit('vehicle:exited', { vehicleId: exitedDefId, mode: 'car', bail });
   }
 
   _completePlaneExit(x, opts) {
     this.playerState.inPlane = false;
     this.aircraft.setActive(false);
     const pPos = x.mesh ? x.mesh.position : this.planeMesh.position;
-    // Exit onto wing float / adjacent water glide.
-    this.player.position.set(clamp(pPos.x, -230, 230), Math.max(0, pPos.y), clamp(pPos.z + 4.2, -210, 210));
+    const isBail = Boolean(opts?.bail || x.bail);
+    const rawX = pPos.x + Math.cos(x.yaw) * -3.6;
+    const rawZ = pPos.z - Math.sin(x.yaw) * -3.6;
+    const ex = clamp(rawX, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2);
+    const ez = clamp(rawZ, WORLD_BOUNDS.minZ + 2, WORLD_BOUNDS.maxZ - 2);
+    const waterDepth = this.worldBuilder?.getWaterDepthAt ? this.worldBuilder.getWaterDepthAt(ex, ez) : 0;
+    const groundY = this.worldBuilder?.groundHeightAt ? this.worldBuilder.groundHeightAt(ex, ez) : 0;
+    this.player.position.set(ex, waterDepth > 0.65 ? -0.35 : Math.max(0, groundY), ez);
     this.playerState.yaw = x.yaw;
     this.player.visible = true;
     this.cameraController.setAiming(false);
     this.cameraController.setInVehicle(false);
     if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.4);
-    eventBus.emit('vehicle:exited', { vehicleId: 'vehicle.sunbird-seaplane', mode: 'plane' });
-    this.hud.toast('EXITED SUNBIRD SEAPLANE');
+    eventBus.emit('vehicle:exited', { vehicleId: 'vehicle.sunbird-seaplane', mode: 'plane', bail: isBail });
+    this.hud.toast(isBail ? (waterDepth > 0.65 ? 'WATER BAILOUT · SWIMMING' : 'PARACHUTE BAILOUT') : 'EXITED SUNBIRD SEAPLANE');
   }
 
   _completeBoatExit(x, opts) {
     this.playerState.inBoat = false;
     this.boat.state.active = false;
     const exitPos = resolveBoatExitPosition((x.mesh ? x.mesh.position : this.boatMesh.position), this.worldBuilder);
-    this.player.position.set(exitPos.x, exitPos.y, exitPos.z);
+    this.player.position.set(
+      clamp(exitPos.x, WORLD_BOUNDS.minX + 1.5, WORLD_BOUNDS.maxX - 1.5),
+      exitPos.y,
+      clamp(exitPos.z, WORLD_BOUNDS.minZ + 1.5, WORLD_BOUNDS.maxZ - 1.5),
+    );
     this.playerState.yaw = exitPos.zone === 'coral-villa-dock' ? -Math.PI / 2 : x.yaw;
     this.player.visible = true;
     this.cameraController.setAiming(false);
     this.cameraController.setInVehicle(false);
     if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.4);
-    eventBus.emit('vehicle:exited', { vehicleId: 'vehicle.speedboat', mode: 'boat' });
-    this.hud.toast('YOU LEFT THE SPEEDBOAT');
+    eventBus.emit('vehicle:exited', { vehicleId: 'vehicle.speedboat', mode: 'boat', zone: exitPos.zone });
+    this.hud.toast(exitPos.zone === 'water' ? 'SWIMMING ALONGSIDE SPEEDBOAT' : 'YOU LEFT THE SPEEDBOAT');
   }
 
   /**
@@ -1683,18 +1812,28 @@ export class GameApp {
       this.hud.toast('EXIT BUILDING FIRST');
       return;
     }
+    // Pressing F while mid-entry cancels cleanly so Mako never gets stuck!
+    if (this._mountSeq.isEntryActive()) {
+      this._cancelMountTransitions('cancel');
+      return;
+    }
     if (this.playerState.inPlane && this.planeMesh) {
-      if (this.planeMesh.position.y > 4.0) {
-        this.hud.toast('LAND NEAR GROUND TO EXIT PLANE');
+      if (this._mountSeq.isExitActive()) return;
+      const safe = this.aircraft.isSafeExit(MOVEMENT_CONFIG.vehicle.planeSafeExitSpeed || 8.5);
+      const waterDepth = this.worldBuilder?.getWaterDepthAt ? this.worldBuilder.getWaterDepthAt(this.planeMesh.position.x, this.planeMesh.position.z) : 0;
+      const allowBail = !safe && (this.planeMesh.position.y > 4.0 || waterDepth > 0.65);
+      if (!safe && !allowBail) {
+        this.hud.toast('SLOW DOWN TO EXIT SUNBIRD');
         return;
       }
-      if (this._mountSeq.isExitActive()) return;
       this._mountSeq.beginExit({
         defId: 'vehicle.seaplane',
         kind: 'plane',
+        entryMeta: { transitionStyle: 'wing-step', doorSide: 'driver', exitDuration: allowBail ? 0.45 : 0.72 },
         mesh: this.planeMesh,
         yaw: this.aircraft.state.yaw,
-        speed: 0,
+        speed: Math.abs(this.aircraft.state.velocity || 0),
+        bail: allowBail,
         now: this.totalTime || 0,
       });
       return;
@@ -1704,16 +1843,15 @@ export class GameApp {
       this._mountSeq.beginExit({
         defId: 'vehicle.speedboat',
         kind: 'boat',
+        entryMeta: { transitionStyle: 'gunwale', doorSide: 'driver', exitDuration: 0.6 },
         mesh: this.boatMesh,
         yaw: this.boat.state.yaw,
-        speed: 0,
+        speed: Math.abs(this.boat.state.velocity || 0),
         now: this.totalTime || 0,
       });
       return;
     }
     if (this.playerState.inVehicle) {
-      // Deferred, class-aware exit: clearance raycast + blocked-door fallback +
-      // high-speed shoulder-roll bail above ~14 m/s.
       this._beginExit();
       return;
     } else if (this.player.position.distanceTo(this.playerCar.position) < MOVEMENT_CONFIG.vehicle.enterRange) {
@@ -1736,11 +1874,15 @@ export class GameApp {
         rush: Boolean(this.input && typeof this.input.sprintHeld === 'function' && this.input.sprintHeld()),
       });
       return;
-    } else if (this.planeMesh && this.player.position.distanceTo(this.planeMesh.position) < 6.0) {
+    } else if (this.planeMesh && this.player.position.distanceTo(this.planeMesh.position) < (MOVEMENT_CONFIG.vehicle.planeEnterRange || 6.5)) {
+      if (!this.aircraft.canBoard(MOVEMENT_CONFIG.vehicle.planeMaxBoardSpeed || 6.0)) {
+        this.hud.toast('SUNBIRD MOVING TOO FAST TO BOARD');
+        return;
+      }
       this.cameraController.setAiming(false);
       this._beginEntry(this.planeMesh, 'vehicle.seaplane', this.planeMesh.position.clone(), this.aircraft.state.yaw, {
         kind: 'plane',
-        entryMeta: { transitionStyle: 'none', doorSide: 'driver', entryDuration: 1.05, rushDuration: 0.5, exitDuration: 0.85 },
+        entryMeta: { transitionStyle: 'wing-step', doorSide: 'driver', entryDuration: 1.12, rushDuration: 0.65, exitDuration: 0.78 },
         rush: Boolean(this.input && typeof this.input.sprintHeld === 'function' && this.input.sprintHeld()),
       });
       return;
@@ -1748,7 +1890,7 @@ export class GameApp {
       this.cameraController.setAiming(false);
       this._beginEntry(this.boatMesh, 'vehicle.speedboat', this.boatMesh.position.clone(), this.boat.state.yaw, {
         kind: 'boat',
-        entryMeta: { transitionStyle: 'none', doorSide: 'driver', entryDuration: 1.0, rushDuration: 0.5, exitDuration: 0.8 },
+        entryMeta: { transitionStyle: 'gunwale', doorSide: 'driver', entryDuration: 0.88, rushDuration: 0.52, exitDuration: 0.65 },
         rush: Boolean(this.input && typeof this.input.sprintHeld === 'function' && this.input.sprintHeld()),
       });
       return;
@@ -1775,49 +1917,30 @@ export class GameApp {
           this._beginEntry(parked.mesh, parked.defId, parked.position.clone(), parked.yaw, {
             parkedRecord: parked,
             heatReported: lawRes.heatReported,
+            lawEvaluated: true,
             rush: Boolean(this.input && typeof this.input.sprintHeld === 'function' && this.input.sprintHeld()),
           });
           return;
         }
-        this.switchVehicle(parked);
+        // Owned parked vehicles also go through physical timed entry (no instant teleport!)
+        this._beginEntry(parked.mesh, parked.defId, parked.position.clone(), parked.yaw, {
+          parkedRecord: parked,
+          rush: Boolean(this.input && typeof this.input.sprintHeld === 'function' && this.input.sprintHeld()),
+        });
         return;
       }
 
       const trIdx = this._findNearbyTrafficIndex(this.player.position, MOVEMENT_CONFIG.vehicle.enterRange);
       if (trIdx >= 0) {
         const tr = this.traffic[trIdx];
-        const district = this.districtFor(tr.position);
-        const witnesses = this._collectLawWitnesses(tr.position);
-        const lawRes = this.trafficLaw.evaluateVehicleEntry({
+        const trDefId = tr.defId || 'vehicle.sedan';
+        // Defer NPC pull-out & witness-gated traffic law evaluation until door opens
+        this._beginEntry(tr.mesh, trDefId, tr.position.clone(), tr.yaw, {
           occupied: true,
-          owned: false,
-          district,
-          pos: tr.position,
-          witnesses,
-          wantedSystem,
-        });
-        this.hud.setLawStatus(this.trafficLaw.getHudLabel());
-        // Eject driver into nearby pedestrian list as fleeing witness
-        if (this.pedestrianAI && typeof this.pedestrianAI.getNPCs === 'function') {
-          const driverNpc = this.pedestrianAI.getNPCs().find((n) => !n.dead);
-          if (driverNpc) {
-            driverNpc.position.set(tr.position.x + Math.cos(tr.yaw) * 2.2, 0, tr.position.z - Math.sin(tr.yaw) * 2.2);
-            driverNpc.state = 'flee';
-            driverNpc.stateTimer = 7.0;
-            if (driverNpc._fleeFromVec) {
-              driverNpc._fleeFromVec.copy(tr.position);
-              driverNpc.fleeFrom = driverNpc._fleeFromVec;
-            } else {
-              driverNpc.fleeFrom = tr.position.clone();
-            }
-          }
-        }
-        this._beginEntry(tr.mesh, 'vehicle.sedan', tr.position.clone(), tr.yaw, {
-          occupied: true,
+          isPolice: Boolean(tr.isPolice),
           trafficIdx: trIdx,
           trafficMesh: tr.mesh,
           trafficColor: tr.color || null,
-          heatReported: lawRes.heatReported,
           rush: Boolean(this.input && typeof this.input.sprintHeld === 'function' && this.input.sprintHeld()),
         });
         return;
@@ -1833,7 +1956,6 @@ export class GameApp {
    */
   switchVehicle(parked) {
     const def = getVehicleDef(parked.defId);
-    // Only allow switching to owned vehicles
     if (!this.economy.ownsVehicle(parked.defId)) {
       const price = getVehiclePrice(parked.defId);
       this.hud.toast(`NOT OWNED · BUY ${def.name} FOR $${price} AT SHOP`);
@@ -2245,6 +2367,15 @@ export class GameApp {
         this.hud?.showCashPopup?.('JUICE FULL +HP/ARMOR', 'heal');
         this.hud?.toast?.(`${kiosk.label.toUpperCase()} · HEALTH & ARMOR RESTORED`);
         this.saveGame();
+        return;
+      }
+    }
+
+    // Dock / shoreline climb-out while swimming
+    if (!this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane && this.playerState.swimming && this.character?.climbOutOfWater) {
+      if (this.character.climbOutOfWater()) {
+        audio.playBeep(460, 'sine', 0.08);
+        this.hud?.toast?.('CLIMBING DOCK');
         return;
       }
     }
@@ -4037,9 +4168,9 @@ export class GameApp {
       }
       key = 'E';
     } else if (this.playerState.inPlane) {
-      label = (this.planeMesh && this.planeMesh.position.y > 4.0)
-        ? 'LAND BELOW 4M TO EXIT (UNAVAILABLE)'
-        : 'EXIT SUNBIRD PLANE';
+      const safeExit = this.aircraft?.isSafeExit ? this.aircraft.isSafeExit(MOVEMENT_CONFIG.vehicle.planeSafeExitSpeed || 8.5) : (!this.planeMesh || this.planeMesh.position.y <= 4.0);
+      const pWater = this.planeMesh && this.worldBuilder?.getWaterDepthAt ? this.worldBuilder.getWaterDepthAt(this.planeMesh.position.x, this.planeMesh.position.z) : 0;
+      label = safeExit ? 'EXIT SUNBIRD' : ((this.planeMesh && this.planeMesh.position.y > 4.0) || pWater > 0.65 ? 'BAIL OUT SUNBIRD' : 'SLOW DOWN TO EXIT (UNAVAILABLE)');
       key = 'F';
     } else if (this.playerState.inBoat) {
       label = 'EXIT SPEEDBOAT';
@@ -4069,11 +4200,14 @@ export class GameApp {
         label = 'REPAIR VEHICLE AT GARAGE';
         key = 'E';
       } else {
-        label = 'EXIT VEHICLE';
+        const spd = this.carState ? Math.abs(this.carState.velocity || 0) : 0;
+        label = spd > (MOVEMENT_CONFIG.vehicle.bailSpeedThreshold || 14) ? 'BAIL OUT' : `EXIT ${this._vehicleShortLabel(this.playerCar?.userData?.defId || 'vehicle.coupe')}`;
         key = 'F';
       }
-    } else if (this.planeMesh && pos.distanceTo(this.planeMesh.position) < 6.0) {
-      label = 'BOARD SUNBIRD PLANE';
+    } else if (this.planeMesh && pos.distanceTo(this.planeMesh.position) < (MOVEMENT_CONFIG.vehicle.planeEnterRange || 6.5)) {
+      label = this.aircraft?.canBoard?.(MOVEMENT_CONFIG.vehicle.planeMaxBoardSpeed || 6.0) !== false
+        ? 'BOARD SUNBIRD'
+        : 'SUNBIRD MOVING (UNAVAILABLE)';
       key = 'F';
     } else if (pos.distanceTo(this.boatMesh.position) < MOVEMENT_CONFIG.vehicle.boatEnterRange) {
       label = 'BOARD SPEEDBOAT';
@@ -4085,30 +4219,37 @@ export class GameApp {
       } else if (this.carState.health <= 0) {
         label = 'WRECKED · REPAIR AT GARAGE (UNAVAILABLE)';
       } else {
-        label = 'ENTER VEHICLE';
+        const short = this._vehicleShortLabel(defId);
+        label = defId === 'vehicle.motorcycle' ? `MOUNT ${short}` : `ENTER ${short}`;
       }
       key = 'F';
     } else if (Array.isArray(this.parkedVehicles)) {
       const parked = this.parkedVehicles.find(p => pos.distanceTo(p.position) < MOVEMENT_CONFIG.vehicle.enterRange);
       if (parked) {
         const owned = this.economy.ownsVehicle(parked.defId);
+        const short = this._vehicleShortLabel(parked.defId);
         if (owned && this.economy.isVehicleImpounded(parked.defId)) {
           label = `IMPOUNDED · RELEASE AT GARAGE ($${IMPOUND_RELEASE_FEE}) (UNAVAILABLE)`;
         } else if (!owned) {
-          const def = getVehicleDef(parked.defId);
           const district = this.districtFor(parked.position);
           label = (district === 'MARINA CRESCENT' || district === 'OCEAN MIRAGE STRIP')
-            ? `DRIVE ${def.name.toUpperCase()} (RESTRICTED LOT)`
-            : `BORROW ${def.name.toUpperCase()}`;
+            ? `HIJACK ${short} (RESTRICTED LOT)`
+            : (parked.defId === 'vehicle.motorcycle' ? `MOUNT ${short}` : `ENTER ${short}`);
         } else {
-          label = 'ENTER PARKED VEHICLE';
+          label = parked.defId === 'vehicle.motorcycle' ? `MOUNT ${short}` : `ENTER ${short}`;
         }
         key = 'F';
       }
     }
 
-    if (!label && this._findNearbyTrafficIndex(pos) >= 0) {
-      label = 'HIJACK VEHICLE';
+    if (!label && !this.playerState.inVehicle && !this.playerState.inBoat && !this.playerState.inPlane && this.playerState.swimming && this.character?.findDockClimbTarget?.(pos)) {
+      label = 'CLIMB DOCK';
+      key = 'E';
+    } else if (!label && this._findNearbyTrafficIndex(pos) >= 0) {
+      const trIdx = this._findNearbyTrafficIndex(pos);
+      const tr = this.traffic?.[trIdx];
+      const trShort = this._vehicleShortLabel(tr?.defId || 'vehicle.sedan');
+      label = `HIJACK ${trShort}`;
       key = 'F';
     } else if (!label && this.garagePos && pos.distanceTo(this.garagePos) < 7.5) {
       label = 'GARAGE & ARMORY';

@@ -84,7 +84,11 @@ export const MOVEMENT_CONFIG = {
     variableCutFactor: 0.46,
     airControl: 0.35,
     hardLandThreshold: 14.0,
+    tuckLandThreshold: 8.5,
     effectLandThreshold: 3.2,
+    fallDamageMinSpeed: 15.5,
+    fallDamagePerSpeed: 3.2,
+    fallDamageMax: 65,
     // Landing & micro-compression
     landSpeedPenaltyMin: 0.08,
     landSpeedPenaltyMax: 0.28,
@@ -117,6 +121,7 @@ export const MOVEMENT_CONFIG = {
     swimDepth: 0.75,      // chest-deep: full swim stroke
     exitSwimDepth: 0.60,  // hysteresis to exit swim
     rippleInterval: 0.35,
+    dockClimbReach: 3.2,
   },
   slope: {
     maxWalkableAngleDeg: 38,
@@ -143,11 +148,16 @@ export const MOVEMENT_CONFIG = {
   vehicle: {
     enterRange: 5.5,
     boatEnterRange: 15.0,
+    planeEnterRange: 6.5,
+    planeMaxBoardSpeed: 6.0,
+    planeSafeExitSpeed: 8.5,
     doorOpenAngle: 1.12,
     doorAnimSpeed: 7.5,
     exitSideOffset: 2.15,
     exitFrontBackOffset: 2.65,
     cameraTransitionSpeed: 6.5,
+    ignitionDelaySec: 0.28,
+    bailSpeedThreshold: 14.0,
   },
   fallRecovery: {
     outOfWorldY: -12.0,

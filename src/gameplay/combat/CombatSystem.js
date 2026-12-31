@@ -1224,6 +1224,9 @@ export class CombatSystem {
 
     audio.playBeep(100, 'sawtooth', 0.2);
     if (this.app.cameraController) this.app.cameraController.addShake(0.32 * coverMult * guardMult, 0.24);
+    if (this.app._mountSeq?.isAnyActive?.() && typeof this.app._cancelMountTransitions === 'function') {
+      this.app._cancelMountTransitions('hit');
+    }
     if (this.app.characterAnimator && !this.app.playerState.inVehicle && !this.isGuarding) {
       this.app.characterAnimator.triggerOneShot('hit_reaction', 0.35);
     }
@@ -1338,8 +1341,20 @@ export class CombatSystem {
       if (this.app?.interiorManager?.isInside?.() && typeof this.app.exitInterior === 'function') {
         this.app.exitInterior();
       }
-      if (this.app?.playerState?.inVehicle) {
+      if (this.app?._mountSeq?.isAnyActive?.()) {
+        if (typeof this.app._cancelMountTransitions === 'function') {
+          this.app._cancelMountTransitions('respawn');
+        } else {
+          this.app._mountSeq.cancelEntry?.();
+          this.app._mountSeq.cancelExit?.();
+        }
+      }
+      if (this.app?.playerState?.inVehicle || this.app?.playerState?.inBoat || this.app?.playerState?.inPlane) {
         this.app.playerState.inVehicle = false;
+        this.app.playerState.inBoat = false;
+        this.app.playerState.inPlane = false;
+        if (this.app.boat?.state) this.app.boat.state.active = false;
+        if (this.app.aircraft?.setActive) this.app.aircraft.setActive(false);
         this.app.player.visible = true;
         if (this.app.playerCar?.userData) this.app.playerCar.userData.playerInCar = false;
         this.app.cameraController?.setInVehicle?.(false);
