@@ -236,6 +236,9 @@ export class CameraController {
     this.pitch = clamp(basePitch + this.recoilPitch, -0.08, 0.62);
 
     const targetSide = this.inVehicle ? 0 : this._shoulderTarget;
+    // Mount choreography blend & side dir (0 when not mid-entry/exit).
+    const mountBlend = clamp(Number(opts.mountBlend) || 0, 0, 1);
+    const mountSide = Number(opts.mountSide) || 0;
     // Eased shoulder-swap transition instead of snapping
     this._shoulderBlend = lerp(this._shoulderBlend, targetSide, 1 - Math.exp(-this._shoulderBlendRate * safeDt));
     const goalShoulder = this._shoulderBlend === 0 ? 0 : (this.aiming ? 0.78 * this._shoulderBlend : 0.62 * this._shoulderBlend);
@@ -258,13 +261,17 @@ export class CameraController {
       : (typeof opts.cameraHeight === 'number' ? opts.cameraHeight : 1.52);
     this.targetHeight = lerp(this.targetHeight, desiredTargetY, springRate);
 
-    const reducedMotion = typeof document !== 'undefined' && document.body && document.body.classList.contains('reduced-motion');
+const reducedMotion = typeof document !== 'undefined' && document.body && document.body.classList.contains('reduced-motion');
     if (!reducedMotion && this.camera && typeof this.camera.updateProjectionMatrix === 'function') {
       const nitroKick = this.inVehicle && opts.boosting ? 7 : 0;
       const modeFovOffset = mode === 'hood' ? 6 : (mode === 'cinematic' ? -4 : 0);
+      // Mount choreography: during door-swing entry/exit ease FOV wider and add
+      // a gentle side-angle look-in; eases back to the base framing on completion.
+      const mountFov = 9;
       const targetFov = this.aiming
         ? this.aimFov
-        : this.baseFov + modeFovOffset + clamp((absSpeed - 10) * 0.36, 0, 12) + nitroKick;
+        : this.baseFov + modeFovOffset + clamp((absSpeed - 10) * 0.36, 0, 12) + nitroKick
+          + mountBlend * mountFov;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = lerp(this.camera.fov, targetFov, 1 - Math.exp(-8 * safeDt));
         this.camera.updateProjectionMatrix();
@@ -273,6 +280,12 @@ export class CameraController {
 
     _shoulderVec.set(-Math.cos(this.yaw) * this.shoulderOffset, 0, Math.sin(this.yaw) * this.shoulderOffset);
     _camTarget.copy(targetPos).add(_shoulderVec);
+    // Mount side-angle look-in: shift target perpendicular to facing during door swing.
+    if (mountBlend > 0.001 && mountSide !== 0) {
+      _camTarget.x += Math.cos(this.yaw) * mountSide * mountBlend * 0.85;
+      _camTarget.z -= Math.sin(this.yaw) * mountSide * mountBlend * 0.85;
+      _camTarget.y += mountBlend * 0.35;
+    }
     _camTarget.y += this.targetHeight;
 
     const pitchOffset = Math.sin(this.pitch) * this.distance * 0.65;

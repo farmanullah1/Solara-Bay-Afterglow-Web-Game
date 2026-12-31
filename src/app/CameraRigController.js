@@ -38,6 +38,25 @@ export class CameraRigController {
     this._animOpts.slipAngleDeg = app.playerState.inVehicle ? (app.carState.slipAngleDeg || 0) : 0;
     this._animOpts.boosting = Boolean(app.playerState.inVehicle && (app.carState?.boosting || app._nitroFlameTimer > 0));
 
+    // Mount choreography: eased FOV widening + side-angle look-in during door swing.
+    const mountSeq = app._mountSeq;
+    const entry = mountSeq && mountSeq.entry;
+    const exit = mountSeq && mountSeq.exit;
+    if (entry && entry.active && (entry.phase === 'approach' || entry.phase === 'enter')) {
+      const rawT = Math.min(1, Math.max(0, (app.totalTime - entry.startTime) / Math.max(0.001, entry.duration)));
+      const p = entry.phase === 'approach'
+        ? Math.sin(rawT * Math.PI) // peaks mid door-swing
+        : 0.35;
+      this._animOpts.mountBlend = p;
+      this._animOpts.mountSide = entry.doorSide === 'passenger' ? -1 : 1;
+    } else if (exit && exit.active) {
+      this._animOpts.mountBlend = 0.5;
+      this._animOpts.mountSide = exit.doorSide === 'passenger' ? -1 : 1;
+    } else {
+      this._animOpts.mountBlend = 0;
+      this._animOpts.mountSide = 0;
+    }
+
     const inRide = Boolean(app.playerState.inVehicle || app.playerState.inBoat || app.playerState.inPlane);
     if (app.cockpitMode && inRide && app.renderer?.camera) {
       const eyeY = app.playerState.inPlane ? 1.75 : (app.playerState.inBoat ? 1.45 : 1.18);

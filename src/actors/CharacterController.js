@@ -1482,32 +1482,6 @@ export class CharacterController {
     this.state.inCover = Boolean(this.coverSystem && this.coverSystem.active);
     this.state.peeking = Boolean(this.coverSystem && this.coverSystem.peeking);
 
-    // 180° pivot brake: detect sprint-speed direction reversal and apply a
-    // momentary brake + lean, emitting a dust-puff signal for the first frame.
-    if (this.state.moving && this._lastMoveDir.lengthSq() > 0.001) {
-      const dot = _move.x * this._lastMoveDir.x + _move.z * this._lastMoveDir.z;
-      const angleDeg = Math.acos(clamp(dot, -1, 1)) * (180 / Math.PI);
-      const brakeAngle = this.config.acceleration.pivotBrakeAngleDeg || 135;
-      if (angleDeg >= brakeAngle && sprint && this._pivotTimer <= 0) {
-        this._pivotTimer = this.config.acceleration.pivotBrakeDuration || 0.22;
-        this._pivotDustEmitted = false;
-        this.state.pivotLean = -1;
-      }
-    }
-    if (this.state.moving) {
-      this._lastMoveDir.set(_move.x, _move.z);
-    } else if (this.state.velocity.x * this.state.velocity.x + this.state.velocity.z * this.state.velocity.z < 0.05) {
-      this._lastMoveDir.set(0, 0);
-    }
-
-    // Crouch -> sprint burst window
-    if (this.crouch && wantSprint && !sprint) {
-      // just released crouch into sprint: arm burst
-    }
-    if (sprint && this._crouchSprintBurstTimer <= 0 && this.crouchTimer > 0) {
-      this._crouchSprintBurstTimer = this.config.acceleration.crouchSprintBurstSeconds || 0.22;
-    }
-
     const walkMode = typeof input.walkHeld === 'function' ? input.walkHeld() : false;
     const wantSprint = typeof input.sprintHeld === 'function' && input.sprintHeld() && this.state.moving && !this.prone && !this.crouch;
     const cfgStam = this.config.stamina;
@@ -1540,6 +1514,29 @@ export class CharacterController {
       : (this.crouch ? this.config.postures.crouch : this.config.postures.stand);
     const sprint = wantSprint && postureCfg.allowSprint && !this.sprintExhausted && !this.state.sliding;
     this.state.walking = Boolean(walkMode && !sprint && !this.crouch && !this.prone && this.state.moving);
+
+    // 180° pivot brake: detect sprint-speed direction reversal and apply a
+    // momentary brake + lean, emitting a dust-puff signal for the first frame.
+    if (this.state.moving && this._lastMoveDir.lengthSq() > 0.001) {
+      const dot = _move.x * this._lastMoveDir.x + _move.z * this._lastMoveDir.z;
+      const angleDeg = Math.acos(clamp(dot, -1, 1)) * (180 / Math.PI);
+      const brakeAngle = this.config.acceleration.pivotBrakeAngleDeg || 135;
+      if (angleDeg >= brakeAngle && sprint && this._pivotTimer <= 0) {
+        this._pivotTimer = this.config.acceleration.pivotBrakeDuration || 0.22;
+        this._pivotDustEmitted = false;
+        this.state.pivotLean = -1;
+      }
+    }
+    if (this.state.moving) {
+      this._lastMoveDir.set(_move.x, _move.z);
+    } else if (this.state.velocity.x * this.state.velocity.x + this.state.velocity.z * this.state.velocity.z < 0.05) {
+      this._lastMoveDir.set(0, 0);
+    }
+
+    // Crouch -> sprint burst window
+    if (sprint && this._crouchSprintBurstTimer <= 0 && this.crouchTimer > 0) {
+      this._crouchSprintBurstTimer = this.config.acceleration.crouchSprintBurstSeconds || 0.22;
+    }
 
     // 2. Sample current surface & slope before steering velocity
     const preSample = isSwimming

@@ -4183,6 +4183,118 @@ test('Round 26 Wave 2 cinematic pass: stucco/barnacled-piling/sand PBR maps, wat
   assert.equal(cine._disposables.length, 0);
 });
 
+test('VehicleMountSequence: door-blocked exit fallback picks passenger side', async () => {
+  const { VehicleMountSequence } = await import('../src/actors/VehicleMountSequence.js');
+
+  // Driver side blocked by a building; passenger side clear.
+  const worldBuilder = {
+    groundHeightAt: () => 0,
+    collidesWithBuildings: (pos) => pos.x < 0,
+    getWaterDepthAt: () => 0,
+  };
+  const mesh = { position: { x: 0, y: 0, z: 0 } };
+  const seq = new VehicleMountSequence(worldBuilder, null);
+  assert.equal(seq._pickExitSide(mesh, 0), 'passenger', 'Should fall back to passenger side when driver blocked');
+
+  // Driver clear -> driver side.
+  const openWorld = {
+    groundHeightAt: () => 0,
+    collidesWithBuildings: () => false,
+    getWaterDepthAt: () => 0,
+  };
+  const seq2 = new VehicleMountSequence(openWorld, null);
+  assert.equal(seq2._pickExitSide(mesh, 0), 'driver', 'Should prefer driver side when clear');
+
+  // Deep water on both sides -> driver default.
+  const waterWorld = {
+    groundHeightAt: () => 0,
+    collidesWithBuildings: () => false,
+    getWaterDepthAt: () => 5,
+  };
+  const seq3 = new VehicleMountSequence(waterWorld, null);
+  assert.equal(seq3._pickExitSide(mesh, 0), 'driver', 'Should default to driver when both sides water-blocked');
+});
+
+test('VehicleMountSequence: hijack entry uses longer duration and completion flags occupancy', async () => {
+  const { VehicleMountSequence, HIJACK_ENTRY_DURATION } = await import('../src/actors/VehicleMountSequence.js');
+
+  const mesh = { position: { x: 0, y: 0, z: 0 }, userData: {} };
+  const seq = new VehicleMountSequence(null, null);
+  const started = seq.beginEntry({
+    defId: 'vehicle.sedan',
+    mesh,
+    pos: { x: 0, y: 0, z: 0 },
+    yaw: 0,
+    occupied: true,
+    trafficIdx: 3,
+    trafficColor: 0x7396a6,
+    now: 0,
+  });
+  assert.equal(started, true);
+  assert.equal(seq.entry.occupied, true);
+  assert.equal(seq.entry.duration, HIJACK_ENTRY_DURATION, 'Hijack entry should use 1.25s duration');
+
+  // Advance through the phases (each updateEntry handles one transition step).
+  let now = 0;
+  let out = seq.updateEntry(1 / 60, now, false);
+  assert.equal(out.active, true);
+  assert.equal(out.hijack, true);
+
+  let done = null;
+  for (let i = 0; i < 600 && !done; i++) {
+    now += 1 / 60;
+    out = seq.updateEntry(1 / 60, now, false);
+    if (out.complete) done = out;
+  }
+  assert.ok(done, 'Should complete after advancing through all phases');
+  assert.equal(done.completeOpts.occupied, true);
+  assert.equal(done.completeOpts.trafficIdx, 3);
+  assert.equal(done.completeOpts.defId, 'vehicle.sedan');
+});
+
+test('VehicleMountSequence: high-speed bailout flag and mid-approach cancel safety', async () => {
+  const { VehicleMountSequence, BAIL_SPEED_THRESHOLD } = await import('../src/actors/VehicleMountSequence.js');
+
+  // Bailout triggered above threshold.
+  const seq = new VehicleMountSequence(null, null);
+  seq.beginExit({
+    defId: 'vehicle.coupe',
+    mesh: { position: { x: 0, y: 0, z: 0 } },
+    yaw: 0,
+    speed: BAIL_SPEED_THRESHOLD + 1,
+    now: 0,
+  });
+  assert.equal(seq.exit.bail, true, 'Exit above bail threshold should flag bail');
+  assert.equal(seq.exit.phase, 'bail');
+
+  // Just below threshold -> not bail, starts in 'check'.
+  const seq2 = new VehicleMountSequence(null, null);
+  seq2.beginExit({
+    defId: 'vehicle.coupe',
+    mesh: { position: { x: 0, y: 0, z: 0 } },
+    yaw: 0,
+    speed: BAIL_SPEED_THRESHOLD - 0.5,
+    now: 0,
+  });
+  assert.equal(seq2.exit.bail, false);
+  assert.equal(seq2.exit.phase, 'check');
+
+  // Mid-approach cancel: moving input during approach cancels the sequence.
+  const seq3 = new VehicleMountSequence(null, null);
+  seq3.beginEntry({ defId: 'vehicle.coupe', mesh: { position: { x: 0, y: 0, z: 0 } }, pos: { x: 0, y: 0, z: 0 }, yaw: 0, now: 0 });
+  assert.equal(seq3.isEntryActive(), true);
+  const out = seq3.updateEntry(1 / 60, 0, true); // inputMoving = true during approach
+  assert.equal(out.cancelled, true, 'Approaching with input should cancel entry');
+  assert.equal(seq3.isEntryActive(), false, 'Entry should be inactive after cancel');
+
+  // Rush (Shift) should NOT be cancelled by input during approach.
+  const seq4 = new VehicleMountSequence(null, null);
+  seq4.beginEntry({ defId: 'vehicle.coupe', mesh: { position: { x: 0, y: 0, z: 0 } }, pos: { x: 0, y: 0, z: 0 }, yaw: 0, now: 0, rush: true });
+  const out4 = seq4.updateEntry(1 / 60, 0, true); // inputMoving but rush -> should not cancel
+  assert.equal(Boolean(out4.cancelled), false, 'Rush entry should not be cancelled by input');
+  assert.equal(seq4.isEntryActive(), true, 'Rush entry should remain active');
+});
+
 
 
 

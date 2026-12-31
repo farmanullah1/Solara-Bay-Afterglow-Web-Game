@@ -15,6 +15,7 @@ import { MOVEMENT_CONFIG } from '../data/movement-config.js';
 import { applyOutfitToHumanoid } from '../actors/CharacterModel.js';
 import { disposeObject3DResources } from '../world/WorldStreamer.js';
 import { CharacterAnimator } from '../actors/CharacterAnimator.js';
+import { VehicleMountSequence } from '../actors/VehicleMountSequence.js';
 import { makeBoat, BoatController, resolveBoatExitPosition } from '../actors/BoatController.js';
 import { makePlane, AircraftController } from '../actors/AircraftController.js';
 import { PoliceController, makeSwatVanMesh, makePoliceChopperMesh } from '../actors/PoliceController.js';
@@ -217,15 +218,7 @@ export class GameApp {
     this.movementDebug = null;
     this.aiDebug = null;
     // Non-instant, interruptible vehicle entry/exit sequencing state.
-    this._entry = {
-      active: false, phase: null, defId: null, mesh: null, yaw: 0, pos: null,
-      startTime: 0, duration: 0, doorSide: 'driver', rush: false,
-      parkedRecord: null, trafficIdx: -1, trafficMesh: null, occupied: false, healthOverride: null,
-    };
-    this._exit = {
-      active: false, phase: null, defId: null, mesh: null, yaw: 0, speed: 0,
-      startTime: 0, duration: 0, doorSide: 'driver', bail: false,
-    };
+    this._mountSeq = new VehicleMountSequence(this.worldBuilder, this.audioManager);
     this._stats = null;
     if (import.meta.env.DEV) {
       import('../ui/debug/MovementDebugOverlay.js').then(({ MovementDebugOverlay }) => {
@@ -1371,22 +1364,16 @@ export class GameApp {
    * Cancellable before seated by moving (WASD) or tapping the vehicle key again.
    */
   _beginEntry(mesh, defId, pos, yaw, opts = {}) {
-    if (this._entry.active) this._cancelEntry();
-    if (this._exit.active) return;
-    const meta = this._getEntryMeta(defId);
-    const rush = Boolean(opts.rush);
-    const duration = rush ? (meta.rushDuration || 0.45) : (meta.entryDuration || 0.8);
-    this._entry = {
-      active: true,
-      phase: 'approach',
+    if (this._mountSeq.isExitActive()) return;
+    this._mountSeq.beginEntry({
       defId,
+      kind: opts.kind || 'car',
+      entryMeta: opts.entryMeta || null,
       mesh,
       yaw: yaw || 0,
       pos: pos ? pos.clone() : null,
-      startTime: this.totalTime || 0,
-      duration,
-      doorSide: meta.doorSide || 'driver',
-      rush,
+      now: this.totalTime || 0,
+      rush: Boolean(opts.rush),
       parkedRecord: opts.parkedRecord || null,
       trafficIdx: opts.trafficIdx || -1,
       trafficMesh: opts.trafficMesh || null,
@@ -1394,22 +1381,30 @@ export class GameApp {
       occupied: Boolean(opts.occupied),
       heatReported: Boolean(opts.heatReported),
       healthOverride: opts.healthOverride != null ? opts.healthOverride : null,
-    };
+    });
     if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
-    if (mesh && typeof mesh.triggerDoor === 'function') mesh.triggerDoor(0.2, this._entry.doorSide);
+    const e0 = this._mountSeq.entry;
+    if (mesh && e0) {
+      mesh.userData.doorSide = e0.doorSide || 'driver';
+      mesh.userData.doorHoldTimer = 0;
+    }
     this.hud?.toast?.('ENTERING VEHICLE');
   }
 
+  /** Map a 0..1 open amount to the vehicle's hinged door target angle. */
+  _applyMountDoor(mesh, doorSide, open01) {
+    if (!mesh || !mesh.userData) return;
+    const sign = doorSide === 'passenger' ? -1 : 1;
+    mesh.userData.doorSide = doorSide;
+    mesh.userData.doorHoldTimer = 0;
+    mesh.userData.doorTargetAngle = sign * (MOVEMENT_CONFIG.vehicle.doorOpenAngle || 1.12) * clamp(open01, 0, 1);
+  }
+
   _cancelEntry() {
-    const e = this._entry;
-    if (!e || !e.active) return;
-    if (e.mesh && typeof e.mesh.triggerDoor === 'function') e.mesh.triggerDoor(0.2, e.doorSide);
-    this._entry = {
-      active: false, phase: null, defId: null, mesh: null, yaw: 0, pos: null,
-      startTime: 0, duration: 0, doorSide: 'driver', rush: false,
-      parkedRecord: null, trafficIdx: -1, trafficMesh: null, trafficColor: null,
-      occupied: false, heatReported: false, healthOverride: null,
-    };
+    if (!this._mountSeq.isEntryActive()) return;
+    const e = this._mountSeq.entry;
+    if (e && e.mesh && typeof e.mesh.triggerDoor === 'function') e.mesh.triggerDoor(0.2, e.doorSide);
+    this._mountSeq.cancelEntry();
     if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.2);
   }
 
@@ -1445,10 +1440,53 @@ export class GameApp {
     eventBus.emit('vehicle:entered', { vehicleId: defId, mode: 'car' });
   }
 
+  _finalizePlaneEntry(e) {
+    if (this.combat) {
+      this.combat.interruptAttack({ cancelReload: true });
+      this.combat.coverSystem.exitCover();
+    }
+    this.playerState.inPlane = true;
+    this.player.visible = false;
+    this.aircraft.setActive(true);
+    this.cameraController.setAiming(false);
+    this.cameraController.setInVehicle(true);
+    if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.45);
+    this._syncCameraVehicleColliders();
+    this._applyMountDoor(e.mesh, 'driver', 0);
+    eventBus.emit('vehicle:entered', { vehicleId: 'vehicle.sunbird-seaplane', mode: 'plane' });
+    this.hud.toast('SUNBIRD SEAPLANE · HOLD W TO ACCELERATE, SHIFT TO CLIMB');
+  }
+
+  _finalizeBoatEntry(e) {
+    if (this.combat) {
+      this.combat.interruptAttack({ cancelReload: true });
+      this.combat.coverSystem.exitCover();
+    }
+    this.playerState.inBoat = true;
+    this.boat.state.active = true;
+    this.boat.state.velocity = 0;
+    this.player.visible = false;
+    this.cameraController.setAiming(false);
+    this.cameraController.setInVehicle(true);
+    if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.45);
+    this._syncCameraVehicleColliders();
+    this._applyMountDoor(e.mesh, 'driver', 0);
+    eventBus.emit('vehicle:entered', { vehicleId: 'vehicle.speedboat', mode: 'boat' });
+    this.hud.toast('SPEEDBOAT BOARDED · HIT CYAN BUOY TO RACE');
+  }
+
   _completeEntry() {
-    const e = this._entry;
+    const e = this._mountSeq.entry;
     if (!e || !e.active) return;
-    this._entry.active = false;
+    this._mountSeq.entry.active = false;
+    if (e.kind === 'plane') {
+      this._finalizePlaneEntry(e);
+      return;
+    }
+    if (e.kind === 'boat') {
+      this._finalizeBoatEntry(e);
+      return;
+    }
     if (e.occupied) {
       // Hijack: mount a fresh stolen sedan at the traffic car's spot, retire the traffic car.
       const stolenMesh = makeVehicleMesh('vehicle.sedan', e.trafficColor || 0x7396a6, false);
@@ -1498,133 +1536,103 @@ export class GameApp {
    * Begin exiting the vehicle. Above ~14 m/s triggers a shoulder-roll bailout.
    */
   _beginExit() {
-    if (this._exit.active) return;
-    if (this._entry.active) this._cancelEntry();
+    if (this._mountSeq.isExitActive()) return;
+    if (this._mountSeq.isEntryActive()) this._cancelEntry();
+    const defId = this.playerCar ? this.playerCar.userData.defId : 'vehicle.coupe';
+    const def = getVehicleDef(defId);
     const speed = this.carState ? Math.abs(this.carState.velocity || 0) : 0;
-    const meta = this._getEntryMeta(this.playerCar ? this.playerCar.userData.defId : 'vehicle.coupe');
     const bail = speed > 14;
-    this._exit = {
-      active: true,
-      phase: bail ? 'bail' : 'check',
-      defId: this.playerCar ? this.playerCar.userData.defId : 'vehicle.coupe',
+    const doorSide = this._pickExitSide(this.playerCar, this.carState ? this.carState.yaw : 0);
+    this._mountSeq.beginExit({
+      defId,
       mesh: this.playerCar,
       yaw: this.carState ? this.carState.yaw : 0,
       speed,
-      startTime: this.totalTime || 0,
-      duration: bail ? 0.5 : (meta.exitDuration || 0.5),
-      doorSide: this._pickExitSide(this.playerCar, this.carState ? this.carState.yaw : 0),
-      bail,
-    };
+      doorSide,
+      now: this.totalTime || 0,
+    });
+    const x = this._mountSeq.exit;
     this.hud?.toast?.(bail ? 'HIGH-SPEED BAIL' : 'EXITING VEHICLE');
     if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', bail ? 0.35 : 0.28);
-    if (this.playerCar && typeof this.playerCar.triggerDoor === 'function') {
-      this.playerCar.triggerDoor(0.2, this._exit.doorSide);
-    }
+    if (this.playerCar) this._applyMountDoor(this.playerCar, x ? x.doorSide : doorSide, 0.0);
   }
 
   _updateEntrySequence(dt) {
-    const e = this._entry;
+    const e = this._mountSeq.entry;
     if (!e || !e.active) return;
     const now = this.totalTime || 0;
-    const t = clamp((now - e.startTime) / Math.max(0.001, e.duration), 0, 1);
+    const out = this._mountSeq.updateEntry(dt, now, this._playerInputMoving());
+    if (out.cancelled) return;
+
+    // Apply hinged door swing driven by the sequence (open during approach/enter,
+    // latch closed during seated) via the vehicle's door pivot target.
+    if (out.active && e.mesh && e.mesh.userData) {
+      this._applyMountDoor(e.mesh, e.doorSide || 'driver', out.doorAngle);
+    }
 
     // Camera dolly/FOV handover from on-foot shoulder cam to the class chase distance.
-    if (this.cameraController && this.playerCar) {
-      const targetDist = this.cameraController.footDistance || 7.8;
-      const curDist = this.cameraController.distance || targetDist;
-      this.cameraController.distance = lerp(curDist, targetDist, clamp(t * 1.75, 0, 1));
+    if (out.cameraTargetDist != null && this.cameraController && e.mesh) {
+      const curDist = this.cameraController.distance || out.cameraTargetDist;
+      this.cameraController.distance = lerp(curDist, out.cameraTargetDist, clamp(out.progress * 1.75, 0, 1));
       if (this.cameraController.camera && typeof this.cameraController.camera.updateProjectionMatrix === 'function') {
         this.cameraController.camera.updateProjectionMatrix();
       }
     }
 
-    // Interrupt before seated: player moves away or taps vehicle key again.
-    if ((e.phase === 'approach' || e.phase === 'enter') && !e.rush && this._playerInputMoving()) {
-      this._cancelEntry();
-      return;
+    // Character placement: player glides to the door in approach, then hides
+    // (seated) during enter; the real occupancy handoff happens on complete.
+    if (out.active && (e.phase === 'approach' || e.phase === 'enter') && e.mesh) {
+      if (e.phase === 'enter') this.player.visible = false;
     }
 
-    if (e.phase === 'approach') {
-      // Door swings open; Mako approaches / duck-sits / straddles per class.
-      if (t >= 0.45) {
-        e.phase = 'enter';
-        e.startTime = now;
-        e.duration = Math.max(0.2, e.duration * 0.5);
-        this.player.visible = false;
-      }
-      return;
-    }
-    if (e.phase === 'enter') {
-      // Dolly into seat; upper-body aim stays disabled during entry.
-      if (t >= 1.0) {
-        e.phase = 'seated';
-        e.startTime = now;
-        e.duration = 0.35;
-      }
-      return;
-    }
-    if (e.phase === 'seated') {
-      // Door latches, engine ignition rumble, headlights flicker (L).
-      if (t >= 1.0) {
-        if (e.mesh && typeof e.mesh.triggerDoor === 'function') e.mesh.triggerDoor(0.35, e.doorSide);
-        if (this.particles) this.particles.emitSparks?.(e.mesh.position);
-        this._completeEntry();
-      }
-      return;
+    if (out.complete && out.completeOpts) {
+      this._completeEntry();
     }
   }
 
   _updateExitSequence(dt) {
-    const x = this._exit;
-    if (!x || !x.active) return;
+    if (!this._mountSeq.isExitActive()) return;
     const now = this.totalTime || 0;
-    const t = clamp((now - x.startTime) / Math.max(0.001, x.duration), 0, 1);
+    const out = this._mountSeq.updateExit(dt, now);
+    const x = this._mountSeq.exit;
 
-    if (x.phase === 'check') {
-      x.doorSide = this._pickExitSide(x.mesh, x.yaw);
-      x.phase = x.bail ? 'bail' : 'step';
-      x.startTime = now;
-      return;
+    if (out.active && x.mesh && x.mesh.userData) {
+      this._applyMountDoor(x.mesh, x.doorSide || 'driver', out.doorAngle);
     }
-    if (x.phase === 'step') {
-      if (t >= 1.0) this._completeExit();
-      return;
-    }
-    if (x.phase === 'bail') {
-      if (t >= 1.0) this._completeExit({ bail: true });
-      return;
+
+    if (out.complete && out.completeOpts) {
+      this._completeExit({ bail: out.bail, doorSide: out.exitDoorSide, yaw: out.exitYaw });
     }
   }
 
   _completeExit(opts = {}) {
-    const x = this._exit;
+    const x = this._mountSeq.exit;
     if (!x || !x.active) return;
-    const bail = Boolean(opts.bail);
+    this._mountSeq.exit.active = false;
+    if (x.kind === 'plane') { this._completePlaneExit(x, opts); return; }
+    if (x.kind === 'boat') { this._completeBoatExit(x, opts); return; }
+    const bail = Boolean(opts.bail) || x.bail;
     const exitedDefId = x.defId;
-    this._exit = {
-      active: false, phase: null, defId: null, mesh: null, yaw: 0, speed: 0,
-      startTime: 0, duration: 0, doorSide: 'driver', bail: false,
-    };
     const exitRes = resolveVehicleExitPosition(
       x.mesh ? x.mesh.position : new THREE.Vector3(),
-      x.yaw, this.worldBuilder, this.parkedVehicles
+      opts.yaw != null ? opts.yaw : x.yaw, this.worldBuilder, this.parkedVehicles
     );
     this.player.position.copy(exitRes.position);
-    this.playerState.yaw = x.yaw;
+    this.playerState.yaw = opts.yaw != null ? opts.yaw : x.yaw;
     this.player.visible = true;
     if (this.playerCar) this.playerCar.userData.playerInCar = false;
     if (x.mesh && x.mesh.userData && x.mesh.userData.defId && this.economy.ownsVehicle(x.mesh.userData.defId)) {
       this.economy.setVehicleHealth(x.mesh.userData.defId, this.carState ? this.carState.health : 100);
     }
     if (this.vehicle && typeof this.vehicle.triggerDoor === 'function') {
-      this.vehicle.triggerDoor(0.55, exitRes.doorSide);
+      this.vehicle.triggerDoor(0.55, opts.doorSide || x.doorSide);
     }
     this.cameraController.setAiming(false);
     this.cameraController.setInVehicle(false);
     if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.35);
     if (bail && this.particles) this.particles.emitSparks(this.player.position);
     if (bail) {
-      const fallDmg = Math.min(15, Math.round((x.speed - 14) * 0.8));
+      const fallDmg = Math.min(15, Math.round(((opts.speed != null ? opts.speed : x.speed) - 14) * 0.8));
       if (fallDmg > 0 && this.character && typeof this.character.takeDamage === 'function') {
         this.character.takeDamage(fallDmg);
       }
@@ -1633,6 +1641,35 @@ export class GameApp {
       this.hud?.toast?.('YOU LEFT THE VEHICLE');
     }
     eventBus.emit('vehicle:exited', { vehicleId: exitedDefId, mode: 'car' });
+  }
+
+  _completePlaneExit(x, opts) {
+    this.playerState.inPlane = false;
+    this.aircraft.setActive(false);
+    const pPos = x.mesh ? x.mesh.position : this.planeMesh.position;
+    // Exit onto wing float / adjacent water glide.
+    this.player.position.set(clamp(pPos.x, -230, 230), Math.max(0, pPos.y), clamp(pPos.z + 4.2, -210, 210));
+    this.playerState.yaw = x.yaw;
+    this.player.visible = true;
+    this.cameraController.setAiming(false);
+    this.cameraController.setInVehicle(false);
+    if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.4);
+    eventBus.emit('vehicle:exited', { vehicleId: 'vehicle.sunbird-seaplane', mode: 'plane' });
+    this.hud.toast('EXITED SUNBIRD SEAPLANE');
+  }
+
+  _completeBoatExit(x, opts) {
+    this.playerState.inBoat = false;
+    this.boat.state.active = false;
+    const exitPos = resolveBoatExitPosition((x.mesh ? x.mesh.position : this.boatMesh.position), this.worldBuilder);
+    this.player.position.set(exitPos.x, exitPos.y, exitPos.z);
+    this.playerState.yaw = exitPos.zone === 'coral-villa-dock' ? -Math.PI / 2 : x.yaw;
+    this.player.visible = true;
+    this.cameraController.setAiming(false);
+    this.cameraController.setInVehicle(false);
+    if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.4);
+    eventBus.emit('vehicle:exited', { vehicleId: 'vehicle.speedboat', mode: 'boat' });
+    this.hud.toast('YOU LEFT THE SPEEDBOAT');
   }
 
   /**
@@ -1649,31 +1686,27 @@ export class GameApp {
         this.hud.toast('LAND NEAR GROUND TO EXIT PLANE');
         return;
       }
-      this.playerState.inPlane = false;
-      this.aircraft.setActive(false);
-      const pPos = this.planeMesh.position;
-      this.player.position.set(clamp(pPos.x, -230, 230), Math.max(0, pPos.y), clamp(pPos.z + 4.2, -210, 210));
-      this.playerState.yaw = this.aircraft.state.yaw;
-      this.player.visible = true;
-      this.cameraController.setAiming(false);
-      this.cameraController.setInVehicle(false);
-      eventBus.emit('vehicle:exited', { vehicleId: 'vehicle.sunbird-seaplane', mode: 'plane' });
-      this.hud.toast('EXITED SUNBIRD SEAPLANE');
+      if (this._mountSeq.isExitActive()) return;
+      this._mountSeq.beginExit({
+        defId: 'vehicle.seaplane',
+        kind: 'plane',
+        mesh: this.planeMesh,
+        yaw: this.aircraft.state.yaw,
+        speed: 0,
+        now: this.totalTime || 0,
+      });
       return;
     }
     if (this.playerState.inBoat) {
-      this.playerState.inBoat = false;
-      this.boat.state.active = false;
-      // Disembark onto Coral Villa dock, nearest Coral Key shoreline, or mainland promenade
-      const exitPos = resolveBoatExitPosition(this.boatMesh.position, this.worldBuilder);
-      this.player.position.set(exitPos.x, exitPos.y, exitPos.z);
-      this.playerState.yaw = exitPos.zone === 'coral-villa-dock' ? -Math.PI / 2 : this.boat.state.yaw;
-      this.player.visible = true;
-      this.cameraController.setAiming(false);
-      this.cameraController.setInVehicle(false);
-      if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.35);
-      eventBus.emit('vehicle:exited', { vehicleId: 'vehicle.speedboat', mode: 'boat' });
-      this.hud.toast('YOU LEFT THE SPEEDBOAT');
+      if (this._mountSeq.isExitActive()) return;
+      this._mountSeq.beginExit({
+        defId: 'vehicle.speedboat',
+        kind: 'boat',
+        mesh: this.boatMesh,
+        yaw: this.boat.state.yaw,
+        speed: 0,
+        now: this.totalTime || 0,
+      });
       return;
     }
     if (this.playerState.inVehicle) {
@@ -1703,30 +1736,20 @@ export class GameApp {
       return;
     } else if (this.planeMesh && this.player.position.distanceTo(this.planeMesh.position) < 6.0) {
       this.cameraController.setAiming(false);
-      this.playerState.inPlane = true;
-      if (this.combat) {
-        this.combat.interruptAttack({ cancelReload: true });
-        this.combat.coverSystem.exitCover();
-      }
-      this.player.visible = false;
-      this.aircraft.setActive(true);
-      this.cameraController.setInVehicle(true);
-      eventBus.emit('vehicle:entered', { vehicleId: 'vehicle.sunbird-seaplane', mode: 'plane' });
-      this.hud.toast('SUNBIRD SEAPLANE · HOLD W TO ACCELERATE, SHIFT TO CLIMB');
+      this._beginEntry(this.planeMesh, 'vehicle.seaplane', this.planeMesh.position.clone(), this.aircraft.state.yaw, {
+        kind: 'plane',
+        entryMeta: { transitionStyle: 'none', doorSide: 'driver', entryDuration: 1.05, rushDuration: 0.5, exitDuration: 0.85 },
+        rush: Boolean(this.input && typeof this.input.sprintHeld === 'function' && this.input.sprintHeld()),
+      });
+      return;
     } else if (this.player.position.distanceTo(this.boatMesh.position) < MOVEMENT_CONFIG.vehicle.boatEnterRange) {
       this.cameraController.setAiming(false);
-      this.playerState.inBoat = true;
-      if (this.combat) {
-        this.combat.interruptAttack({ cancelReload: true });
-        this.combat.coverSystem.exitCover();
-      }
-      this.player.visible = false;
-      this.boat.state.active = true;
-      this.boat.state.velocity = 0;
-      this.cameraController.setInVehicle(true);
-      if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
-      eventBus.emit('vehicle:entered', { vehicleId: 'vehicle.speedboat', mode: 'boat' });
-      this.hud.toast('SPEEDBOAT BOARDED · HIT CYAN BUOY TO RACE');
+      this._beginEntry(this.boatMesh, 'vehicle.speedboat', this.boatMesh.position.clone(), this.boat.state.yaw, {
+        kind: 'boat',
+        entryMeta: { transitionStyle: 'none', doorSide: 'driver', entryDuration: 1.0, rushDuration: 0.5, exitDuration: 0.8 },
+        rush: Boolean(this.input && typeof this.input.sprintHeld === 'function' && this.input.sprintHeld()),
+      });
+      return;
     } else {
       const parked = this.parkedVehicles.find(p => this.player.position.distanceTo(p.position) < MOVEMENT_CONFIG.vehicle.enterRange);
       if (parked) {
