@@ -808,6 +808,7 @@ export class GameApp {
         }
       });
       this._strideTimer = 0;
+      this._prevFootPlantSide = null;
       this._pendingMissionOffer = null;
       this._virtualKeys = Object.create(null);
       this._touchDodgeHold = 0;
@@ -4975,18 +4976,35 @@ export class GameApp {
                 this.playerState.inVehicle,
                 this._charAnimOpts,
               );
-            // Surface-aware footsteps tied to character stride cadence and speed
+            // Surface-aware footsteps synced to animation foot-plant L/R events + surface particles.
             if (!this.playerState.inVehicle && grounded && !this.playerState.swimming && speed > 0.55) {
-              this._strideTimer += stepDt * Math.max(1.2, speed / 2.25);
-              if (this._strideTimer >= 1.0) {
-                this._strideTimer -= 1.0;
+              const side = this.playerState.footPlantSide;
+              if (side && side !== this._prevFootPlantSide) {
+                this._prevFootPlantSide = side;
                 const inside = Boolean(this.interiorManager?.isInside?.());
                 const surf = this.worldBuilder.getFootstepSurfaceAt(this.player.position.x, this.player.position.z, inside);
                 if (this.audioManager) {
                   this.audioManager.playFootstep(surf, this.player.position, clamp(speed / 9, 0.25, 1.0));
                 }
+                if (this.particles) {
+                  const footColor =
+                    surf === 'water' ? 0x9fd6ff :
+                    surf === 'wet'   ? 0x7aa8c4 :
+                    surf === 'ice'   ? 0xd9e6ff :
+                    surf === 'dirt'  ? 0x8a6b4c :
+                    surf === 'grass' ? 0x6fa352 :
+                    surf === 'concrete' || surf === 'pavement' ? 0x9aa7b2 :
+                    0xcfd6e0;
+                  const sx = (this.player.position.x || 0) + (Math.random() - 0.5) * 0.3;
+                  const sz = (this.player.position.z || 0) + (Math.random() - 0.5) * 0.3;
+                  for (let p = 0; p < 4; p++) {
+                    const a = (Math.random() - 0.5) * Math.PI;
+                    this.particles.emit(sx, this.player.position.y + 0.05, sz, Math.cos(a) * 0.9, 0.45, Math.sin(a) * 0.9, { color: footColor, scale: 0.28, grow: 1.3, life: 0.32 });
+                  }
+                }
               }
             } else {
+              this._prevFootPlantSide = null;
               this._strideTimer = 0.65;
             }
           }

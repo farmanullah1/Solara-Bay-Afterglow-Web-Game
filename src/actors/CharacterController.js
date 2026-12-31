@@ -938,10 +938,14 @@ export class CharacterController {
       justRecovered: false,
       lastLanding: null,
       raycastGrounded: false,
-      groundSupportCount: 5,
-      dodging: false,
-      dodgeIFrames: false,
-    };
+       groundSupportCount: 5,
+       dodging: false,
+       dodgeIFrames: false,
+       heavyBreathing: 0,
+       sprintBank: 0,
+       pivotLean: 0,
+       footPlantSide: 'left',
+     };
     this.mesh.position.set(0, 0, 53);
     this.verticalVel = 0;
     this.grounded = true;
@@ -970,6 +974,13 @@ export class CharacterController {
     this._wetness = 0;
     this.coverSystem = null;
     this.anim = new AnimationGraph(this.mesh.userData);
+    // Mako movement-feel scratch state (zero-allocation, reused).
+    this._pivotTimer = 0;
+    this._pivotDustEmitted = false;
+    this._crouchSprintBurstTimer = 0;
+    this._footPlantPhase = 0;
+    this._lastMoveDir = new THREE.Vector2(0, 0);
+    this._sprintBank = 0;
   }
 
   isDodging() {
@@ -1471,6 +1482,32 @@ export class CharacterController {
     this.state.inCover = Boolean(this.coverSystem && this.coverSystem.active);
     this.state.peeking = Boolean(this.coverSystem && this.coverSystem.peeking);
 
+    // 180° pivot brake: detect sprint-speed direction reversal and apply a
+    // momentary brake + lean, emitting a dust-puff signal for the first frame.
+    if (this.state.moving && this._lastMoveDir.lengthSq() > 0.001) {
+      const dot = _move.x * this._lastMoveDir.x + _move.z * this._lastMoveDir.z;
+      const angleDeg = Math.acos(clamp(dot, -1, 1)) * (180 / Math.PI);
+      const brakeAngle = this.config.acceleration.pivotBrakeAngleDeg || 135;
+      if (angleDeg >= brakeAngle && sprint && this._pivotTimer <= 0) {
+        this._pivotTimer = this.config.acceleration.pivotBrakeDuration || 0.22;
+        this._pivotDustEmitted = false;
+        this.state.pivotLean = -1;
+      }
+    }
+    if (this.state.moving) {
+      this._lastMoveDir.set(_move.x, _move.z);
+    } else if (this.state.velocity.x * this.state.velocity.x + this.state.velocity.z * this.state.velocity.z < 0.05) {
+      this._lastMoveDir.set(0, 0);
+    }
+
+    // Crouch -> sprint burst window
+    if (this.crouch && wantSprint && !sprint) {
+      // just released crouch into sprint: arm burst
+    }
+    if (sprint && this._crouchSprintBurstTimer <= 0 && this.crouchTimer > 0) {
+      this._crouchSprintBurstTimer = this.config.acceleration.crouchSprintBurstSeconds || 0.22;
+    }
+
     const walkMode = typeof input.walkHeld === 'function' ? input.walkHeld() : false;
     const wantSprint = typeof input.sprintHeld === 'function' && input.sprintHeld() && this.state.moving && !this.prone && !this.crouch;
     const cfgStam = this.config.stamina;
@@ -1493,6 +1530,10 @@ export class CharacterController {
       this.state.stamina = Math.min(cfgStam.max, this.state.stamina + cfgStam.regenPerSec * regenMult * safeDt);
       if (this.state.stamina >= cfgStam.recoveryThreshold) this.sprintExhausted = false;
     }
+
+    // Heavy-breathing shoulder expansion signal (<25% stamina) for the animator.
+    const stamFrac = cfgStam.max > 0 ? this.state.stamina / cfgStam.max : 1;
+    this.state.heavyBreathing = stamFrac < 0.25 ? clamp((0.25 - stamFrac) / 0.25, 0, 1) : 0;
 
     const postureCfg = this.prone
       ? this.config.postures.prone
@@ -1558,10 +1599,19 @@ export class CharacterController {
       } else {
         _desired.copy(this.state.velocity);
       }
-    } else {
-      const frictionScale = preSample.surfaceType === 'ice' ? 0.35 : (preSample.surfaceType === 'wet' ? 0.78 : 1.0);
-      curveRate = (this.state.moving ? accCfg.groundAccelRate : accCfg.groundDecelRate) * frictionScale;
-    }
+     } else {
+       const frictionScale = preSample.surfaceType === 'ice' ? 0.35 : (preSample.surfaceType === 'wet' ? 0.78 : 1.0);
+       // Per-posture accel/decel so walk/jog/sprint/crouch/prone each have
+       // their own ~0.12s snappy start and weighty direction-change response.
+       const postureKey = this.prone ? 'prone' : (this.crouch ? 'crouch' : (sprint ? 'sprint' : (walkMode ? 'walk' : 'jog')));
+       const accelKey = postureKey + 'Accel';
+       const decelKey = postureKey + 'Decel';
+       curveRate = (this.state.moving ? (accCfg[accelKey] ?? accCfg.groundAccelRate) : (accCfg[decelKey] ?? accCfg.groundDecelRate)) * frictionScale;
+       // Pivot-brake reversal: scrub momentum while re-planting during the brake window.
+       if (this._pivotTimer > 0) {
+         curveRate *= this.config.acceleration.pivotBrakeStrength || 0.55;
+       }
+     }
 
     const alpha = expBlend(curveRate, safeDt);
     if (this.dodgeTimer > 0) {
@@ -1773,6 +1823,43 @@ export class CharacterController {
 
     this.mesh.rotation.y = this.state.yaw;
     const speed = Math.hypot(this.state.velocity.x, this.state.velocity.z);
+
+    // Mako movement-feel: decay timers, stride-phase for foot-plant L/R events,
+    // sprint bank/lean, and pivot lean reset for the animator.
+    if (this._pivotTimer > 0) {
+      this._pivotTimer = Math.max(0, this._pivotTimer - safeDt);
+      if (this._pivotTimer === 0) this.state.pivotLean = 0;
+    } else {
+      this.state.pivotLean = 0;
+    }
+    if (this._crouchSprintBurstTimer > 0) {
+      this._crouchSprintBurstTimer = Math.max(0, this._crouchSprintBurstTimer - safeDt);
+      this.state.sprintBank = clamp(this.state.sprintBank + safeDt * 4, 0, 1);
+    } else {
+      this.state.sprintBank *= Math.exp(-safeDt * 6);
+    }
+    // Stride phase drives foot-plant L/R footstep synchronization (speed-matched).
+    if (this.state.moving && this.grounded && speed > 0.35 && !isSwimming && !this.prone && !this.crouch) {
+      const ref = MOVEMENT_CONFIG.locomotion.refSpeed || 7;
+      const cycle = (speed / Math.max(1, ref));
+      this._footPlantPhase += safeDt * cycle * Math.PI * 2;
+      const phase = ((this._footPlantPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const side = phase < Math.PI ? 'left' : 'right';
+      const withinStride = phase / Math.PI;
+      // Rising edge every half-cycle -> foot plant event on the far foot.
+      const prevWithin = ((this._footPlantPhase - safeDt * cycle * Math.PI * 2) % Math.PI + Math.PI) % Math.PI;
+      const plantEdge = withinStride < prevWithin;
+      if (plantEdge) {
+        this.state.footPlantSide = side;
+        // Signal the first frame of a plant edge so GameApp can sync audio/particles.
+        this.state.footPlantStride = withinStride;
+      } else {
+        this.state.footPlantStride = withinStride;
+      }
+    } else {
+      this.state.footPlantStride = 0;
+    }
+
     if (!this.mesh.userData || !this.mesh.userData.managedByMixer) {
       this.anim.setSpeed(speed, sprint);
       this.anim.update(safeDt, speed);
