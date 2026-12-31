@@ -8,10 +8,18 @@ import {
   projectWorldToScreen,
 } from '../data/hud-config.js';
 import * as THREE from 'three';
+import { promptActionForLabel, resolvePromptKey } from './prompt-key.js';
+
+const escapeHtml = (value) => String(value == null ? '' : value)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
 
 export class HUD {
   constructor(ui) {
     this.ui = ui;
+    this.input = null;
     this._cache = Object.create(null);
     this._damagePool = [];
     this._damageCursor = 0;
@@ -26,6 +34,12 @@ export class HUD {
     this.waypoints3dEnabled = true;
     this._wpTempVec = new THREE.Vector3();
     this._wpPool = [];
+  }
+
+  setInput(input) {
+    this.input = input || null;
+    this._cache.promptSig = '';
+    return this.input;
   }
 
   applyHudTheme(themeId = 'sunset') {
@@ -686,16 +700,23 @@ export class HUD {
     this._setWidth('targetFill', ui.missionTargetFill, pct);
   }
 
-  showPrompt(label, key) {
+  showPrompt(label, key, options = {}) {
     const { ui } = this;
     if (!label) {
       this.hidePrompt();
       return;
     }
-    const signature = `${key}:${label}`;
+    if (options.blocked) {
+      this.hidePrompt();
+      return;
+    }
+    const inputMode = options.inputMode || this.input?.lastInputSource || 'keyboard';
+    const action = options.action || promptActionForLabel(label);
+    const keyLabel = options.keyLabel || resolvePromptKey(this.input, action, inputMode, key);
+    const signature = `${inputMode}:${keyLabel}:${label}`;
     if (this._cache.promptSig !== signature) {
       this._cache.promptSig = signature;
-      ui.prompt.innerHTML = `<kbd>${key}</kbd><span>${label}</span>`;
+      ui.prompt.innerHTML = `<kbd data-input-mode="${escapeHtml(inputMode)}">${escapeHtml(keyLabel)}</kbd><span>${escapeHtml(label)}</span>`;
     }
     if (this._cache.promptVis !== true) {
       this._cache.promptVis = true;

@@ -48,6 +48,7 @@ import { getVehiclePrice, getPaintColor, getSafehouse, getSafehouses } from '../
 import { getTargetHealth } from '../data/combat/equipment-catalog.js';
 import { EconomySystem, IMPOUND_RELEASE_FEE } from '../gameplay/economy/EconomySystem.js';
 import { CombatSystem } from '../gameplay/combat/CombatSystem.js';
+import { shouldBlockCombat } from '../gameplay/combat/ui-blocking.js';
 import { SafehouseSystem } from '../gameplay/economy/SafehouseSystem.js';
 import { CollectiblesSystem } from '../gameplay/CollectiblesSystem.js';
 import { PickupSystem } from '../gameplay/PickupSystem.js';
@@ -484,6 +485,7 @@ export class GameApp {
     // UI systems
     /** @type {HUD} HUD system */
     this.hud = new HUD(ui);
+    this.hud.setInput(this.input);
     /** @type {Minimap} Minimap system */
     this.minimap = new Minimap(ui.minimap, 252, 30);
     /** @type {DialogueSystem} Dialogue system */
@@ -3969,20 +3971,21 @@ export class GameApp {
 
   updatePrompt() {
     const { ui } = this;
-    const modalOpen = Boolean(
-      this.mapSystem?.isVisible?.()
-      || this.settings?.isVisible?.()
-      || this.dialogue?.isActive?.()
-      || this.miniGameSystem?.isActive?.()
-      || this.careerCloudController?.isOpen?.()
-      || (ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden'))
-      || (ui.shopScreen && !ui.shopScreen.classList.contains('hidden'))
-      || (ui.safehouseTerminalScreen && !ui.safehouseTerminalScreen.classList.contains('hidden'))
-      || (ui.activitiesScreen && !ui.activitiesScreen.classList.contains('hidden'))
-      || (ui.missionBriefScreen && !ui.missionBriefScreen.classList.contains('hidden'))
-      || (ui.complete && !ui.complete.classList.contains('hidden')),
-    );
-    if (!this.running || this.paused || modalOpen || (this.playerState?.health ?? 100) <= 0) {
+    const uiFlags = {
+      mapOpen: Boolean(this.mapSystem?.isVisible?.()),
+      settingsOpen: Boolean(this.settings?.isVisible?.()),
+      dialogueActive: Boolean(this.dialogue?.isActive?.()),
+      miniGameActive: Boolean(this.miniGameSystem?.isActive?.()),
+      careerCloudOpen: Boolean(this.careerCloudController?.isOpen?.()),
+      phoneOpen: Boolean(ui.phoneScreen && !ui.phoneScreen.classList.contains('hidden')),
+      shopOpen: Boolean(ui.shopScreen && !ui.shopScreen.classList.contains('hidden')),
+      safehouseTerminalOpen: Boolean(ui.safehouseTerminalScreen && !ui.safehouseTerminalScreen.classList.contains('hidden')),
+      activitiesOpen: Boolean(ui.activitiesScreen && !ui.activitiesScreen.classList.contains('hidden')),
+      missionBriefOpen: Boolean(ui.missionBriefScreen && !ui.missionBriefScreen.classList.contains('hidden')),
+      missionCompleteOpen: Boolean(ui.complete && !ui.complete.classList.contains('hidden')),
+    };
+    const blocked = !this.running || this.paused || healthBlocked(uiFlags) || shouldBlockCombat(uiFlags);
+    if (blocked || (this.playerState?.health ?? 100) <= 0) {
       this.hud.hidePrompt();
       return;
     }
