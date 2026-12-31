@@ -1308,6 +1308,10 @@ export class CharacterController {
 
     const pos = this.mesh.position;
     if (aff.type === 'vault') {
+      // Stamina micro-cost to vault; insufficient stamina refuses the vault.
+      const vaultCost = this.config.vault?.staminaCost ?? 8;
+      if (this.state.stamina !== undefined && this.state.stamina < vaultCost) return null;
+      if (this.state.stamina !== undefined) this.state.stamina = Math.max(0, this.state.stamina - vaultCost);
       // Hop cleanly across the low barrier from current side to opposite side
       const dx = aff.x - pos.x;
       const dz = aff.z - pos.z;

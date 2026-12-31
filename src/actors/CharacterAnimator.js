@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MOVEMENT_CONFIG } from '../data/movement-config.js';
 import {
   CLIP,
   LOCOMOTION,
@@ -9,7 +10,22 @@ import {
 } from './anim-clips.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-const DEFAULT_TRANSITION = 0.28;
+const DEFAULT_TRANSITION = 0.22;
+
+const REF_SPEED = MOVEMENT_CONFIG.locomotion.refSpeed;
+
+// Gait reference speeds used for speed-matched cycle scaling (anti-skate).
+const GAIT_REF_SPEED = {
+  [CLIP.idle]: 0,
+  [CLIP.walk]: REF_SPEED.walk,
+  [CLIP.jog]: REF_SPEED.jog,
+  [CLIP.sprint]: REF_SPEED.sprint,
+  [CLIP.crouch]: REF_SPEED.crouch,
+  [CLIP.prone]: REF_SPEED.prone,
+  [CLIP.strafeLeft]: REF_SPEED.strafe,
+  [CLIP.strafeRight]: REF_SPEED.strafe,
+  [CLIP.walkBack]: REF_SPEED.walkBack,
+};
 
 export class CharacterAnimator {
   /**
@@ -21,6 +37,14 @@ export class CharacterAnimator {
     this.character = character;
     this.rig = character ? (character.userData && character.userData.rig) : null;
     this.skeleton = character ? (character.userData && character.userData.skeleton) : null;
+
+    // Optional ground sampler (x, z) -> groundY | null used for foot IK / planting.
+    this._groundSampler =
+      typeof opts.groundSampler === 'function'
+        ? opts.groundSampler
+        : (character && character.userData && typeof character.userData.groundHeightAt === 'function')
+          ? ((x, z) => character.userData.groundHeightAt(x, z))
+          : () => null;
 
     let mixer;
     if (opts.mixer !== undefined) {
@@ -92,6 +116,19 @@ export class CharacterAnimator {
       inVehicle: false,
       guarding: false,
     };
+
+    // Per-foot plant state for anti-skate foot locking.
+    this._footPhaseL = 0;
+    this._footPhaseR = Math.PI;
+
+    // Preallocated scratch vectors / quaternions (zero per-frame allocation).
+    this._scratchFootL = new THREE.Vector3();
+    this._scratchFootR = new THREE.Vector3();
+    this._scratchHip = new THREE.Vector3();
+    this._scratchUp = new THREE.Vector3(0, 1, 0);
+    this._scratchSlope = new THREE.Vector3();
+    this._scratchQ = new THREE.Quaternion();
+    this._scratchQ2 = new THREE.Quaternion();
 
     if (this._supportsRealMixer) {
       this._registerClips(opts.clips && opts.clips.length ? opts.clips : buildProceduralAnimationClips());
@@ -179,6 +216,11 @@ export class CharacterAnimator {
         this._supportsRealMixer = false;
       }
     }
+    // Re-derive ground sampler for the new mesh.
+    this._groundSampler =
+      character && character.userData && typeof character.userData.groundHeightAt === 'function'
+        ? ((x, z) => character.userData.groundHeightAt(x, z))
+        : () => null;
     if (this._supportsRealMixer) {
       this._registerClips(clips && clips.length ? clips : buildProceduralAnimationClips());
     }
@@ -276,6 +318,7 @@ export class CharacterAnimator {
 
   /**
    * Switch the locomotion clip with delta-time-scaled crossfading.
+   * Transition times come from LOCOMOTION (0.12–0.22 s) to prevent T-pose flashes.
    */
   setLocomotion(clipId, transitionTime = DEFAULT_TRANSITION, dt = 0) {
     if (!this.mixer || !this.rig) {
@@ -349,10 +392,24 @@ export class CharacterAnimator {
   }
 
   /**
+   * Speed-matched cycle factor: how fast the leg cycle should run relative to the
+   * clip's authored reference speed so feet don't skate at any gait.
+   */
+  _cycleFactor(clipId, speed) {
+    const ref = GAIT_REF_SPEED[clipId];
+    if (!ref || ref <= 0 || speed <= 0.35) return 1;
+    return clamp(speed / ref, 0.5, 1.6);
+  }
+
+  _reducedMotion() {
+    return typeof document !== 'undefined' && document.body && document.body.classList.contains('reduced-motion');
+  }
+
+  /**
    * Analytical 2-bone IK + spring secondary motion pass (zero allocations).
    * - Aim vertical pitch + shot recoil kick on upper body
    * - Off-hand 2-bone arm IK grip when holding 2-handed rifles/SMGs
-   * - Slope foot-clearance knee bend
+   * - Slope foot-clearance knee bend on both legs
    */
   _applyProceduralIKAndSprings(safeDt, inVehicle, extra = {}) {
     if (!this.rig || inVehicle) return;
@@ -371,7 +428,6 @@ export class CharacterAnimator {
         this.rig.chest.rotation.x += (-pitch * 0.25 - this._recoilSpring * 0.35) * w;
       }
 
-      // Two-handed forend 2-bone arm IK approximation for SMG & Marksman Rifle
       const weaponId = extra.weaponId || this.character?.userData?.equippedWeaponId || '';
       if (weaponId === 'weapon.compact-smg' || weaponId === 'weapon.marksman-rifle') {
         const reachBoost = weaponId === 'weapon.marksman-rifle' ? 0.24 : 0.14;
@@ -385,15 +441,70 @@ export class CharacterAnimator {
       }
     }
 
-    // Analytical slope foot-plant 2-bone knee offset when grounded on inclines
+    // Analytical slope foot-plant 2-bone knee offset on both legs
     const slopeDeg = extra.slopeAngleDeg || 0;
     if (slopeDeg > 2 && this.rig.legL && this.rig.shinL && this.rig.legR && this.rig.shinR) {
       const targetFlex = clamp((slopeDeg - 2) * 0.012, 0, 0.24);
       this._ikSmoothL += (targetFlex - this._ikSmoothL) * Math.min(1, safeDt * 10);
-      this.rig.legL.rotation.x -= this._ikSmoothL * 0.7;
-      this.rig.shinL.rotation.x += this._ikSmoothL * 1.3;
-    } else if (this._ikSmoothL > 0.001) {
-      this._ikSmoothL *= Math.exp(-10 * safeDt);
+      this._ikSmoothR += (targetFlex - this._ikSmoothR) * Math.min(1, safeDt * 10);
+      const fL = this._ikSmoothL;
+      const fR = this._ikSmoothR;
+      this.rig.legL.rotation.x -= fL * 0.7;
+      this.rig.shinL.rotation.x += fL * 1.3;
+      this.rig.legR.rotation.x -= fR * 0.7;
+      this.rig.shinR.rotation.x += fR * 1.3;
+    } else {
+      if (this._ikSmoothL > 0.001) this._ikSmoothL *= Math.exp(-10 * safeDt);
+      if (this._ikSmoothR > 0.001) this._ikSmoothR *= Math.exp(-10 * safeDt);
+    }
+  }
+
+  /**
+   * 2-bone foot planting: raycast under each foot and, during that foot's stance
+   * window, lower the hips just enough to keep the sole on the ground so ankles
+   * never hover above or clip through curbs, docks, stairs, and ramp lips.
+   * Gated on a ground sampler so it is a no-op in headless / test contexts.
+   */
+  _applyFootPlant(safeDt, grounded) {
+    if (!grounded || !this._groundSampler || !this.rig) return;
+    const { rig } = this;
+    if (!(rig.shinL && rig.shinR)) return;
+
+    const cfg = (MOVEMENT_CONFIG && MOVEMENT_CONFIG.locomotion) || {};
+    const plantRadius = Number(cfg.footPlantRadius) || 0.09;
+    const maxLower = 0.14;
+
+    // Derive stance from cycle phase: left foot plants in first half, right in second.
+    const phase = ((this._breathPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const leftStance = phase < Math.PI;
+
+    let hipsYAdj = 0;
+
+    const process = (shin, footScratch, isLeft, stance) => {
+      if (!stance) return 0;
+      shin.getWorldPosition(footScratch);
+      // Sole sits ~0.42 m below the shin joint in this procedural rig.
+      footScratch.y -= 0.42;
+      const groundY = this._groundSampler(footScratch.x, footScratch.z);
+      if (groundY === null || groundY === undefined) return 0;
+      const desiredY = groundY + plantRadius;
+      const diff = desiredY - footScratch.y;
+      // Only lower hips to plant; never raise (raising causes pops on stairs/downhill).
+      return diff < 0 ? Math.min(0, diff) : 0;
+    };
+
+    const adjL = process(rig.shinL, this._scratchFootL, true, leftStance);
+    const adjR = process(rig.shinR, this._scratchFootR, false, !leftStance);
+    hipsYAdj = Math.min(adjL, adjR);
+    if (hipsYAdj < -maxLower) hipsYAdj = -maxLower;
+
+    if (rig.hips) {
+      // Smoothly catch up to the required hip lowering so planting isn't a snap.
+      const targetHipY = rig.hips.position.y + hipsYAdj;
+      const curY = rig.hips.position.y;
+      const nextY = curY + (targetHipY - curY) * Math.min(1, safeDt * 10);
+      rig.hips.position.y = nextY;
+      rig.hips.updateMatrixWorld();
     }
   }
 
@@ -533,12 +644,20 @@ export class CharacterAnimator {
         this._activeClipId === CLIP.sprint ||
         this._activeClipId === CLIP.strafeLeft ||
         this._activeClipId === CLIP.strafeRight ||
-        this._activeClipId === CLIP.walkBack
+        this._activeClipId === CLIP.walkBack ||
+        this._activeClipId === CLIP.crouch ||
+        this._activeClipId === CLIP.prone
       )) {
-        const refSpeed = this._activeClipId === CLIP.sprint ? 11 : (this._activeClipId === CLIP.jog ? 6.8 : 3.2);
-        this.locomotionAction.setEffectiveTimeScale(clamp(speed / refSpeed, 0.6, 1.4));
+        // Speed-matched stride: scale cycle so foot-plant frequency matches world speed.
+        const refSpeed = GAIT_REF_SPEED[this._activeClipId] || 7;
+        const factor = speed > 0.35 ? clamp(speed / refSpeed, 0.5, 1.6) : 1;
+        this.locomotionAction.setEffectiveTimeScale(factor);
       }
       this.mixer.update(safeDt);
+
+      // Foot planting & slope alignment (zero allocation, scratch vectors only).
+      this._applyFootPlant(safeDt, grounded);
+      this._applyProceduralIKAndSprings(safeDt, inVehicle, extra);
 
       // Swim overlay override when swimming
       if (this.character && this.character.userData && this.character.userData.swimming) {
@@ -552,15 +671,13 @@ export class CharacterAnimator {
       }
 
       // Low-cost subtle head look-at + weight/breath life when on foot and not in vehicle
-      if (this._faceEnabled && !inVehicle && this.rig.headPivot) {
+      if (this._faceEnabled && !inVehicle && this.rig.headPivot && !this._reducedMotion()) {
         this._lookPhase += safeDt * 1.1;
         const lookYaw = this.state.aim ? 0 : Math.sin(this._lookPhase) * 0.055;
         const lookPitch = this.state.aim ? 0 : Math.sin(this._lookPhase * 0.7) * 0.025;
         this.rig.headPivot.rotation.y += (lookYaw - this.rig.headPivot.rotation.y) * Math.min(1, safeDt * 6);
         this.rig.headPivot.rotation.x += (lookPitch - this.rig.headPivot.rotation.x) * Math.min(1, safeDt * 6);
       }
-
-      this._applyProceduralIKAndSprings(safeDt, inVehicle, extra);
       return;
     }
 
@@ -570,7 +687,9 @@ export class CharacterAnimator {
     const amp = band ? band.swingAmp : 0;
 
     if (speed > 0.35 && cycle > 0) {
-      this._breathPhase += safeDt * cycle;
+      // Speed-matched cycle frequency to prevent skating.
+      const factor = this._cycleFactor(this._activeClipId, speed);
+      this._breathPhase += safeDt * cycle * factor;
     }
 
     const phase = clamp(this._breathPhase, -1000, 1000);
@@ -623,4 +742,4 @@ export class CharacterAnimator {
   }
 }
 
-export { CLIP, locomotionClipForState, createTemporaryClipSources, LOCOMOTION };
+export { CLIP, locomotionClipForState, createTemporaryClipSources };

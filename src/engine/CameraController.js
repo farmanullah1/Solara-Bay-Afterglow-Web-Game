@@ -24,6 +24,8 @@ export class CameraController {
     this.yaw = 0;
     this.pitch = 0.18;
     this.shoulderSide = 1; // +1 right shoulder, -1 left shoulder
+    this._shoulderTarget = 1;
+    this._shoulderBlend = 1;
     this.shoulderOffset = 0.65;
     this.aiming = false;
     this.inVehicle = false;
@@ -37,8 +39,19 @@ export class CameraController {
     this.height = 3.15;
     this.targetHeight = 1.52;
 
-    this.damping = 10;
-    this.springDamping = 11;
+    this.damping = 12;
+    this.springDamping = 13;
+    // Shoulder-swap eased transition state
+    this._shoulderTarget = 1;
+    this._shoulderBlend = 1;
+    this._shoulderBlendRate = 8.5;
+    // FOV kick state
+    this._fovKick = 0;
+    this._fovKickTarget = 0;
+    // Micro camera roll
+    this._roll = 0;
+    // Wall-clip recovery
+    this._armDistTarget = this.footDistance;
     this.baseFov = 62;
     this.aimFov = 46;
 
@@ -113,8 +126,8 @@ export class CameraController {
   }
 
   swapShoulder() {
-    this.shoulderSide = this.shoulderSide >= 0 ? -1 : 1;
-    return this.shoulderSide;
+    this._shoulderTarget = this._shoulderTarget >= 0 ? -1 : 1;
+    return this._shoulderTarget;
   }
 
   setAimFov(fov = 46) {
@@ -222,8 +235,10 @@ export class CameraController {
     const basePitch = this.input && typeof this.input.cameraPitch === 'number' ? this.input.cameraPitch : this.pitch;
     this.pitch = clamp(basePitch + this.recoilPitch, -0.08, 0.62);
 
-    const targetSide = this.inVehicle ? 0 : this.shoulderSide;
-    const goalShoulder = targetSide === 0 ? 0 : (this.aiming ? 0.78 * targetSide : 0.62 * targetSide);
+    const targetSide = this.inVehicle ? 0 : this._shoulderTarget;
+    // Eased shoulder-swap transition instead of snapping
+    this._shoulderBlend = lerp(this._shoulderBlend, targetSide, 1 - Math.exp(-this._shoulderBlendRate * safeDt));
+    const goalShoulder = this._shoulderBlend === 0 ? 0 : (this.aiming ? 0.78 * this._shoulderBlend : 0.62 * this._shoulderBlend);
     this.shoulderOffset = lerp(this.shoulderOffset, goalShoulder, springRate);
 
     const speedRatio = clamp(absSpeed / 45, 0, 1);

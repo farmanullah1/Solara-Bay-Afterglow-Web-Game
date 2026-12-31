@@ -1,6 +1,6 @@
 // @ts-nocheck
 import * as THREE from 'three';
-import { FixedTimer, clamp } from '../engine/Time.js';
+import { FixedTimer, clamp, lerp } from '../engine/Time.js';
 import { Renderer } from '../engine/Renderer.js';
 import { CameraController } from '../engine/CameraController.js';
 import { WeatherSystem } from '../engine/WeatherSystem.js';
@@ -209,9 +209,23 @@ export class GameApp {
     this.character = new CharacterController(this.player, this.worldBuilder, this.physics);
     this.character.state = this.playerState;
     this.interiorManager = createInteriorManager(this.renderer.scene, this.worldBuilder, this.renderer);
-    this.characterAnimator = new CharacterAnimator(this.player);
+    this.characterAnimator = new CharacterAnimator(this.player, {
+      groundSampler: (x, z) => this.worldBuilder && typeof this.worldBuilder.groundHeightAt === 'function'
+        ? this.worldBuilder.groundHeightAt(x, z)
+        : null,
+    });
     this.movementDebug = null;
     this.aiDebug = null;
+    // Non-instant, interruptible vehicle entry/exit sequencing state.
+    this._entry = {
+      active: false, phase: null, defId: null, mesh: null, yaw: 0, pos: null,
+      startTime: 0, duration: 0, doorSide: 'driver', rush: false,
+      parkedRecord: null, trafficIdx: -1, trafficMesh: null, occupied: false, healthOverride: null,
+    };
+    this._exit = {
+      active: false, phase: null, defId: null, mesh: null, yaw: 0, speed: 0,
+      startTime: 0, duration: 0, doorSide: 'driver', bail: false,
+    };
     this._stats = null;
     if (import.meta.env.DEV) {
       import('../ui/debug/MovementDebugOverlay.js').then(({ MovementDebugOverlay }) => {
@@ -1330,6 +1344,313 @@ export class GameApp {
     eventBus.emit('vehicle:entered', { vehicleId: defId, mode: 'car' });
   }
 
+  /* ======================== VEHICLE ENTRY / EXIT SEQUENCING ======================== */
+
+  /**
+   * Per-class entry/exit metadata merged from vehicle-catalog.js with safe defaults.
+   */
+  _getEntryMeta(defId) {
+    const def = getVehicleDef(defId);
+    return def && def.entry ? def.entry : {
+      transitionStyle: 'door',
+      doorSide: 'driver',
+      doorSwingRad: 1.5,
+      seatOffset: { x: -0.2, y: 0.02, z: 0.0 },
+      entryDuration: 0.8,
+      rushDuration: 0.45,
+      exitDuration: 0.5,
+    };
+  }
+
+  /**
+   * True when the player is giving directional input (used to interrupt entry before seated).
+   * Reuses the preallocated _moveAxesScratch — zero allocation.
+   */
+  _playerInputMoving() {
+    if (!this.input) return false;
+    if (typeof this.input.moveAxes === 'function') {
+      this.input.moveAxes(this._moveAxesScratch);
+      return this._moveAxesScratch.forward !== 0 || this._moveAxesScratch.right !== 0;
+    }
+    if (typeof this.input.isPressed === 'function') {
+      return Boolean(
+        this.input.isPressed('KeyW') || this.input.isPressed('KeyS') ||
+        this.input.isPressed('KeyA') || this.input.isPressed('KeyD')
+      );
+    }
+    return false;
+  }
+
+  /**
+   * Begin a non-instant, interruptible vehicle entry sequence.
+   * Total time: 0.65-0.95s normal, 0.45s rush (Shift held).
+   * Cancellable before seated by moving (WASD) or tapping the vehicle key again.
+   */
+  _beginEntry(mesh, defId, pos, yaw, opts = {}) {
+    if (this._entry.active) this._cancelEntry();
+    if (this._exit.active) return;
+    const meta = this._getEntryMeta(defId);
+    const rush = Boolean(opts.rush);
+    const duration = rush ? (meta.rushDuration || 0.45) : (meta.entryDuration || 0.8);
+    this._entry = {
+      active: true,
+      phase: 'approach',
+      defId,
+      mesh,
+      yaw: yaw || 0,
+      pos: pos ? pos.clone() : null,
+      startTime: this.totalTime || 0,
+      duration,
+      doorSide: meta.doorSide || 'driver',
+      rush,
+      parkedRecord: opts.parkedRecord || null,
+      trafficIdx: opts.trafficIdx || -1,
+      trafficMesh: opts.trafficMesh || null,
+      trafficColor: opts.trafficColor || null,
+      occupied: Boolean(opts.occupied),
+      heatReported: Boolean(opts.heatReported),
+      healthOverride: opts.healthOverride != null ? opts.healthOverride : null,
+    };
+    if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
+    if (mesh && typeof mesh.triggerDoor === 'function') mesh.triggerDoor(0.2, this._entry.doorSide);
+    this.hud?.toast?.('ENTERING VEHICLE');
+  }
+
+  _cancelEntry() {
+    const e = this._entry;
+    if (!e || !e.active) return;
+    if (e.mesh && typeof e.mesh.triggerDoor === 'function') e.mesh.triggerDoor(0.2, e.doorSide);
+    this._entry = {
+      active: false, phase: null, defId: null, mesh: null, yaw: 0, pos: null,
+      startTime: 0, duration: 0, doorSide: 'driver', rush: false,
+      parkedRecord: null, trafficIdx: -1, trafficMesh: null, trafficColor: null,
+      occupied: false, heatReported: false, healthOverride: null,
+    };
+    if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.2);
+  }
+
+  /**
+   * Shared post-mount setup so every entry path emits identical, valid
+   * EventBus 'vehicle:entered' payloads and applies camera / wanted / radio state.
+   */
+  _finalizeVehicleMount(defId) {
+    this.playerState.inVehicle = true;
+    if (this.combat) {
+      this.combat.interruptAttack({ cancelReload: true });
+      this.combat.coverSystem.exitCover();
+    }
+    this.player.visible = false;
+    this.cameraController.setAiming(false);
+    this.cameraController.setInVehicle(true);
+    if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
+    this._syncCameraVehicleColliders();
+    if (this.player && this.playerCar) this.player.position.copy(this.playerCar.position);
+    this.playerState.yaw = this.carState ? this.carState.yaw : 0;
+    const swapped = wantedSystem.notifyVehicleChanged(defId, !wantedSystem.hasPoliceLOS);
+    if (swapped) {
+      this.playerState.wanted = wantedSystem.getLevel();
+      this.hud.setWanted(this.playerState.wanted);
+    }
+    this.hud.update(this.playerState, this.carState, this.mission, this.districtFor(this.getFocusPosition()));
+    if (this.radioStation && this.radioStation !== 'none' && this.hud?.showStereoBanner) {
+      this.hud.showStereoBanner(getRadioStationMeta(this.radioStation));
+    }
+    if (this.settings?.settings?.jukeboxAutoPlayEnabled && this.jukeboxSystem && !this.jukeboxSystem.playing) {
+      this.jukeboxSystem.play(null, this.cassetteHunt);
+    }
+    eventBus.emit('vehicle:entered', { vehicleId: defId, mode: 'car' });
+  }
+
+  _completeEntry() {
+    const e = this._entry;
+    if (!e || !e.active) return;
+    this._entry.active = false;
+    if (e.occupied) {
+      // Hijack: mount a fresh stolen sedan at the traffic car's spot, retire the traffic car.
+      const stolenMesh = makeVehicleMesh('vehicle.sedan', e.trafficColor || 0x7396a6, false);
+      this._mountVehicleInstance(stolenMesh, 'vehicle.sedan', e.pos, e.yaw, null, 100);
+      if (e.trafficIdx >= 0 && Array.isArray(this.traffic)) {
+        const tr = this.traffic[e.trafficIdx];
+        if (tr) { tr.hijacked = true; tr.speed = 0; }
+      }
+      this.hud?.toast?.(e.heatReported
+        ? 'VEHICLE HIJACKED · WITNESS ALERTED POLICE'
+        : 'VEHICLE HIJACKED');
+    } else {
+      this._mountVehicleInstance(e.mesh, e.defId, e.pos, e.yaw, e.parkedRecord, e.healthOverride);
+      this.hud?.toast?.('VEHICLE ACQUIRED');
+    }
+    this._finalizeVehicleMount(e.defId);
+  }
+
+  /**
+   * Raycast both driver- and passenger-side exit clearance. Returns the side to use.
+   * Driver side preferred; passenger side fallback when driver is blocked by walls,
+   * railings, or bay water.
+   */
+  _pickExitSide(mesh, yaw) {
+    const cfg = MOVEMENT_CONFIG.vehicle;
+    const sOff = cfg.exitSideOffset;
+    const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const sides = [
+      { id: 'driver', offset: side.clone().multiplyScalar(-sOff) },
+      { id: 'passenger', offset: side.clone().multiplyScalar(sOff) },
+    ];
+    for (const s of sides) {
+      const pos = mesh.position.clone().add(s.offset);
+      pos.y = (this.worldBuilder && this.worldBuilder.groundHeightAt)
+        ? this.worldBuilder.groundHeightAt(pos.x, pos.z) : 0;
+      const blocked = this.worldBuilder && this.worldBuilder.collidesWithBuildings &&
+        this.worldBuilder.collidesWithBuildings(pos, 0.55, { allowWater: false, y: pos.y });
+      const deepWater = this.worldBuilder && this.worldBuilder.getWaterDepthAt &&
+        this.worldBuilder.getWaterDepthAt(pos.x, pos.z) > 0.65;
+      if (!blocked && !deepWater) return s.id;
+    }
+    return 'driver';
+  }
+
+  /**
+   * Begin exiting the vehicle. Above ~14 m/s triggers a shoulder-roll bailout.
+   */
+  _beginExit() {
+    if (this._exit.active) return;
+    if (this._entry.active) this._cancelEntry();
+    const speed = this.carState ? Math.abs(this.carState.velocity || 0) : 0;
+    const meta = this._getEntryMeta(this.playerCar ? this.playerCar.userData.defId : 'vehicle.coupe');
+    const bail = speed > 14;
+    this._exit = {
+      active: true,
+      phase: bail ? 'bail' : 'check',
+      defId: this.playerCar ? this.playerCar.userData.defId : 'vehicle.coupe',
+      mesh: this.playerCar,
+      yaw: this.carState ? this.carState.yaw : 0,
+      speed,
+      startTime: this.totalTime || 0,
+      duration: bail ? 0.5 : (meta.exitDuration || 0.5),
+      doorSide: this._pickExitSide(this.playerCar, this.carState ? this.carState.yaw : 0),
+      bail,
+    };
+    this.hud?.toast?.(bail ? 'HIGH-SPEED BAIL' : 'EXITING VEHICLE');
+    if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', bail ? 0.35 : 0.28);
+    if (this.playerCar && typeof this.playerCar.triggerDoor === 'function') {
+      this.playerCar.triggerDoor(0.2, this._exit.doorSide);
+    }
+  }
+
+  _updateEntrySequence(dt) {
+    const e = this._entry;
+    if (!e || !e.active) return;
+    const now = this.totalTime || 0;
+    const t = clamp((now - e.startTime) / Math.max(0.001, e.duration), 0, 1);
+
+    // Camera dolly/FOV handover from on-foot shoulder cam to the class chase distance.
+    if (this.cameraController && this.playerCar) {
+      const targetDist = this.cameraController.footDistance || 7.8;
+      const curDist = this.cameraController.distance || targetDist;
+      this.cameraController.distance = lerp(curDist, targetDist, clamp(t * 1.75, 0, 1));
+      if (this.cameraController.camera && typeof this.cameraController.camera.updateProjectionMatrix === 'function') {
+        this.cameraController.camera.updateProjectionMatrix();
+      }
+    }
+
+    // Interrupt before seated: player moves away or taps vehicle key again.
+    if ((e.phase === 'approach' || e.phase === 'enter') && !e.rush && this._playerInputMoving()) {
+      this._cancelEntry();
+      return;
+    }
+
+    if (e.phase === 'approach') {
+      // Door swings open; Mako approaches / duck-sits / straddles per class.
+      if (t >= 0.45) {
+        e.phase = 'enter';
+        e.startTime = now;
+        e.duration = Math.max(0.2, e.duration * 0.5);
+        this.player.visible = false;
+      }
+      return;
+    }
+    if (e.phase === 'enter') {
+      // Dolly into seat; upper-body aim stays disabled during entry.
+      if (t >= 1.0) {
+        e.phase = 'seated';
+        e.startTime = now;
+        e.duration = 0.35;
+      }
+      return;
+    }
+    if (e.phase === 'seated') {
+      // Door latches, engine ignition rumble, headlights flicker (L).
+      if (t >= 1.0) {
+        if (e.mesh && typeof e.mesh.triggerDoor === 'function') e.mesh.triggerDoor(0.35, e.doorSide);
+        if (this.particles) this.particles.emitSparks?.(e.mesh.position);
+        this._completeEntry();
+      }
+      return;
+    }
+  }
+
+  _updateExitSequence(dt) {
+    const x = this._exit;
+    if (!x || !x.active) return;
+    const now = this.totalTime || 0;
+    const t = clamp((now - x.startTime) / Math.max(0.001, x.duration), 0, 1);
+
+    if (x.phase === 'check') {
+      x.doorSide = this._pickExitSide(x.mesh, x.yaw);
+      x.phase = x.bail ? 'bail' : 'step';
+      x.startTime = now;
+      return;
+    }
+    if (x.phase === 'step') {
+      if (t >= 1.0) this._completeExit();
+      return;
+    }
+    if (x.phase === 'bail') {
+      if (t >= 1.0) this._completeExit({ bail: true });
+      return;
+    }
+  }
+
+  _completeExit(opts = {}) {
+    const x = this._exit;
+    if (!x || !x.active) return;
+    const bail = Boolean(opts.bail);
+    const exitedDefId = x.defId;
+    this._exit = {
+      active: false, phase: null, defId: null, mesh: null, yaw: 0, speed: 0,
+      startTime: 0, duration: 0, doorSide: 'driver', bail: false,
+    };
+    const exitRes = resolveVehicleExitPosition(
+      x.mesh ? x.mesh.position : new THREE.Vector3(),
+      x.yaw, this.worldBuilder, this.parkedVehicles
+    );
+    this.player.position.copy(exitRes.position);
+    this.playerState.yaw = x.yaw;
+    this.player.visible = true;
+    if (this.playerCar) this.playerCar.userData.playerInCar = false;
+    if (x.mesh && x.mesh.userData && x.mesh.userData.defId && this.economy.ownsVehicle(x.mesh.userData.defId)) {
+      this.economy.setVehicleHealth(x.mesh.userData.defId, this.carState ? this.carState.health : 100);
+    }
+    if (this.vehicle && typeof this.vehicle.triggerDoor === 'function') {
+      this.vehicle.triggerDoor(0.55, exitRes.doorSide);
+    }
+    this.cameraController.setAiming(false);
+    this.cameraController.setInVehicle(false);
+    if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.35);
+    if (bail && this.particles) this.particles.emitSparks(this.player.position);
+    if (bail) {
+      const fallDmg = Math.min(15, Math.round((x.speed - 14) * 0.8));
+      if (fallDmg > 0 && this.character && typeof this.character.takeDamage === 'function') {
+        this.character.takeDamage(fallDmg);
+      }
+      this.hud?.toast?.(`BAILED · ${fallDmg > 0 ? fallDmg + ' DMG' : 'OK'}`);
+    } else {
+      this.hud?.toast?.('YOU LEFT THE VEHICLE');
+    }
+    eventBus.emit('vehicle:exited', { vehicleId: exitedDefId, mode: 'car' });
+  }
+
   /**
    * Toggle vehicle entry/exit state.
    */
@@ -1372,29 +1693,10 @@ export class GameApp {
       return;
     }
     if (this.playerState.inVehicle) {
-      this.playerState.inVehicle = false;
-      const exitRes = resolveVehicleExitPosition(
-        this.playerCar.position,
-        this.carState.yaw,
-        this.worldBuilder,
-        this.parkedVehicles,
-      );
-      this.player.position.copy(exitRes.position);
-      this.playerState.yaw = this.carState.yaw;
-      this.player.visible = true;
-      this.playerCar.userData.playerInCar = false;
-      const exitedDefId = this.playerCar.userData.defId || 'vehicle.coupe';
-      if (this.playerCar.userData.defId && this.economy.ownsVehicle(this.playerCar.userData.defId)) {
-        this.economy.setVehicleHealth(this.playerCar.userData.defId, this.carState.health);
-      }
-      if (this.vehicle && typeof this.vehicle.triggerDoor === 'function') {
-        this.vehicle.triggerDoor(0.55, exitRes.doorSide);
-      }
-      this.cameraController.setAiming(false);
-      this.cameraController.setInVehicle(false);
-      if (this.characterAnimator) this.characterAnimator.triggerOneShot('exit_vehicle', 0.35);
-      eventBus.emit('vehicle:exited', { vehicleId: exitedDefId, mode: 'car' });
-      this.hud.toast('YOU LEFT THE VEHICLE');
+      // Deferred, class-aware exit: clearance raycast + blocked-door fallback +
+      // high-speed shoulder-roll bail above ~14 m/s.
+      this._beginExit();
+      return;
     } else if (this.player.position.distanceTo(this.playerCar.position) < MOVEMENT_CONFIG.vehicle.enterRange) {
       const defId = this.playerCar.userData.defId || 'vehicle.coupe';
       if (this.economy.ownsVehicle(defId) && this.economy.isVehicleImpounded(defId)) {
@@ -1411,36 +1713,10 @@ export class GameApp {
         return;
       }
       this.cameraController.setAiming(false);
-      this.playerState.inVehicle = true;
-      if (this.combat) {
-        this.combat.interruptAttack({ cancelReload: true });
-        this.combat.coverSystem.exitCover();
-      }
-      this.player.visible = false;
-      this.playerCar.userData.playerInCar = true;
-      this.carState.velocity = 0;
-      if (this.vehicle && typeof this.vehicle.triggerDoor === 'function') {
-        this.vehicle.triggerDoor(0.55, 'driver');
-      }
-      this.cameraController.setInVehicle(true);
-      if (this.characterAnimator) this.characterAnimator.triggerOneShot('enter_vehicle', 0.28);
-      this.vehicle.setEngine(true);
-      this.shopController?.applyPlateVisual?.(defId, this.economy.getVehiclePlate(defId));
-      this.shopController?.applyStyleVisual?.(defId, this.economy.getVehicleStyle?.(defId));
-      if (this.radioStation && this.radioStation !== 'none' && this.hud?.showStereoBanner) {
-        this.hud.showStereoBanner(getRadioStationMeta(this.radioStation));
-      }
-      if (this.settings?.settings?.jukeboxAutoPlayEnabled && this.jukeboxSystem && !this.jukeboxSystem.playing) {
-        this.jukeboxSystem.play(null, this.cassetteHunt);
-      }
-      if (wantedSystem.notifyVehicleChanged(defId, !wantedSystem.hasPoliceLOS)) {
-        this.playerState.wanted = wantedSystem.getLevel();
-        this.hud.setWanted(this.playerState.wanted);
-        this.hud.toast('VEHICLE SWAPPED OUT OF SIGHT · HEAT REDUCED');
-      } else {
-        this.hud.toast('VEHICLE ACQUIRED');
-      }
-      eventBus.emit('vehicle:entered', { vehicleId: defId, mode: 'car' });
+      this._beginEntry(this.playerCar, defId, this.playerCar.position.clone(), this.carState ? this.carState.yaw : this.playerCar.rotation.y, {
+        rush: Boolean(this.input && typeof this.input.sprintHeld === 'function' && this.input.sprintHeld()),
+      });
+      return;
     } else if (this.planeMesh && this.player.position.distanceTo(this.planeMesh.position) < 6.0) {
       this.cameraController.setAiming(false);
       this.playerState.inPlane = true;
@@ -1487,8 +1763,11 @@ export class GameApp {
             wantedSystem,
           });
           this.hud.setLawStatus(this.trafficLaw.getHudLabel());
-          this._mountVehicleInstance(parked.mesh, parked.defId, parked.position.clone(), parked.yaw, parked);
-          this.hud.toast(lawRes.heatReported ? `RESTRICTED LOT ALERT · ${getVehicleDef(parked.defId).name}` : `BORROWED · ${getVehicleDef(parked.defId).name}`);
+          this._beginEntry(parked.mesh, parked.defId, parked.position.clone(), parked.yaw, {
+            parkedRecord: parked,
+            heatReported: lawRes.heatReported,
+            rush: Boolean(this.input && typeof this.input.sprintHeld === 'function' && this.input.sprintHeld()),
+          });
           return;
         }
         this.switchVehicle(parked);
@@ -1509,8 +1788,6 @@ export class GameApp {
           wantedSystem,
         });
         this.hud.setLawStatus(this.trafficLaw.getHudLabel());
-        tr.hijacked = true;
-        tr.speed = 0;
         // Eject driver into nearby pedestrian list as fleeing witness
         if (this.pedestrianAI && typeof this.pedestrianAI.getNPCs === 'function') {
           const driverNpc = this.pedestrianAI.getNPCs().find((n) => !n.dead);
@@ -1526,9 +1803,14 @@ export class GameApp {
             }
           }
         }
-        const stolenMesh = makeVehicleMesh('vehicle.sedan', tr.color || 0x7396a6, false);
-        this._mountVehicleInstance(stolenMesh, 'vehicle.sedan', tr.position.clone(), tr.yaw, null, 100);
-        this.hud.toast(lawRes.heatReported ? 'VEHICLE HIJACKED · WITNESS ALERTED POLICE' : 'VEHICLE HIJACKED');
+        this._beginEntry(tr.mesh, 'vehicle.sedan', tr.position.clone(), tr.yaw, {
+          occupied: true,
+          trafficIdx: trIdx,
+          trafficMesh: tr.mesh,
+          trafficColor: tr.color || null,
+          heatReported: lawRes.heatReported,
+          rush: Boolean(this.input && typeof this.input.sprintHeld === 'function' && this.input.sprintHeld()),
+        });
         return;
       }
 
@@ -4525,6 +4807,8 @@ export class GameApp {
         const wetness = this.weather ? this.weather.getWetness() : 0;
         for (let s = 0; s < steps; s++) {
           this.input.update(stepDt);
+          this._updateEntrySequence(stepDt);
+          this._updateExitSequence(stepDt);
           // Merge direct keyboard input + touch/gamepad virtual axes cleanly (zero alloc)
           const tx = this.touchControls ? this.touchControls.axis.x : 0;
           const ty = this.touchControls ? this.touchControls.axis.y : 0;

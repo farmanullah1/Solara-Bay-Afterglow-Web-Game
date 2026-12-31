@@ -20,6 +20,26 @@ export const MOVEMENT_CONFIG = {
     airDecelRate: 1.2,
     swimAccelRate: 7.5,
     slideAccelRate: 9.0,
+    // Per-posture accel/decel/pivot-turn damping
+    walkAccel: 14.0,
+    walkDecel: 20.0,
+    walkPivotDamp: 18.0,
+    jogAccel: 12.5,
+    jogDecel: 17.0,
+    jogPivotDamp: 14.0,
+    sprintAccel: 9.5,
+    sprintDecel: 15.0,
+    sprintPivotDamp: 10.0,
+    crouchAccel: 11.0,
+    crouchDecel: 16.0,
+    crouchPivotDamp: 16.0,
+    proneAccel: 6.0,
+    proneDecel: 12.0,
+    pronePivotDamp: 22.0,
+    // Momentum pivot brake when reversing >135 deg at sprint speed
+    pivotBrakeAngleDeg: 135,
+    pivotBrakeDuration: 0.22,
+    pivotBrakeStrength: 0.55,
   },
   stamina: {
     max: 100,
@@ -61,6 +81,38 @@ export const MOVEMENT_CONFIG = {
     airControl: 0.35,
     hardLandThreshold: 14.0,
     effectLandThreshold: 3.2,
+    // Landing & micro-compression
+    landSpeedPenaltyMin: 0.08,
+    landSpeedPenaltyMax: 0.28,
+    kneeCompressScale: 0.45,
+    hipCompressScale: 0.3,
+    cameraDipSpring: 14.0,
+    footstepThudScale: 1.0,
+  },
+  // Speed-matched stride reference speeds (m/s) for anti-skate cycle scaling.
+  // cycleFrequency = baseCycleRate * clamp(speed / refSpeed, 0.5, 1.6)
+  locomotion: {
+    refSpeed: { walk: 3.4, jog: 7.0, sprint: 11.4, crouch: 3.7, prone: 2.05, strafe: 5.0, walkBack: 3.4 },
+    minCycleRate: 1.0,
+    maxCycleRate: 20.0,
+    stanceLock: true,
+    footPlantRadius: 0.09,
+    slopeAlign: true,
+  },
+  // Contextual vault / mantle rules
+  vault: {
+    minHeight: 0.45,
+    maxHeight: 1.35,
+    staminaCost: 8,
+    duration: 0.42,
+    reach: 2.1,
+  },
+  // Water depth bands for wade -> swim transition
+  water: {
+    wadeDepth: 0.45,      // ankle/knee: slow splash wade
+    swimDepth: 0.75,      // chest-deep: full swim stroke
+    exitSwimDepth: 0.60,  // hysteresis to exit swim
+    rippleInterval: 0.35,
   },
   slope: {
     maxWalkableAngleDeg: 38,
@@ -118,5 +170,8 @@ export function mergeMovementConfig(overrides = null) {
     interactions: { ...MOVEMENT_CONFIG.interactions, ...(overrides.interactions || {}) },
     vehicle: { ...MOVEMENT_CONFIG.vehicle, ...(overrides.vehicle || {}) },
     fallRecovery: { ...MOVEMENT_CONFIG.fallRecovery, ...(overrides.fallRecovery || {}) },
+    locomotion: { ...MOVEMENT_CONFIG.locomotion, ...(overrides.locomotion || {}) },
+    vault: { ...MOVEMENT_CONFIG.vault, ...(overrides.vault || {}) },
+    water: { ...MOVEMENT_CONFIG.water, ...(overrides.water || {}) },
   };
 }

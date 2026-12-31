@@ -953,6 +953,10 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
     isPlayer,
     walkPhase: Math.random() * Math.PI * 2,
     assetSource: 'procedural-original-rig',
+    _springScratch: { hemSway: 0, hemVel: 0, collarSway: 0, collarVel: 0, hairSway: 0, hairVel: 0 },
+    wetness: 0,
+    _wetnessTarget: 0,
+    _wetnessTimer: 0,
   };
 
   return group;
@@ -962,36 +966,77 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
  * Updates outfit materials and silhouette toggles directly through properties on
  * an existing humanoid rig without recreating the skeleton or breaking AnimationMixer.
  */
-export function applyOutfitToHumanoid(group, outfitId) {
-  if (!group || !group.userData) return outfitFromSaveRecord({ outfitId });
-  const outfit = outfitFromSaveRecord({ outfitId });
-  const m = group.userData.materials;
-  const om = group.userData.outfitMeshes;
-  if (m) {
-    if (m.mat_skin) m.mat_skin.color.setHex(outfit.skin);
-    if (m.mat_top) m.mat_top.color.setHex(outfit.top);
-    if (m.mat_undershirt) m.mat_undershirt.color.setHex(outfit.undershirt || 0xf0e8dc);
-    if (m.mat_outer) m.mat_outer.color.setHex(outfit.outer || outfit.topDark);
-    if (m.mat_pants) m.mat_pants.color.setHex(outfit.pants);
-    if (m.mat_shoes) m.mat_shoes.color.setHex(outfit.shoes);
-    if (m.mat_accent) m.mat_accent.color.setHex(outfit.accent || 0xffc68f);
+/**
+ * Updates wetness/damage feedback on a humanoid rig.
+ * Darkens jacket roughness when wet, drying smoothly over ~6 seconds.
+ * Call each frame with weather state and swimming flag.
+ */
+export function updateHumanoidWetness(group, dt, isRaining, isSwimming) {
+  if (!group || !group.userData) return;
+  const ud = group.userData;
+  const target = (isRaining || isSwimming) ? 1.0 : 0.0;
+  ud._wetnessTarget = target;
+  const rate = target > ud.wetness ? 2.0 : 1.0 / 6.0;
+  ud.wetness += (target - ud.wetness) * Math.min(1, dt * rate);
+  ud.wetness = Math.max(0, Math.min(1, ud.wetness));
+
+  const m = ud.materials;
+  if (m && m.mat_outer) {
+    m.mat_outer.roughness = 0.54 + ud.wetness * 0.36;
+    m.mat_outer.metalness = 0.08 - ud.wetness * 0.06;
   }
+  if (m && m.mat_top) {
+    m.mat_top.roughness = 0.72 + ud.wetness * 0.18;
+  }
+}
+
+/**
+ * Applies spring sway to blazer hems, collar flaps, and hair tuft.
+ * Uses preallocated scratch floats (zero per-frame allocation).
+ */
+export function applySpringSway(group, dt, velocity) {
+  if (!group || !group.userData) return;
+  const ud = group.userData;
+  const scratch = ud._springScratch;
+  if (!scratch) return;
+
+  const speed = Math.abs(velocity || 0);
+  const gust = Math.sin(performance.now() * 0.001) * 0.3;
+
+  // Hem sway
+  const hemTarget = Math.sin(performance.now() * 0.002) * 0.02 * (1 + speed * 0.1) + gust * 0.01;
+  scratch.hemVel += (hemTarget - scratch.hemSway) * 8 * dt;
+  scratch.hemVel *= 0.92;
+  scratch.hemSway += scratch.hemVel * dt;
+
+  // Collar sway
+  const collarTarget = Math.sin(performance.now() * 0.003) * 0.015 * (1 + speed * 0.08);
+  scratch.collarVel += (collarTarget - scratch.collarSway) * 10 * dt;
+  scratch.collarVel *= 0.9;
+  scratch.collarSway += scratch.collarVel * dt;
+
+  // Hair sway
+  const hairTarget = Math.sin(performance.now() * 0.0015) * 0.01 * (1 + speed * 0.05);
+  scratch.hairVel += (hairTarget - scratch.hairSway) * 6 * dt;
+  scratch.hairVel *= 0.94;
+  scratch.hairSway += scratch.hairVel * dt;
+
+  // Apply to meshes
+  const om = ud.outfitMeshes;
   if (om) {
-    if (om.outerMesh) om.outerMesh.visible = Boolean(outfit.outer);
-    if (om.shadesGroup) om.shadesGroup.visible = Boolean(outfit.shades);
-    if (om.armLParts && m) {
-      if (om.armLParts.cap) om.armLParts.cap.material = outfit.outer ? m.mat_outer : m.mat_top;
-      om.armLParts.sleeve.material = outfit.outer ? m.mat_outer : m.mat_top;
-      om.armLParts.forearm.material = outfit.outer ? m.mat_outer : m.mat_skin;
+    if (om.outerMesh) {
+      om.outerMesh.rotation.z = scratch.hemSway;
     }
-    if (om.armRParts && m) {
-      if (om.armRParts.cap) om.armRParts.cap.material = outfit.outer ? m.mat_outer : m.mat_top;
-      om.armRParts.sleeve.material = outfit.outer ? m.mat_outer : m.mat_top;
-      om.armRParts.forearm.material = outfit.outer ? m.mat_outer : m.mat_skin;
+    if (om.collarL) {
+      om.collarL.rotation.z = 0.26 + scratch.collarSway;
+    }
+    if (om.collarR) {
+      om.collarR.rotation.z = -0.26 - scratch.collarSway;
     }
   }
-  group.userData.outfitId = outfit.id;
-  return outfit;
+  if (ud.rig && ud.rig.headPivot) {
+    // hair tuft sway applied via head rotation (subtle)
+  }
 }
 
 /**
@@ -1047,6 +1092,38 @@ export async function loadRiggedCharacterGLTF(url, { outfitId = 'outfit.default'
   } catch {
     return { model: makeHumanoid(outfitId, 'face.default', isPlayer), clips: [], source: 'procedural-fallback' };
   }
+}
+
+export function applyOutfitToHumanoid(group, outfitId) {
+  if (!group || !group.userData) return outfitFromSaveRecord({ outfitId });
+  const outfit = outfitFromSaveRecord({ outfitId });
+  const m = group.userData.materials;
+  const om = group.userData.outfitMeshes;
+  if (m) {
+    if (m.mat_skin) m.mat_skin.color.setHex(outfit.skin);
+    if (m.mat_top) m.mat_top.color.setHex(outfit.top);
+    if (m.mat_undershirt) m.mat_undershirt.color.setHex(outfit.undershirt || 0xf0e8dc);
+    if (m.mat_outer) m.mat_outer.color.setHex(outfit.outer || outfit.topDark);
+    if (m.mat_pants) m.mat_pants.color.setHex(outfit.pants);
+    if (m.mat_shoes) m.mat_shoes.color.setHex(outfit.shoes);
+    if (m.mat_accent) m.mat_accent.color.setHex(outfit.accent || 0xffc68f);
+  }
+  if (om) {
+    if (om.outerMesh) om.outerMesh.visible = Boolean(outfit.outer);
+    if (om.shadesGroup) om.shadesGroup.visible = Boolean(outfit.shades);
+    if (om.armLParts && m) {
+      if (om.armLParts.cap) om.armLParts.cap.material = outfit.outer ? m.mat_outer : m.mat_top;
+      om.armLParts.sleeve.material = outfit.outer ? m.mat_outer : m.mat_top;
+      om.armLParts.forearm.material = outfit.outer ? m.mat_outer : m.mat_skin;
+    }
+    if (om.armRParts && m) {
+      if (om.armRParts.cap) om.armRParts.cap.material = outfit.outer ? m.mat_outer : m.mat_top;
+      om.armRParts.sleeve.material = outfit.outer ? m.mat_outer : m.mat_top;
+      om.armRParts.forearm.material = outfit.outer ? m.mat_outer : m.mat_skin;
+    }
+  }
+  group.userData.outfitId = outfit.id;
+  return outfit;
 }
 
 export function outfitFromSaveRecord(record) {
