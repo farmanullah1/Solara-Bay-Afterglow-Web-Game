@@ -261,9 +261,11 @@ export class CameraController {
       : (typeof opts.cameraHeight === 'number' ? opts.cameraHeight : 1.52);
     this.targetHeight = lerp(this.targetHeight, desiredTargetY, springRate);
 
-const reducedMotion = typeof document !== 'undefined' && document.body && document.body.classList.contains('reduced-motion');
+    const reducedMotion = typeof document !== 'undefined' && document.body && document.body.classList.contains('reduced-motion');
     if (!reducedMotion && this.camera && typeof this.camera.updateProjectionMatrix === 'function') {
       const nitroKick = this.inVehicle && opts.boosting ? 7 : 0;
+      const sprintKick = !this.inVehicle && opts.sprinting ? 5.5 : 0;
+      const dodgeKick = !this.inVehicle && opts.dodging ? 3.5 : 0;
       const modeFovOffset = mode === 'hood' ? 6 : (mode === 'cinematic' ? -4 : 0);
       // Mount choreography: during door-swing entry/exit ease FOV wider and add
       // a gentle side-angle look-in; eases back to the base framing on completion.
@@ -271,7 +273,7 @@ const reducedMotion = typeof document !== 'undefined' && document.body && docume
       const targetFov = this.aiming
         ? this.aimFov
         : this.baseFov + modeFovOffset + clamp((absSpeed - 10) * 0.36, 0, 12) + nitroKick
-          + mountBlend * mountFov;
+          + sprintKick + dodgeKick + mountBlend * mountFov;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = lerp(this.camera.fov, targetFov, 1 - Math.exp(-8 * safeDt));
         this.camera.updateProjectionMatrix();
@@ -286,7 +288,8 @@ const reducedMotion = typeof document !== 'undefined' && document.body && docume
       _camTarget.z -= Math.sin(this.yaw) * mountSide * mountBlend * 0.85;
       _camTarget.y += mountBlend * 0.35;
     }
-    _camTarget.y += this.targetHeight;
+    const footBob = (!this.inVehicle && !reducedMotion && Number.isFinite(opts.footBob)) ? opts.footBob : 0;
+    _camTarget.y += this.targetHeight + footBob;
 
     const pitchOffset = Math.sin(this.pitch) * this.distance * 0.65;
     _desiredPos.set(

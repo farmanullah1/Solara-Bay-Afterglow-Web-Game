@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, lerp } from '../engine/Time.js';
 import { AnimationGraph } from './AnimationGraph.js';
 import { audio } from '../audio/AudioSystem.js';
-import { makeHumanoid as makeSkeletonHumanoid, createContactShadowDisc } from './CharacterModel.js';
+import { makeHumanoid as makeSkeletonHumanoid, createContactShadowDisc, updateContactShadowHeight } from './CharacterModel.js';
 import { MOVEMENT_CONFIG, mergeMovementConfig } from '../data/movement-config.js';
 import { RaycastVehicleController } from './RaycastVehicleController.js';
 import { getPaintFinishDef, getWindowTintDef } from '../data/economy/customization-catalog.js';
@@ -944,6 +944,11 @@ export class CharacterController {
        heavyBreathing: 0,
        sprintBank: 0,
        pivotLean: 0,
+       leanRoll: 0,
+       leanPitch: 0,
+       footBobOffset: 0,
+       recoveryPuff: false,
+       sprinting: false,
        footPlantSide: 'left',
      };
     this.mesh.position.set(0, 0, 53);
@@ -981,6 +986,9 @@ export class CharacterController {
     this._footPlantPhase = 0;
     this._lastMoveDir = new THREE.Vector2(0, 0);
     this._sprintBank = 0;
+    this._prevSpeed = 0;
+    this._wasSprinting = false;
+    this._breathPhase = 0;
   }
 
   isDodging() {
@@ -1565,6 +1573,10 @@ export class CharacterController {
                   ? this.config.speeds.sprint
                   : (walkMode ? this.config.speeds.walk : this.config.speeds.jog))));
 
+    if (!isSwimming && this.sprintExhausted && baseSpeed > this.config.speeds.walk) {
+      baseSpeed *= this.config.feel?.exhaustedSpeedMult ?? 0.82;
+    }
+
     if (!isSwimming && this.grounded && preSample.slopeDeg > 4 && this.state.moving) {
       // Moving uphill against slope normal reduces speed proportionally
       const uphillDot = -(_move.x * preSample.normal.x + _move.z * preSample.normal.z);
@@ -1835,27 +1847,68 @@ export class CharacterController {
     } else {
       this.state.sprintBank *= Math.exp(-safeDt * 6);
     }
-    // Stride phase drives foot-plant L/R footstep synchronization (speed-matched).
+    // Speed-matched stride phase (fixes refSpeed object lookup so _footPlantPhase never becomes NaN).
+    const feelCfg = this.config.feel || MOVEMENT_CONFIG.feel;
+    this.state.sprinting = sprint;
+    if (this._wasSprinting && !sprint && stamFrac < 0.65) {
+      this.state.recoveryPuff = true;
+    } else {
+      this.state.recoveryPuff = false;
+    }
+    this._wasSprinting = sprint;
+
     if (this.state.moving && this.grounded && speed > 0.35 && !isSwimming && !this.prone && !this.crouch) {
-      const ref = MOVEMENT_CONFIG.locomotion.refSpeed || 7;
-      const cycle = (speed / Math.max(1, ref));
-      this._footPlantPhase += safeDt * cycle * Math.PI * 2;
+      const refObj = this.config.locomotion?.refSpeed || MOVEMENT_CONFIG.locomotion.refSpeed;
+      const ref = typeof refObj === 'number'
+        ? refObj
+        : (sprint ? refObj.sprint : (walkMode ? refObj.walk : refObj.jog)) || 7;
+      const cycleRate = clamp(speed / Math.max(1, ref), 0.55, 1.55);
+      const stepDelta = safeDt * cycleRate * Math.PI * 2;
+      const prevPhase = ((this._footPlantPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      this._footPlantPhase += stepDelta;
       const phase = ((this._footPlantPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
       const side = phase < Math.PI ? 'left' : 'right';
-      const withinStride = phase / Math.PI;
-      // Rising edge every half-cycle -> foot plant event on the far foot.
-      const prevWithin = ((this._footPlantPhase - safeDt * cycle * Math.PI * 2) % Math.PI + Math.PI) % Math.PI;
-      const plantEdge = withinStride < prevWithin;
-      if (plantEdge) {
+      const withinStride = (phase % Math.PI) / Math.PI;
+      const prevWithin = (prevPhase % Math.PI) / Math.PI;
+      if (withinStride < prevWithin) {
         this.state.footPlantSide = side;
-        // Signal the first frame of a plant edge so GameApp can sync audio/particles.
-        this.state.footPlantStride = withinStride;
-      } else {
-        this.state.footPlantStride = withinStride;
       }
+      this.state.footPlantStride = withinStride;
+      const bobScale = sprint ? 1.0 : (walkMode ? 0.35 : 0.65);
+      this.state.footBobOffset = Math.sin(phase * 2) * (feelCfg?.footBobAmp ?? 0.042) * bobScale;
     } else {
       this.state.footPlantStride = 0;
+      this.state.footBobOffset = lerp(this.state.footBobOffset || 0, 0, expBlend(12, safeDt));
     }
+
+    // Directional torso lean into turns + acceleration/braking pitch tilt (zero-GC)
+    const speedDelta = safeDt > 0.0001 ? (speed - this._prevSpeed) / safeDt : 0;
+    this._prevSpeed = speed;
+    const maxLean = feelCfg?.leanMaxRad ?? 0.14;
+    const targetLeanRoll = this.grounded && !this.prone && !isSwimming
+      ? clamp(-this.state.turnRate * 0.024 * clamp(speed / 7, 0, 1.3), -maxLean, maxLean)
+      : 0;
+    const targetLeanPitch = this.grounded && !this.prone && !isSwimming
+      ? clamp(speedDelta * (speedDelta >= 0 ? (feelCfg?.pitchAccelScale ?? 0.011) : (feelCfg?.pitchBrakeScale ?? 0.014)), -0.14, 0.14)
+      : 0;
+    this.state.leanRoll = lerp(this.state.leanRoll || 0, targetLeanRoll, expBlend(10, safeDt));
+    this.state.leanPitch = lerp(this.state.leanPitch || 0, targetLeanPitch, expBlend(9, safeDt));
+
+    const bones = this.mesh?.userData?.bones;
+    if (bones?.spine && !this.mesh.userData?.managedByMixer) {
+      bones.spine.rotation.z = this.state.leanRoll;
+      bones.spine.rotation.x = this.state.leanPitch;
+    }
+    if (bones?.chest) {
+      // Stamina-aware shoulder heave breathing when winded
+      this._breathPhase += safeDt * (2.6 + (this.state.heavyBreathing || 0) * 5.2);
+      const heave = Math.sin(this._breathPhase) * (feelCfg?.staminaHeaveAmp ?? 0.036) * (0.18 + (this.state.heavyBreathing || 0) * 0.82);
+      bones.chest.scale.set(1 + heave * 0.55, 1 + heave * 0.35, 1 + heave * 0.75);
+    }
+
+    // Scale soft contact shadow beneath Mako with jump height above ground
+    const groundAtPos = this.worldBuilder?.groundHeightAt ? this.worldBuilder.groundHeightAt(this.mesh.position.x, this.mesh.position.z) : 0;
+    updateContactShadowHeight(this.mesh, Math.max(0, this.mesh.position.y - groundAtPos));
 
     if (!this.mesh.userData || !this.mesh.userData.managedByMixer) {
       this.anim.setSpeed(speed, sprint);

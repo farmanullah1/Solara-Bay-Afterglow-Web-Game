@@ -14,6 +14,9 @@ export class CameraRigController {
       velocityYaw: 0,
       slipAngleDeg: 0,
       boosting: false,
+      sprinting: false,
+      dodging: false,
+      footBob: 0,
     };
   }
 
@@ -37,6 +40,11 @@ export class CameraRigController {
     this._animOpts.velocityYaw = app.playerState.inVehicle ? app.carState.velocityYaw : yaw;
     this._animOpts.slipAngleDeg = app.playerState.inVehicle ? (app.carState.slipAngleDeg || 0) : 0;
     this._animOpts.boosting = Boolean(app.playerState.inVehicle && (app.carState?.boosting || app._nitroFlameTimer > 0));
+    this._animOpts.sprinting = Boolean(!app.playerState.inVehicle && !app.playerState.inBoat && !app.playerState.inPlane && app.playerState.sprinting);
+    this._animOpts.dodging = Boolean(!app.playerState.inVehicle && app.playerState.dodging);
+    this._animOpts.footBob = (!app.playerState.inVehicle && !app.playerState.inBoat && !app.playerState.inPlane)
+      ? (Number(app.playerState.footBobOffset) || 0)
+      : 0;
 
     // Mount choreography: eased FOV widening + side-angle look-in during door swing.
     const mountSeq = app._mountSeq;

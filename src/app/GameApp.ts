@@ -12,7 +12,7 @@ import { SIM_SEEDS } from '../engine/SeededRandom.js';
 import { WorldBuilder } from '../world/WorldBuilder.js';
 import { makeHumanoid, makeCar, makeVehicleMesh, makeVehicleLOD, CharacterController, VehicleController, resolveVehicleExitPosition } from '../actors/CharacterController.js';
 import { MOVEMENT_CONFIG } from '../data/movement-config.js';
-import { applyOutfitToHumanoid } from '../actors/CharacterModel.js';
+import { applyOutfitToHumanoid, updateHumanoidWetness, applySpringSway } from '../actors/CharacterModel.js';
 import { disposeObject3DResources } from '../world/WorldStreamer.js';
 import { CharacterAnimator } from '../actors/CharacterAnimator.js';
 import { VehicleMountSequence } from '../actors/VehicleMountSequence.js';
@@ -3984,7 +3984,7 @@ export class GameApp {
       missionBriefOpen: Boolean(ui.missionBriefScreen && !ui.missionBriefScreen.classList.contains('hidden')),
       missionCompleteOpen: Boolean(ui.complete && !ui.complete.classList.contains('hidden')),
     };
-    const blocked = !this.running || this.paused || healthBlocked(uiFlags) || shouldBlockCombat(uiFlags);
+    const blocked = !this.running || this.paused || shouldBlockCombat(uiFlags);
     if (blocked || (this.playerState?.health ?? 100) <= 0) {
       this.hud.hidePrompt();
       return;
@@ -5002,6 +5002,10 @@ export class GameApp {
                 this.playerState.inVehicle,
                 this._charAnimOpts,
               );
+              if (this.player && !this.playerState.inVehicle) {
+                updateHumanoidWetness(this.player, stepDt, wetness > 0.2, Boolean(this.playerState.swimming));
+                applySpringSway(this.player, stepDt, speed);
+              }
             // Surface-aware footsteps synced to animation foot-plant L/R events + surface particles.
             if (!this.playerState.inVehicle && grounded && !this.playerState.swimming && speed > 0.55) {
               const side = this.playerState.footPlantSide;

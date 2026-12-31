@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   createAsphaltTextures,
+  createPalmBarkTextures,
   createSidewalkTextures,
   createWaterNormalMap,
   registerManagedTexture,
@@ -54,6 +55,10 @@ const mat = (color, roughness = 0.82, metalness = 0.02, extra = {}) =>
 
 const asphaltTex = createAsphaltTextures();
 const sidewalkTex = createSidewalkTextures();
+const palmBarkTex = createPalmBarkTextures(128);
+palmBarkTex.map.repeat.set(1.5, 4);
+palmBarkTex.roughnessMap.repeat.set(1.5, 4);
+palmBarkTex.normalMap.repeat.set(1.5, 4);
 const waterNormalTex = createWaterNormalMap(256);
 
 const shared = {
@@ -918,12 +923,38 @@ function addPalm(x, z, scale = 1) {
   palmRecords.push({ x, z, scale, lean: (Math.random() - 0.5) * 0.16 });
 }
 
+function createCurvedPalmFrondGeometry() {
+  const geo = new THREE.PlaneGeometry(0.95, 4.9, 2, 7);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const t = Math.max(0, Math.min(1, (y + 2.45) / 4.9));
+    // Taper smoothly toward stem (t=0) and tip (t=1), widest around t=0.42
+    const widthProfile = Math.sin(t * Math.PI) * (0.85 + 0.35 * (1 - t));
+    const nx = x * Math.max(0.08, widthProfile);
+    // Natural arched coastal droop + V-fold midrib crease
+    const arch = Math.sin(t * Math.PI * 0.92) * 0.72 - t * t * 1.12;
+    const midribV = -Math.abs(nx) * 0.42;
+    pos.setX(i, nx);
+    pos.setZ(i, arch + midribV);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function buildPalmInstances(worldGroup) {
   if (!palmRecords.length) return;
-  const trunkGeo = applyVertexAO(new THREE.CylinderGeometry(0.22, 0.36, 5.2, 7), { bottomFactor: 0.55, midFactor: 0.92, topFactor: 0.85 });
-  const leafGeo = new THREE.ConeGeometry(0.45, 4.8, 5, 1);
-  const trunkMat = mat(0x88654d, 0.9, 0.02, { vertexColors: true });
-  const palmMat = mat(0xffffff, 0.78, 0.02);
+  const trunkGeo = applyVertexAO(new THREE.CylinderGeometry(0.22, 0.36, 5.2, 8), { bottomFactor: 0.55, midFactor: 0.92, topFactor: 0.85 });
+  const leafGeo = createCurvedPalmFrondGeometry();
+  const trunkMat = mat(0xffffff, 0.92, 0.02, {
+    map: palmBarkTex.map,
+    roughnessMap: palmBarkTex.roughnessMap,
+    normalMap: palmBarkTex.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    vertexColors: true,
+  });
+  const palmMat = mat(0xffffff, 0.72, 0.02, { side: THREE.DoubleSide });
   const palmWindUniforms = {
     uWindTime: { value: 0 },
     uWindStrength: { value: 1.0 },
@@ -1732,8 +1763,12 @@ export class WorldBuilder {
     const wind = sampleUnifiedWind(t, overcast, wetness, _unifiedWindScratch);
     if (ud.palmWindUniforms) {
       const tierMult = tier === 'low' ? 0.45 : (tier === 'high' ? 1.15 : 0.85);
+      const goldenHour = Math.max(0.06, Math.min(1, 1 - Math.abs(dayFactor - 0.35) * 1.9));
       ud.palmWindUniforms.uWindTime.value = t;
       ud.palmWindUniforms.uWindStrength.value = wind.strength * tierMult;
+      if (ud.palmWindUniforms.uSunTranslucency) {
+        ud.palmWindUniforms.uSunTranslucency.value = goldenHour * (1 - overcast * 0.55);
+      }
     }
     if (ud.interiorParallaxUniforms) {
       ud.interiorParallaxUniforms.uParallaxNight.value = duskWeight;

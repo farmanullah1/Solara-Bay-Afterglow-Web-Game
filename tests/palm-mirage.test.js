@@ -4295,6 +4295,145 @@ test('VehicleMountSequence: high-speed bailout flag and mid-approach cancel safe
   assert.equal(seq4.isEntryActive(), true, 'Rush entry should remain active');
 });
 
+test('Cinematic Wave 3 & regression fixes: zero-alloc Weather tractionModifier, Aircraft quaternion/pitch fixes, no healthBlocked ref, and PBR curved palm fronds', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const THREE = await import('three');
+  const { WeatherSystem } = await import('../src/engine/WeatherSystem.js');
+  const { AircraftController, makePlane } = await import('../src/actors/AircraftController.js');
+
+  // 1. WeatherSystem mutates tractionModifier in place (zero per-frame allocations)
+  const wScene = new THREE.Scene();
+  const ws = new WeatherSystem(wScene, { getRoadMaterial: () => null }, null);
+  const ref = ws.tractionModifier;
+  ws.setWeather('rain');
+  ws.update(0.1, new THREE.Vector3(0, 0, 0));
+  assert.equal(ws.tractionModifier, ref, 'tractionModifier must be mutated in place');
+  assert.equal(ws.tractionModifier.lateral, 0.62);
+  ws.setWeather('clear');
+  ws.wetness = 0;
+  ws.update(0.1, new THREE.Vector3(0, 0, 0));
+  assert.equal(ws.tractionModifier, ref, 'tractionModifier reference must remain stable');
+  assert.equal(ws.tractionModifier.lateral, 1.0);
+
+  // 2. AircraftController quaternion orientation & throttleAxis/pitchDownHeld safety
+  const plane = makePlane();
+  const ac = new AircraftController(plane, { groundHeightAt: () => 0, collidesWithBuildings: () => false });
+  ac.setActive(true);
+  ac.state.velocity = 30;
+  ac.state.airborne = true;
+  plane.position.y = 12;
+  ac.update(1 / 60, {
+    aircraftThrottleAxis: () => 0,
+    aircraftBankAxis: () => 1,
+    aircraftYawAxis: () => 0,
+    aircraftPitchAxis: () => 0,
+    pitchDownHeld: () => true,
+  });
+  assert.ok(ac.state.pitch > 0, 'pitchDownHeld fallback should pitch nose down');
+  assert.ok(ac.state.bank < 0, 'aircraftBankAxis should bank aircraft');
+  assert.ok(Math.abs(plane.quaternion.length() - 1) < 1e-4, 'aircraft orientation must be a unit quaternion');
+
+  // 3. GameApp has no undefined healthBlocked reference
+  const appSrc = fs.readFileSync(path.resolve('src/app/GameApp.ts'), 'utf8');
+  assert.ok(!appSrc.includes('healthBlocked('), 'GameApp must not reference undefined healthBlocked()');
+
+  // 4. WorldBuilder palm bark PBR maps, curved fronds & golden-hour uSunTranslucency
+  const wbSrc = fs.readFileSync(path.resolve('src/world/WorldBuilder.js'), 'utf8');
+  assert.ok(wbSrc.includes('createPalmBarkTextures'), 'Expected createPalmBarkTextures on palm trunks');
+  assert.ok(wbSrc.includes('createCurvedPalmFrondGeometry'), 'Expected sculpted curved palm frond geometry');
+  assert.ok(wbSrc.includes('uSunTranslucency.value = goldenHour'), 'Expected dynamic golden-hour subsurface translucency');
+});
+
+test('Mako character upgrade: 4 outfit PBR profiles, joint caps, wetness gloss fix, weapon sling strap, contact shadow scaling, MOVEMENT_CONFIG.feel bounds, and finite foot-plant stride', async () => {
+  const THREE = await import('three');
+  const {
+    makeHumanoid,
+    applyOutfitToHumanoid,
+    updateHumanoidWetness,
+    updateContactShadowHeight,
+    attachWeaponToHumanoid,
+    characterOutfitCatalog,
+  } = await import('../src/actors/CharacterModel.js');
+  const { CharacterController } = await import('../src/actors/CharacterController.js');
+  const { MOVEMENT_CONFIG, mergeMovementConfig } = await import('../src/data/movement-config.js');
+  const { CameraController } = await import('../src/engine/CameraController.js');
+
+  // 1. MOVEMENT_CONFIG.feel bounds & merge preservation
+  assert.ok(MOVEMENT_CONFIG.feel);
+  assert.ok(MOVEMENT_CONFIG.feel.leanMaxRad > 0 && MOVEMENT_CONFIG.feel.leanMaxRad <= 0.35);
+  assert.ok(MOVEMENT_CONFIG.feel.exhaustedSpeedMult >= 0.5 && MOVEMENT_CONFIG.feel.exhaustedSpeedMult < 1);
+  assert.ok(MOVEMENT_CONFIG.feel.sprintFovKick > 0 && MOVEMENT_CONFIG.feel.footBobAmp > 0);
+  const merged = mergeMovementConfig({ feel: { sprintFovKick: 7 } });
+  assert.equal(merged.feel.sprintFovKick, 7);
+  assert.equal(merged.feel.dodgeFovKick, MOVEMENT_CONFIG.feel.dodgeFovKick);
+
+  // 2. All 4 outfits build cleanly with joint caps, distinct roughness, and no NaN scales
+  const roughByOutfit = {};
+  for (const def of characterOutfitCatalog) {
+    const h = makeHumanoid(def.id, 'face.default', true);
+    assert.ok(h.userData.rig?.hips && h.userData.rig?.chest && h.userData.rightHandSocket);
+    assert.ok(h.userData.outfitMeshes?.armLParts?.elbowCap);
+    assert.ok(h.userData.outfitMeshes?.armRParts?.elbowCap);
+    assert.ok(h.userData.outfitMeshes?.legLParts?.hipCap);
+    assert.ok(h.userData.outfitMeshes?.legRParts?.knee);
+    assert.ok(h.userData.outfitMeshes?.chainMesh);
+    assert.ok(h.userData.outfitMeshes?.backSlingStrap);
+    h.traverse((obj) => {
+      assert.ok(Number.isFinite(obj.scale.x) && Number.isFinite(obj.scale.y) && Number.isFinite(obj.scale.z));
+    });
+    roughByOutfit[def.silhouette] = h.userData.materials.mat_outer.roughness;
+  }
+  assert.ok(roughByOutfit.linen > roughByOutfit.blazer);
+  assert.ok(roughByOutfit.blazer > roughByOutfit.bomber);
+  assert.ok(roughByOutfit.bomber > roughByOutfit.windbreaker);
+
+  // 3. Wetness lowers roughness (glossier streetlight pickup in storms) & dries back
+  const mako = makeHumanoid('outfit.jacket', 'face.default', true);
+  const dryRough = mako.userData.materials.mat_outer.roughness;
+  const dryColorHex = mako.userData.materials.mat_outer.color.getHex();
+  for (let i = 0; i < 40; i++) updateHumanoidWetness(mako, 0.05, true, false);
+  assert.ok(mako.userData.materials.mat_outer.roughness < dryRough, 'Wet jacket must become glossier (lower roughness)');
+  assert.notEqual(mako.userData.materials.mat_outer.color.getHex(), dryColorHex, 'Wet jacket should darken slightly');
+  applyOutfitToHumanoid(mako, 'outfit.velvet');
+  assert.equal(mako.userData.outfitId, 'outfit.velvet');
+
+  // 4. Weapon attachment anchors & back-slung strap visibility
+  const pistol = attachWeaponToHumanoid(mako, 'weapon.service-pistol');
+  assert.ok(pistol && pistol.userData.muzzleMarker);
+  assert.equal(mako.userData.outfitMeshes.backSlingStrap.visible, false);
+  const rifle = attachWeaponToHumanoid(mako, 'weapon.assault-rifle');
+  assert.ok(rifle && Number.isFinite(rifle.userData.muzzleLocal.z));
+  assert.equal(mako.userData.outfitMeshes.backSlingStrap.visible, true);
+  attachWeaponToHumanoid(mako, 'weapon.bare-hands');
+  assert.equal(mako.userData.outfitMeshes.backSlingStrap.visible, false);
+
+  // 5. Contact shadow widens with jump height
+  const baseScaleX = mako.userData.contactShadow.scale.x;
+  updateContactShadowHeight(mako, 2.0);
+  assert.ok(mako.userData.contactShadow.scale.x > baseScaleX);
+
+  // 6. CharacterController stride phase stays finite (no refSpeed NaN bug) + Camera sprint FOV kick
+  const wb = { collidesWithBuildings: () => false, groundHeightAt: () => 0, getWaterDepthAt: () => 0 };
+  const cc = new CharacterController(mako, wb, null, null);
+  const sprintInput = {
+    moveAxes: (out) => { out.forward = 1; out.right = 0.25; return out; },
+    walkHeld: () => false,
+    sprintHeld: () => true,
+    brakeHeld: () => false,
+  };
+  for (let i = 0; i < 20; i++) cc.update(1 / 60, sprintInput, 0);
+  assert.ok(Number.isFinite(cc._footPlantPhase) && cc._footPlantPhase > 0, '_footPlantPhase must remain finite');
+  assert.ok(Number.isFinite(cc.state.leanRoll) && Number.isFinite(cc.state.leanPitch));
+  assert.ok(Number.isFinite(cc.state.footBobOffset));
+
+  const cam = new THREE.PerspectiveCamera(62, 16 / 9, 0.2, 400);
+  const camCtrl = new CameraController(cam, { pointerLocked: false, mouseIdleTime: 99 }, wb);
+  const baseFov = cam.fov;
+  for (let i = 0; i < 20; i++) camCtrl.update(1 / 60, new THREE.Vector3(), 0, 10, { sprinting: true, footBob: 0.03 });
+  assert.ok(cam.fov > baseFov + 1.0, 'Sprinting on foot should expand camera FOV');
+});
+
 
 
 

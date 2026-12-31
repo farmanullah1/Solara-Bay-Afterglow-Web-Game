@@ -148,6 +148,23 @@ const OUTFIT_LIST = [
   },
 ];
 
+const OUTFIT_MATERIAL_PROFILES = Object.freeze({
+  linen: { topRough: 0.86, outerRough: 0.86, pantsRough: 0.88, shoesRough: 0.48, topMetal: 0.01, outerMetal: 0.01 },
+  bomber: { topRough: 0.56, outerRough: 0.38, pantsRough: 0.82, shoesRough: 0.40, topMetal: 0.06, outerMetal: 0.14 },
+  blazer: { topRough: 0.64, outerRough: 0.58, pantsRough: 0.78, shoesRough: 0.28, topMetal: 0.04, outerMetal: 0.06 },
+  windbreaker: { topRough: 0.40, outerRough: 0.32, pantsRough: 0.80, shoesRough: 0.52, topMetal: 0.08, outerMetal: 0.12 },
+});
+
+const LONG_GUN_IDS = new Set([
+  'weapon.compact-smg',
+  'weapon.marksman-rifle',
+  'weapon.shotgun',
+  'weapon.assault-rifle',
+  'weapon.launcher',
+]);
+
+const _wetColorScratch = new THREE.Color();
+
 const OUTFITS = {};
 for (const entry of OUTFIT_LIST) {
   OUTFITS[entry.id] = entry;
@@ -304,9 +321,10 @@ export function makeFaceGroup(faceVariant = 'face.default', outfit = OUTFITS['ou
   jaw.name = 'jaw';
   group.add(jaw);
 
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.068, 0.048), skinSecondaryMat);
-  nose.position.set(0, 0.135, 0.182);
-  nose.rotation.x = -0.18;
+  const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, 0.072, 6), skinSecondaryMat);
+  nose.scale.set(0.85, 1, 1.15);
+  nose.position.set(0, 0.134, 0.184);
+  nose.rotation.x = -0.22;
   nose.name = 'nose';
   group.add(nose);
 
@@ -714,6 +732,9 @@ export function attachWeaponToHumanoid(group, weaponId, weaponMod = null) {
     socket.add(weaponMesh);
     group.userData.weaponMesh = weaponMesh;
   }
+  if (group.userData.outfitMeshes?.backSlingStrap) {
+    group.userData.outfitMeshes.backSlingStrap.visible = LONG_GUN_IDS.has(group.userData.equippedWeaponId);
+  }
   return weaponMesh;
 }
 
@@ -742,14 +763,15 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
 
   const { skeleton, bones } = makeSkeleton();
 
-  const skinMat = mat(outfit.skin, 0.78, 0.02, { name: 'mat_skin' });
-  const topMat = mat(outfit.top, 0.72, 0.05, { name: 'mat_top' });
+  const matProfile = OUTFIT_MATERIAL_PROFILES[outfit.silhouette] || OUTFIT_MATERIAL_PROFILES.linen;
+  const skinMat = mat(outfit.skin, 0.72, 0.02, { name: 'mat_skin' });
+  const topMat = mat(outfit.top, matProfile.topRough, matProfile.topMetal, { name: 'mat_top' });
   const undershirtMat = mat(outfit.undershirt || 0xf0e8dc, 0.88, 0.01, { name: 'mat_undershirt' });
-  const pantsMat = mat(outfit.pants, 0.86, 0.02, { name: 'mat_pants' });
-  const shoesMat = mat(outfit.shoes, 0.46, 0.12, { name: 'mat_shoes' });
+  const pantsMat = mat(outfit.pants, matProfile.pantsRough, 0.02, { name: 'mat_pants' });
+  const shoesMat = mat(outfit.shoes, matProfile.shoesRough, 0.14, { name: 'mat_shoes' });
   const soleMat = mat(0xe6dfd3, 0.92, 0.02, { name: 'mat_shoe_sole' });
-  const accentMat = mat(outfit.accent || 0xffc68f, 0.24, 0.72, { name: 'mat_accent' });
-  const outerMat = mat(outfit.outer || outfit.topDark, 0.54, 0.08, { name: 'mat_outer' });
+  const accentMat = mat(outfit.accent || 0xffc68f, 0.22, 0.82, { name: 'mat_accent' });
+  const outerMat = mat(outfit.outer || outfit.topDark, matProfile.outerRough, matProfile.outerMetal, { name: 'mat_outer' });
 
   const group = new THREE.Group();
   group.name = isPlayer ? 'player' : 'humanoid';
@@ -812,7 +834,21 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
   collarR.rotation.set(-0.08, -0.12, -0.26);
   const neckCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.128, 0.055, 10), topMat);
   neckCollar.position.set(0, 0.23, -0.01);
-  bones.chest.add(collarL, collarR, neckCollar);
+  // Subtle 1985 gold neck chain resting along open shirt collar
+  const chainMesh = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.0085, 6, 16, Math.PI * 1.15), accentMat);
+  chainMesh.name = 'neck_chain';
+  chainMesh.position.set(0, 0.185, 0.055);
+  chainMesh.rotation.set(Math.PI * 0.42, 0, Math.PI * 0.92);
+  // Diagonal back-slung weapon strap (shown when a long gun is equipped)
+  const backSlingStrap = new THREE.Mesh(
+    new THREE.BoxGeometry(0.055, 0.54, 0.024),
+    mat(0x1b1e24, 0.78, 0.1, { name: 'mat_sling' }),
+  );
+  backSlingStrap.name = 'back_sling_strap';
+  backSlingStrap.position.set(0.02, 0.06, -0.142);
+  backSlingStrap.rotation.z = -0.58;
+  backSlingStrap.visible = false;
+  bones.chest.add(collarL, collarR, neckCollar, chainMesh, backSlingStrap);
 
   // Outer jacket / blazer / windbreaker silhouette piece (always mounted, toggled cleanly per outfit)
   const outerMesh = new THREE.Mesh(makeBeveledTorsoGeometry(0.535, 0.43, 0.285, 0.075, 0.026), outerMat);
@@ -840,34 +876,55 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
   rig.eyeR = headGroup.userData.eyeR;
   rig.jaw = headGroup.userData.jaw;
 
-  // Articulated Arms (UpperArm -> LowerArm -> Sculpted Hand + Cuff + Wristwatch accent)
+  // Articulated Arms (UpperArm -> Rounded Elbow Cap -> Forearm + Rolled Cuff -> Sculpted Hand & Thumb)
   const makeArmChain = (sideSign, upperBone, lowerBone, sleeveMat) => {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), outfit.outer ? outerMat : sleeveMat);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 10), outfit.outer ? outerMat : sleeveMat);
+    cap.name = sideSign < 0 ? 'shoulder_cap_l' : 'shoulder_cap_r';
     cap.position.set(0, -0.01, 0);
     upperBone.add(cap);
 
-    const upperGeo = new THREE.CylinderGeometry(0.072, 0.062, 0.30, 10);
+    const upperGeo = new THREE.CylinderGeometry(0.074, 0.062, 0.30, 10);
     const sleeve = new THREE.Mesh(upperGeo, outfit.outer ? outerMat : sleeveMat);
     sleeve.position.set(0, -0.15, 0);
     sleeve.castShadow = true;
     upperBone.add(sleeve);
 
-    const lowerGeo = new THREE.CylinderGeometry(0.056, 0.045, 0.27, 10);
+    // Rounded elbow cap prevents joint gaps/box seams during high-angle arm bends
+    const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(0.059, 10, 8), outfit.outer ? outerMat : skinMat);
+    elbowCap.name = sideSign < 0 ? 'elbow_cap_l' : 'elbow_cap_r';
+    elbowCap.position.set(0, -0.004, 0);
+    lowerBone.add(elbowCap);
+
+    // Rolled sleeve cuff accent when wearing open shirt (no outer jacket)
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.063, 0.061, 0.042, 10), sleeveMat);
+    cuff.name = sideSign < 0 ? 'rolled_cuff_l' : 'rolled_cuff_r';
+    cuff.position.set(0, -0.032, 0);
+    cuff.visible = !outfit.outer;
+    lowerBone.add(cuff);
+
+    const lowerGeo = new THREE.CylinderGeometry(0.057, 0.043, 0.27, 10);
     const forearm = new THREE.Mesh(lowerGeo, outfit.outer ? outerMat : skinMat);
     forearm.position.set(0, -0.14, 0);
     forearm.castShadow = true;
     lowerBone.add(forearm);
 
-    const hand = new THREE.Mesh(makeBeveledTorsoGeometry(0.076, 0.095, 0.062, 0.018, 0.008), skinMat);
+    const hand = new THREE.Mesh(makeBeveledTorsoGeometry(0.076, 0.095, 0.060, 0.018, 0.008), skinMat);
     hand.position.set(0, -0.305, 0.012);
     lowerBone.add(hand);
 
+    // Subtle thumb contour for cleaner weapon/wheel grip silhouettes
+    const thumb = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.048, 6), skinMat);
+    thumb.position.set(-sideSign * 0.036, -0.292, 0.038);
+    thumb.rotation.set(0.45, 0, -sideSign * 0.42);
+    lowerBone.add(thumb);
+
     if (sideSign < 0) {
-      const watch = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.028, 10), accentMat);
+      const watch = new THREE.Mesh(new THREE.CylinderGeometry(0.051, 0.051, 0.026, 10), accentMat);
+      watch.name = 'wristwatch';
       watch.position.set(0, -0.245, 0);
       lowerBone.add(watch);
     }
-    return { cap, sleeve, forearm, hand };
+    return { cap, sleeve, elbowCap, cuff, forearm, hand, thumb };
   };
 
   const armLParts = makeArmChain(-1, bones.upperArmL, bones.lowerArmL, topMat);
@@ -885,19 +942,25 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
   backHolsterSocket.rotation.set(0, 0, -0.52);
   bones.chest.add(backHolsterSocket);
 
-  // Articulated Legs (UpperLeg -> LowerLeg -> Sculpted Sneaker resting cleanly at Y = 0)
+  // Articulated Legs (Hip Cap -> Thigh -> Knee Cap -> Sculpted Calf -> Sneaker resting at Y = 0)
   // Hips y = 0.86, UpperLeg y = -0.04 (0.82), LowerLeg y = -0.40 (0.42), Sole bottom = 0.00!
-  const makeLegChain = (upperBone, lowerBone) => {
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.084, 0.40, 10), pantsMat);
+  const makeLegChain = (sideLabel, upperBone, lowerBone) => {
+    const hipCap = new THREE.Mesh(new THREE.SphereGeometry(0.102, 10, 8), pantsMat);
+    hipCap.name = `hip_cap_${sideLabel}`;
+    hipCap.position.set(0, -0.01, 0);
+    upperBone.add(hipCap);
+
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.106, 0.086, 0.40, 10), pantsMat);
     thigh.position.set(0, -0.20, 0);
     thigh.castShadow = true;
     upperBone.add(thigh);
 
-    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.082, 8, 6), pantsMat);
-    knee.position.set(0, -0.01, 0.01);
+    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.086, 10, 8), pantsMat);
+    knee.name = `knee_cap_${sideLabel}`;
+    knee.position.set(0, -0.008, 0.01);
     lowerBone.add(knee);
 
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.064, 0.34, 10), pantsMat);
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.061, 0.34, 10), pantsMat);
     shin.position.set(0, -0.17, 0);
     shin.castShadow = true;
     lowerBone.add(shin);
@@ -911,12 +974,13 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
     sole.position.set(0, -0.404, 0.044);
     lowerBone.add(sole);
 
-    return { thigh, shin, shoe, sole };
+    return { hipCap, thigh, knee, shin, shoe, sole };
   };
 
-  const legLParts = makeLegChain(bones.upperLegL, bones.lowerLegL);
-  const legRParts = makeLegChain(bones.upperLegR, bones.lowerLegR);
+  const legLParts = makeLegChain('l', bones.upperLegL, bones.lowerLegL);
+  const legRParts = makeLegChain('r', bones.upperLegR, bones.lowerLegR);
 
+  const hairMat = headGroup.userData?.hair?.material || null;
   group.userData = {
     skeleton,
     rig,
@@ -934,6 +998,19 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
       mat_pants: pantsMat,
       mat_shoes: shoesMat,
       mat_accent: accentMat,
+      mat_hair: hairMat,
+    },
+    _baseRoughness: {
+      mat_outer: matProfile.outerRough,
+      mat_top: matProfile.topRough,
+      mat_shoes: matProfile.shoesRough,
+      mat_hair: hairMat ? hairMat.roughness : 0.9,
+    },
+    _baseColors: {
+      mat_outer: outfit.outer || outfit.topDark,
+      mat_top: outfit.top,
+      mat_shoes: outfit.shoes,
+      mat_hair: hairMat ? hairMat.color.getHex() : (outfit.hair || 0x2a2020),
     },
     outfitMeshes: {
       chestMesh,
@@ -941,6 +1018,8 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
       outerMesh,
       collarL,
       collarR,
+      chainMesh,
+      backSlingStrap,
       buckle,
       shadesGroup: headGroup.userData.shadesGroup,
       armLParts,
@@ -977,17 +1056,55 @@ export function updateHumanoidWetness(group, dt, isRaining, isSwimming) {
   const target = (isRaining || isSwimming) ? 1.0 : 0.0;
   ud._wetnessTarget = target;
   const rate = target > ud.wetness ? 2.0 : 1.0 / 6.0;
-  ud.wetness += (target - ud.wetness) * Math.min(1, dt * rate);
+  ud.wetness += (target - ud.wetness) * Math.min(1, Math.max(0, dt || 0) * rate);
   ud.wetness = Math.max(0, Math.min(1, ud.wetness));
 
+  const w = ud.wetness;
   const m = ud.materials;
+  const br = ud._baseRoughness || {};
+  const bc = ud._baseColors || {};
+  const darken = 1.0 - w * 0.22;
+
   if (m && m.mat_outer) {
-    m.mat_outer.roughness = 0.54 + ud.wetness * 0.36;
-    m.mat_outer.metalness = 0.08 - ud.wetness * 0.06;
+    const baseR = Number.isFinite(br.mat_outer) ? br.mat_outer : 0.54;
+    // Wet fabric becomes glossier (lower roughness) so streetlights glint off it in storms
+    m.mat_outer.roughness = Math.max(0.14, baseR - w * (baseR - 0.16) * 0.72);
+    if (bc.mat_outer !== undefined) {
+      _wetColorScratch.setHex(bc.mat_outer).multiplyScalar(darken);
+      m.mat_outer.color.copy(_wetColorScratch);
+    }
   }
   if (m && m.mat_top) {
-    m.mat_top.roughness = 0.72 + ud.wetness * 0.18;
+    const baseR = Number.isFinite(br.mat_top) ? br.mat_top : 0.72;
+    m.mat_top.roughness = Math.max(0.18, baseR - w * (baseR - 0.22) * 0.65);
+    if (bc.mat_top !== undefined) {
+      _wetColorScratch.setHex(bc.mat_top).multiplyScalar(darken);
+      m.mat_top.color.copy(_wetColorScratch);
+    }
   }
+  if (m && m.mat_hair) {
+    const baseR = Number.isFinite(br.mat_hair) ? br.mat_hair : 0.9;
+    m.mat_hair.roughness = Math.max(0.24, baseR - w * 0.52);
+  }
+  if (m && m.mat_shoes) {
+    const baseR = Number.isFinite(br.mat_shoes) ? br.mat_shoes : 0.44;
+    m.mat_shoes.roughness = Math.max(0.12, baseR - w * 0.28);
+  }
+}
+
+/**
+ * Scales the soft contact shadow disc beneath a humanoid based on height above ground
+ * so jump depth over curbs, ramps, and piers stays clearly readable (zero allocations).
+ */
+export function updateContactShadowHeight(group, heightAboveGround = 0) {
+  const shadow = group?.userData?.contactShadow;
+  if (!shadow) return;
+  const h = Math.max(0, Number(heightAboveGround) || 0);
+  const spread = 1 + Math.min(0.65, h * 0.16);
+  const fade = Math.max(0.18, 1 - h * 0.22);
+  shadow.position.y = Math.max(0.02 - h, -12);
+  shadow.scale.set(0.52 * spread, 1, 0.52 * spread);
+  shadow.visible = fade > 0.19;
 }
 
 /**
@@ -1097,27 +1214,56 @@ export async function loadRiggedCharacterGLTF(url, { outfitId = 'outfit.default'
 export function applyOutfitToHumanoid(group, outfitId) {
   if (!group || !group.userData) return outfitFromSaveRecord({ outfitId });
   const outfit = outfitFromSaveRecord({ outfitId });
+  const matProfile = OUTFIT_MATERIAL_PROFILES[outfit.silhouette] || OUTFIT_MATERIAL_PROFILES.linen;
   const m = group.userData.materials;
   const om = group.userData.outfitMeshes;
   if (m) {
     if (m.mat_skin) m.mat_skin.color.setHex(outfit.skin);
-    if (m.mat_top) m.mat_top.color.setHex(outfit.top);
+    if (m.mat_top) {
+      m.mat_top.color.setHex(outfit.top);
+      m.mat_top.roughness = matProfile.topRough;
+      m.mat_top.metalness = matProfile.topMetal;
+    }
     if (m.mat_undershirt) m.mat_undershirt.color.setHex(outfit.undershirt || 0xf0e8dc);
-    if (m.mat_outer) m.mat_outer.color.setHex(outfit.outer || outfit.topDark);
-    if (m.mat_pants) m.mat_pants.color.setHex(outfit.pants);
-    if (m.mat_shoes) m.mat_shoes.color.setHex(outfit.shoes);
+    if (m.mat_outer) {
+      m.mat_outer.color.setHex(outfit.outer || outfit.topDark);
+      m.mat_outer.roughness = matProfile.outerRough;
+      m.mat_outer.metalness = matProfile.outerMetal;
+    }
+    if (m.mat_pants) {
+      m.mat_pants.color.setHex(outfit.pants);
+      m.mat_pants.roughness = matProfile.pantsRough;
+    }
+    if (m.mat_shoes) {
+      m.mat_shoes.color.setHex(outfit.shoes);
+      m.mat_shoes.roughness = matProfile.shoesRough;
+    }
     if (m.mat_accent) m.mat_accent.color.setHex(outfit.accent || 0xffc68f);
+  }
+  if (group.userData._baseRoughness) {
+    group.userData._baseRoughness.mat_outer = matProfile.outerRough;
+    group.userData._baseRoughness.mat_top = matProfile.topRough;
+    group.userData._baseRoughness.mat_shoes = matProfile.shoesRough;
+  }
+  if (group.userData._baseColors) {
+    group.userData._baseColors.mat_outer = outfit.outer || outfit.topDark;
+    group.userData._baseColors.mat_top = outfit.top;
+    group.userData._baseColors.mat_shoes = outfit.shoes;
   }
   if (om) {
     if (om.outerMesh) om.outerMesh.visible = Boolean(outfit.outer);
     if (om.shadesGroup) om.shadesGroup.visible = Boolean(outfit.shades);
     if (om.armLParts && m) {
       if (om.armLParts.cap) om.armLParts.cap.material = outfit.outer ? m.mat_outer : m.mat_top;
+      if (om.armLParts.elbowCap) om.armLParts.elbowCap.material = outfit.outer ? m.mat_outer : m.mat_skin;
+      if (om.armLParts.cuff) om.armLParts.cuff.visible = !outfit.outer;
       om.armLParts.sleeve.material = outfit.outer ? m.mat_outer : m.mat_top;
       om.armLParts.forearm.material = outfit.outer ? m.mat_outer : m.mat_skin;
     }
     if (om.armRParts && m) {
       if (om.armRParts.cap) om.armRParts.cap.material = outfit.outer ? m.mat_outer : m.mat_top;
+      if (om.armRParts.elbowCap) om.armRParts.elbowCap.material = outfit.outer ? m.mat_outer : m.mat_skin;
+      if (om.armRParts.cuff) om.armRParts.cuff.visible = !outfit.outer;
       om.armRParts.sleeve.material = outfit.outer ? m.mat_outer : m.mat_top;
       om.armRParts.forearm.material = outfit.outer ? m.mat_outer : m.mat_skin;
     }

@@ -109,6 +109,8 @@ export class AircraftController {
       onRunway: true,
       defName: 'SUNBIRD SEAPLANE',
     };
+    this._eulerScratch = new THREE.Euler(0, 0, 0, 'YXZ');
+    this._quatScratch = new THREE.Quaternion();
   }
 
   setActive(active) {
@@ -141,7 +143,9 @@ export class AircraftController {
       }
       this.state.pitch = lerp(this.state.pitch, 0, expBlend(4, safeDt));
       this.state.bank = lerp(this.state.bank, 0, expBlend(4, safeDt));
-      this.mesh.rotation.set(this.state.pitch, this.state.yaw, this.state.bank, 'YXZ');
+      this._eulerScratch.set(this.state.pitch, this.state.yaw, this.state.bank, 'YXZ');
+      this._quatScratch.setFromEuler(this._eulerScratch);
+      this.mesh.quaternion.copy(this._quatScratch);
       this.state.altitude = pos.y;
       return;
     }
@@ -149,7 +153,7 @@ export class AircraftController {
     const throttleAxis = typeof input.aircraftThrottleAxis === 'function'
       ? input.aircraftThrottleAxis()
       : (input.throttleHeld() ? 1 : 0);
-    const brake = throttleAxis < 0;
+    const brake = throttleAxis < 0 || (typeof input.reverseHeld === 'function' && input.reverseHeld()) || (typeof input.brakeHeld === 'function' && input.brakeHeld());
     const steer = typeof input.aircraftBankAxis === 'function'
       ? input.aircraftBankAxis()
       : input.steerInput();
@@ -159,8 +163,10 @@ export class AircraftController {
     const pitchAxis = typeof input.aircraftPitchAxis === 'function'
       ? input.aircraftPitchAxis()
       : 0;
-    const pitchUp = pitchAxis < 0;
-    const pitchDown = pitchAxis > 0;
+    const pitchUp = pitchAxis < 0 || (typeof input.sprintHeld === 'function' && input.sprintHeld());
+    const pitchDown = pitchAxis > 0 || (typeof input.pitchDownHeld === 'function'
+      ? input.pitchDownHeld()
+      : (typeof input.isPressed === 'function' && (input.isPressed('KeyC') || input.isPressed('ControlLeft'))));
 
     if (throttleAxis > 0) {
       this.state.velocity += 24 * safeDt;
@@ -215,7 +221,7 @@ export class AircraftController {
       this.state.airborne = false;
       this.state.pitch = Math.max(0, this.state.pitch * 0.5);
       // Runway landing assist stabilizes speed cleanly inside Sunfield tarmac
-      if (onRunway && !throttle) {
+      if (onRunway && throttleAxis <= 0) {
         this.state.velocity *= Math.exp(-1.8 * safeDt);
       }
     } else if (pos.y <= groundY + 0.05 && this.state.verticalVel <= 0) {
@@ -223,7 +229,7 @@ export class AircraftController {
       this.state.verticalVel = 0;
       this.state.airborne = false;
       this.state.pitch = Math.max(0, this.state.pitch * 0.5);
-      if (onRunway && !throttle) {
+      if (onRunway && throttleAxis <= 0) {
         this.state.velocity *= Math.exp(-1.8 * safeDt);
       }
     } else {
@@ -244,6 +250,8 @@ export class AircraftController {
     }
 
     this.state.altitude = pos.y;
-    this.mesh.rotation.set(this.state.pitch, this.state.yaw, this.state.bank, 'YXZ');
+    this._eulerScratch.set(this.state.pitch, this.state.yaw, this.state.bank, 'YXZ');
+    this._quatScratch.setFromEuler(this._eulerScratch);
+    this.mesh.quaternion.copy(this._quatScratch);
   }
 }

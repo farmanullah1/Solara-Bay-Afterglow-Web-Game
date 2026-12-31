@@ -183,18 +183,22 @@ export class WeatherSystem {
     this.overcast = lerp(this.overcast, targetOvercast, clamp(safeDt * 0.35, 0, 1));
     this.wetness = lerp(this.wetness, targetWetness, clamp(safeDt * (targetWetness > this.wetness ? 0.25 : 0.08), 0, 1));
 
-    // Traction modifier: rain reduces grip, overcast/fog slight reduction, clear = 1.0
+    // Traction modifier: rain reduces grip, overcast/fog slight reduction, clear = 1.0 (zero per-frame alloc)
     const isRain = this.target === 'rain' || this.wetness > 0.3;
     const isOvercast = this.target === 'overcast';
     const isFog = this.target === 'fog';
     if (isRain) {
-      this.tractionModifier = { lateral: 0.62, longitudinal: 0.85 };
+      this.tractionModifier.lateral = 0.62;
+      this.tractionModifier.longitudinal = 0.85;
     } else if (isOvercast) {
-      this.tractionModifier = { lateral: 0.9, longitudinal: 0.97 };
+      this.tractionModifier.lateral = 0.9;
+      this.tractionModifier.longitudinal = 0.97;
     } else if (isFog) {
-      this.tractionModifier = { lateral: 0.95, longitudinal: 0.98 };
+      this.tractionModifier.lateral = 0.95;
+      this.tractionModifier.longitudinal = 0.98;
     } else {
-      this.tractionModifier = { lateral: 1.0, longitudinal: 1.0 };
+      this.tractionModifier.lateral = 1.0;
+      this.tractionModifier.longitudinal = 1.0;
     }
 
     // Wet-road reflections: lower roughness & boost clearcoat puddle film when wet

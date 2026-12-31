@@ -370,7 +370,6 @@ export class InputManager {
   }
 
   _onKeyUp(e) {
-    if (!this.keys[e.code]) this._pressTimes.set(e.code, this._now());
     this.keys[e.code] = false;
   }
 

@@ -155,6 +155,16 @@ export const MOVEMENT_CONFIG = {
     safeGroundMinY: -0.45,
     recoveryFadeMs: 280,
   },
+  feel: {
+    leanMaxRad: 0.14,
+    pitchAccelScale: 0.011,
+    pitchBrakeScale: 0.014,
+    exhaustedSpeedMult: 0.82,
+    staminaHeaveAmp: 0.036,
+    footBobAmp: 0.042,
+    sprintFovKick: 5.5,
+    dodgeFovKick: 3.5,
+  },
 };
 
 export function mergeMovementConfig(overrides = null) {
@@ -177,5 +187,6 @@ export function mergeMovementConfig(overrides = null) {
     locomotion: { ...MOVEMENT_CONFIG.locomotion, ...(overrides.locomotion || {}) },
     vault: { ...MOVEMENT_CONFIG.vault, ...(overrides.vault || {}) },
     water: { ...MOVEMENT_CONFIG.water, ...(overrides.water || {}) },
+    feel: { ...MOVEMENT_CONFIG.feel, ...(overrides.feel || {}) },
   };
 }
