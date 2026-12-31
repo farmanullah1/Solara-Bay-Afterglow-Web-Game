@@ -33,6 +33,7 @@ import { WetNightLifeDetails } from './WetNightLifeDetails.js';
 import { LivingCityDetails } from './LivingCityDetails.js';
 import { CoastalBoardwalkLife } from './CoastalBoardwalkLife.js';
 import { CinematicPassDetails } from './CinematicPassDetails.js';
+import { DistrictPropsAndLandmarks } from './DistrictPropsAndLandmarks.js';
 import { applyInteriorParallaxHook, sampleUnifiedWind } from '../engine/CinematicShaders.js';
 
 const _unifiedWindScratch = { x: 0.86, z: 0.5, strength: 1.0, gust: 1.0 };
@@ -1542,6 +1543,7 @@ function collidesWithBuildings(pos, radius = 0.65, { allowWater = false, y = pos
   const isFoot = radius < 0.8;
   for (const b of buildingCollision) {
     if (b.vehicleOnly && isFoot) continue;
+    if (b.breakable && b.vehiclePassThrough && !isFoot) continue;
     if (b.isOpen) continue;
     if (isFoot && (b.climbable || b.steppable) && y >= (b.topY ?? b.h) - 0.08) continue;
     if (Math.abs(pos.x - b.x) < b.hx + radius && Math.abs(pos.z - b.z) < b.hz + radius) return true;
@@ -1604,6 +1606,8 @@ export class WorldBuilder {
     this.worldGroup.userData.coastalBoardwalkLife = this.coastalBoardwalkLife;
     this.cinematicPassDetails = new CinematicPassDetails(this.worldGroup);
     this.worldGroup.userData.cinematicPassDetails = this.cinematicPassDetails;
+    this.districtProps = new DistrictPropsAndLandmarks(this.worldGroup).build(buildingCollision, neonMaterials);
+    this.worldGroup.userData.districtProps = this.districtProps;
 
     // Genuine THREE.LOD hero environment structures (LOD0 detail / LOD1 mid / LOD2 simplified impostor)
     const heroSpecs = [
@@ -1749,6 +1753,7 @@ export class WorldBuilder {
     this.livingCityDetails?.setQuality(normalized);
     this.coastalBoardwalkLife?.setQuality(normalized);
     this.cinematicPassDetails?.setQuality(normalized);
+    this.districtProps?.setQuality(normalized);
   }
 
   updateAtmosphereVisuals(timeSec = 0, dayFactor = 0.5, wetness = 0, overcast = 0, moodCfg = null) {
@@ -1776,6 +1781,9 @@ export class WorldBuilder {
     }
     if (this.cinematicPassDetails) {
       this.cinematicPassDetails.update(0.016, { dayFactor, overcast, wetness });
+    }
+    if (this.districtProps) {
+      this.districtProps.update(t, dayFactor, overcast, wetness);
     }
 
     // 2. Volumetric dusk/night street lamp cones (hidden in daytime or Low preset)
@@ -1969,6 +1977,7 @@ export class WorldBuilder {
   getLivingCityDetails() { return this.livingCityDetails || null; }
   getCoastalBoardwalkLife() { return this.coastalBoardwalkLife || null; }
   getCinematicPassDetails() { return this.cinematicPassDetails || null; }
+  getDistrictProps() { return this.districtProps || null; }
   getWaterUniforms() { return this.worldGroup.userData && this.worldGroup.userData.waterUniforms; }
   getStreetlightLights() { return this.worldGroup.userData && this.worldGroup.userData.streetlightLights; }
   getTrafficLights() { return this.worldGroup.userData && this.worldGroup.userData.trafficLights; }
@@ -2016,6 +2025,8 @@ export class WorldBuilder {
     this.coastalBoardwalkLife = null;
     this.cinematicPassDetails?.dispose?.();
     this.cinematicPassDetails = null;
+    this.districtProps?.dispose?.();
+    this.districtProps = null;
     disposeObject3DResources(this.worldGroup);
   }
 }

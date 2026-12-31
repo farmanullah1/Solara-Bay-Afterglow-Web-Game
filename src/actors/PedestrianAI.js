@@ -69,41 +69,125 @@ const CROSSWALKS = [
   { a: { x: -84, z: -12 }, b: { x: -66, z: -12 } },
 ];
 
+export const SKIN_TONES = Object.freeze([0xf1c7a5, 0xe0ac82, 0xc68b60, 0x9f6b47, 0x73492e, 0xd8a37c]);
+
+export const PEDESTRIAN_ARCHETYPES = Object.freeze({
+  swimmer: { id: 'swimmer', shirts: [0xff5fd2, 0x00f0ff, 0xfde047, 0xff8a7a], hats: ['visor', 'none'], hair: ['ponytail', 'short', 'curls'], accessory: 'shades' },
+  guayabera: { id: 'guayabera', shirts: [0xfef3c7, 0xf8fafc, 0xbae6fd, 0xfecdd3], hats: ['fedora', 'none'], hair: ['slick', 'short'], accessory: 'cigar' },
+  executive: { id: 'executive', shirts: [0x1e293b, 0x334155, 0x0f766e, 0x4c1d95], hats: ['none'], hair: ['slick', 'part'], accessory: 'briefcase' },
+  dockworker: { id: 'dockworker', shirts: [0xf97316, 0xeab308, 0x475569, 0x1d4ed8], hats: ['hardhat', 'cap'], hair: ['short'], accessory: 'clipboard' },
+  bayou_local: { id: 'bayou_local', shirts: [0x4d7c0f, 0x3f6212, 0x334155, 0x92400e], hats: ['cap', 'none'], hair: ['long', 'short'], accessory: 'none' },
+  security: { id: 'security', shirts: [0x0f172a, 0x1e293b], hats: ['none'], hair: ['buzz', 'slick'], accessory: 'shades' },
+  musician: { id: 'musician', shirts: [0xec4899, 0xa855f7, 0xf59e0b], hats: ['fedora', 'none'], hair: ['curls', 'long'], accessory: 'guitar' },
+  vendor: { id: 'vendor', shirts: [0x16a34a, 0xea580c, 0xdc2626], hats: ['visor', 'cap'], hair: ['short', 'curls'], accessory: 'apron' },
+  diner: { id: 'diner', shirts: [0x38bdf8, 0xf472b6, 0xfcd34d], hats: ['none'], hair: ['bob', 'short'], accessory: 'drink' },
+  cop_patrol: { id: 'cop_patrol', shirts: [0x1e3a8a, 0x172554], hats: ['badge_cap'], hair: ['buzz'], accessory: 'badge' },
+  jogger: { id: 'jogger', shirts: [0x34d399, 0xff5fd2, 0x38bdf8, 0xfde047], hats: ['headband', 'visor'], hair: ['ponytail', 'short'], accessory: 'none' },
+  mechanic: { id: 'mechanic', shirts: [0x2563eb, 0x374151], hats: ['cap'], hair: ['short'], accessory: 'wrench' },
+  club_patron: { id: 'club_patron', shirts: [0xf43f5e, 0x8b5cf6, 0x06b6d4, 0xfbbf24], hats: ['none'], hair: ['feathered', 'slick'], accessory: 'shades' },
+});
+
+export const DISTRICT_CLUSTER_ANCHORS = Object.freeze([
+  { id: 'cluster.beach', district: 'MARINA CRESCENT', archetype: 'swimmer', pose: 'lounge', x: -120.5, z: -41, radius: 3.5 },
+  { id: 'cluster.musician-strip', district: 'MARINA CRESCENT', archetype: 'musician', pose: 'busk', x: -108, z: -20, radius: 1.5 },
+  { id: 'cluster.musician-havana', district: 'OLD LANTERN', archetype: 'musician', pose: 'busk', x: -14, z: -48, radius: 1.5 },
+  { id: 'cluster.vendor-havana', district: 'OLD LANTERN', archetype: 'vendor', pose: 'vendor', x: -16, z: -64, radius: 1.2 },
+  { id: 'cluster.vendor-boardwalk', district: 'MARINA CRESCENT', archetype: 'vendor', pose: 'vendor', x: -106.5, z: -10, radius: 1.2 },
+  { id: 'cluster.cafe-strip', district: 'MARINA CRESCENT', archetype: 'diner', pose: 'talk', x: -105, z: 16, radius: 2.2 },
+  { id: 'cluster.docks-inspect', district: 'BREAKWATER WORKS', archetype: 'dockworker', pose: 'inspect', x: -82, z: -100, radius: 2.4 },
+  { id: 'cluster.cop-downtown', district: 'GLASSLINE', archetype: 'cop_patrol', pose: 'patrol', x: 66, z: -18, radius: 2.0 },
+  { id: 'cluster.cop-marina', district: 'MARINA CRESCENT', archetype: 'cop_patrol', pose: 'patrol', x: -96, z: 24, radius: 2.0 },
+  { id: 'cluster.jogger-seawall', district: 'MARINA CRESCENT', archetype: 'jogger', pose: 'jog', x: -112, z: 12, radius: 3.0 },
+  { id: 'cluster.mechanic-sals', district: 'MARINA CRESCENT', archetype: 'mechanic', pose: 'inspect', x: -42, z: 6.5, radius: 1.8 },
+  { id: 'cluster.club-queue', district: 'MARINA CRESCENT', archetype: 'club_patron', pose: 'queue', x: -91.5, z: 42, radius: 2.4 },
+  { id: 'cluster.coral-beach', district: 'CORAL KEYS', archetype: 'swimmer', pose: 'lounge', x: -194, z: 38, radius: 3.5 },
+  { id: 'cluster.mansion-sec', district: 'PALMETTO HEIGHTS', archetype: 'security', pose: 'patrol', x: 18, z: 83, radius: 2.2 },
+  { id: 'cluster.bayou-shack', district: 'SUNFIELD', archetype: 'bayou_local', pose: 'idle', x: 89, z: 41, radius: 2.2 },
+]);
+
+function pickArchetypeForDistrict(districtName, rngVal = 0.5) {
+  switch (districtName) {
+    case 'MARINA CRESCENT':
+      if (rngVal < 0.35) return 'swimmer';
+      if (rngVal < 0.58) return 'jogger';
+      if (rngVal < 0.80) return 'club_patron';
+      return 'diner';
+    case 'CORAL KEYS':
+      return rngVal < 0.78 ? 'swimmer' : 'vendor';
+    case 'OLD LANTERN':
+      return rngVal < 0.68 ? 'guayabera' : (rngVal < 0.86 ? 'vendor' : 'musician');
+    case 'GLASSLINE':
+      return rngVal < 0.74 ? 'executive' : 'cop_patrol';
+    case 'BREAKWATER WORKS':
+      return 'dockworker';
+    case 'SUNFIELD':
+      return 'bayou_local';
+    case 'PALMETTO HEIGHTS':
+      return rngVal < 0.38 ? 'security' : 'guayabera';
+    default:
+      return 'diner';
+  }
+}
+
 /**
- * District + time-of-day activity schedule profile.
+ * District + time-of-day + weather activity schedule profile (backward-compatible 2-arg call).
  */
-export function getDistrictPedestrianSchedule(districtName, hour) {
+export function getDistrictPedestrianSchedule(districtName, hour, weather = 'clear') {
   const h = ((hour % 24) + 24) % 24;
+  const isNoon = h >= 10 && h <= 16;
   const isDay = h >= 7 && h <= 18;
   const isEvening = h > 18 && h <= 23;
+  const isClubNight = h >= 21 || h <= 3;
+  const w = String(weather || 'clear').toLowerCase();
+  const isStorm = w.includes('storm') || w.includes('thunder');
+  const isRain = isStorm || w.includes('rain') || w.includes('drizzle') || w.includes('shower');
+  const weatherCrowd = isStorm ? 0.42 : (isRain ? 0.65 : 1.0);
+  const umbrellaChance = isStorm ? 0.85 : (isRain ? 0.72 : 0.0);
+
+  let base;
   switch (districtName) {
     case 'GLASSLINE':
-      return isDay
-        ? { walkBias: 0.72, idleBias: 0.28, paceMultiplier: 1.15 }
-        : { walkBias: 0.25, idleBias: 0.75, paceMultiplier: 0.85 };
+      base = isDay
+        ? { walkBias: 0.72, idleBias: 0.28, paceMultiplier: 1.15, crowdScale: 1.15 }
+        : { walkBias: 0.25, idleBias: 0.75, paceMultiplier: 0.85, crowdScale: 0.48 };
+      break;
     case 'MARINA CRESCENT':
-      return isEvening
-        ? { walkBias: 0.72, idleBias: 0.28, paceMultiplier: 0.98 }
+      base = isEvening || isClubNight
+        ? { walkBias: 0.72, idleBias: 0.28, paceMultiplier: 0.98, crowdScale: isClubNight ? 1.05 : 1.15 }
         : (isDay
-          ? { walkBias: 0.64, idleBias: 0.36, paceMultiplier: 1.0 }
-          : { walkBias: 0.32, idleBias: 0.68, paceMultiplier: 0.85 });
+          ? { walkBias: 0.64, idleBias: 0.36, paceMultiplier: 1.0, crowdScale: isNoon ? 1.25 : 1.0 }
+          : { walkBias: 0.32, idleBias: 0.68, paceMultiplier: 0.85, crowdScale: 0.5 });
+      break;
     case 'CORAL KEYS':
-      return isDay || isEvening
-        ? { walkBias: 0.42, idleBias: 0.58, paceMultiplier: 0.88 }
-        : { walkBias: 0.18, idleBias: 0.82, paceMultiplier: 0.78 };
+      base = isDay || isEvening
+        ? { walkBias: 0.42, idleBias: 0.58, paceMultiplier: 0.88, crowdScale: isNoon ? 1.3 : 0.85 }
+        : { walkBias: 0.18, idleBias: 0.82, paceMultiplier: 0.78, crowdScale: 0.3 };
+      break;
     case 'OLD LANTERN':
-      return isEvening
-        ? { walkBias: 0.7, idleBias: 0.3, paceMultiplier: 1.02 }
-        : { walkBias: 0.55, idleBias: 0.45, paceMultiplier: 0.95 };
+      base = isEvening
+        ? { walkBias: 0.7, idleBias: 0.3, paceMultiplier: 1.02, crowdScale: 1.15 }
+        : { walkBias: 0.55, idleBias: 0.45, paceMultiplier: 0.95, crowdScale: 0.95 };
+      break;
     case 'BREAKWATER WORKS':
-      return h >= 6 && h <= 17
-        ? { walkBias: 0.64, idleBias: 0.36, paceMultiplier: 1.05 }
-        : { walkBias: 0.22, idleBias: 0.78, paceMultiplier: 0.8 };
+      base = h >= 6 && h <= 17
+        ? { walkBias: 0.64, idleBias: 0.36, paceMultiplier: 1.05, crowdScale: 1.05 }
+        : { walkBias: 0.22, idleBias: 0.78, paceMultiplier: 0.8, crowdScale: 0.4 };
+      break;
     default:
-      return isDay || isEvening
-        ? { walkBias: 0.6, idleBias: 0.4, paceMultiplier: 0.98 }
-        : { walkBias: 0.3, idleBias: 0.7, paceMultiplier: 0.85 };
+      base = isDay || isEvening
+        ? { walkBias: 0.6, idleBias: 0.4, paceMultiplier: 0.98, crowdScale: 0.95 }
+        : { walkBias: 0.3, idleBias: 0.7, paceMultiplier: 0.85, crowdScale: 0.5 };
+      break;
   }
+
+  return {
+    walkBias: isRain ? Math.min(0.88, base.walkBias + 0.12) : base.walkBias,
+    idleBias: isRain ? Math.max(0.12, base.idleBias - 0.12) : base.idleBias,
+    paceMultiplier: isRain ? base.paceMultiplier * 1.18 : base.paceMultiplier,
+    crowdScale: base.crowdScale * weatherCrowd,
+    umbrellaChance,
+    clubQueueActive: isClubNight && !isStorm,
+  };
 }
 
 export class PedestrianAI {
@@ -125,19 +209,26 @@ export class PedestrianAI {
     this.lodMetrics = { near: 0, mid: 0, far: 0, skippedUpdates: 0 };
     this.protectedEntities = new Map();
     this.lastPanicEvent = null;
+    this.currentWeather = 'clear';
   }
 
   _rand(min = 0, max = 1) {
     return this.rng.range(min, max);
   }
 
+  setWeather(weather = 'clear') {
+    this.currentWeather = String(weather || 'clear').toLowerCase();
+  }
+
   spawn(count) {
     this.npcs = [];
     this.groupPairs.clear();
+    const clusterCount = Math.min(count, DISTRICT_CLUSTER_ANCHORS.length);
     for (let i = 0; i < count; i++) {
-      this.npcs.push(this.createNPC(i));
+      const cluster = i < clusterCount ? DISTRICT_CLUSTER_ANCHORS[i] : null;
+      this.npcs.push(this.createNPC(i, cluster));
     }
-    for (let i = 0; i < this.npcs.length - 1; i += 2) {
+    for (let i = clusterCount; i < this.npcs.length - 1; i += 2) {
       if (this.rng.next() < 0.45) {
         this.groupPairs.set(i, i + 1);
         this.groupPairs.set(i + 1, i);
@@ -149,11 +240,14 @@ export class PedestrianAI {
     return this.npcs;
   }
 
-  createNPC(index) {
+  createNPC(index, clusterAnchor = null) {
     let x = 0;
     let z = 0;
     let startNode = null;
-    if (SIDEWALK_GRAPH.length > 0 && this.rng.next() < 0.82) {
+    if (clusterAnchor) {
+      x = clusterAnchor.x + this._rand(-clusterAnchor.radius * 0.45, clusterAnchor.radius * 0.45);
+      z = clusterAnchor.z + this._rand(-clusterAnchor.radius * 0.45, clusterAnchor.radius * 0.45);
+    } else if (SIDEWALK_GRAPH.length > 0 && this.rng.next() < 0.82) {
       startNode = SIDEWALK_GRAPH[Math.floor(this.rng.next() * SIDEWALK_GRAPH.length)];
       x = startNode.x + this._rand(-1.8, 1.8);
       z = startNode.z + this._rand(-1.8, 1.8);
@@ -165,11 +259,22 @@ export class PedestrianAI {
         attempts++;
       } while (this.worldBuilder && this.worldBuilder.collidesWithBuildings(v3v(x, 0, z), 0.8) && attempts < 60);
     }
-    const district = startNode ? startNode.district : getDistrictDefinition(x, z).name;
+    const district = clusterAnchor
+      ? clusterAnchor.district
+      : (startNode ? startNode.district : getDistrictDefinition(x, z).name);
+    const archetypeId = clusterAnchor
+      ? clusterAnchor.archetype
+      : pickArchetypeForDistrict(district, this.rng.next());
+    const arch = PEDESTRIAN_ARCHETYPES[archetypeId] || PEDESTRIAN_ARCHETYPES.diner;
+    const shirtColor = arch.shirts[index % arch.shirts.length];
+    const skinTone = SKIN_TONES[index % SKIN_TONES.length];
+    const hatType = arch.hats[index % arch.hats.length];
+    const hairStyle = arch.hair[index % arch.hair.length];
+
     const propRoll = this.rng.next();
     const propType = propRoll < 0.24 ? 'bag' : (propRoll < 0.44 ? 'phone' : 'none');
-    const cadence = this._rand(0.82, 1.24);
-    const baseSpeed = this._rand(0.75, 1.25);
+    const cadence = archetypeId === 'jogger' ? this._rand(1.22, 1.42) : this._rand(0.82, 1.24);
+    const baseSpeed = archetypeId === 'jogger' ? this._rand(2.2, 2.8) : this._rand(0.75, 1.25);
     return {
       index,
       id: `ped.${index}`,
@@ -178,15 +283,23 @@ export class PedestrianAI {
       speed: baseSpeed * cadence,
       baseSpeed,
       cadence,
+      archetype: archetypeId,
+      skinTone,
+      shirtColor,
+      hatType,
+      hairStyle,
+      accessory: arch.accessory,
+      activityCluster: clusterAnchor ? clusterAnchor.id : null,
+      holdingUmbrella: false,
       propType,
-      pose: propType === 'phone' ? 'phone' : (propType === 'bag' ? 'bag' : 'idle'),
+      pose: clusterAnchor ? clusterAnchor.pose : (propType === 'phone' ? 'phone' : (propType === 'bag' ? 'bag' : 'idle')),
       glanceOffset: 0,
       knockdownTimer: 0,
       getupTimer: 0,
       change: this._rand(2.5, 6),
       phase: this._rand(0, 6),
-      state: STATE_IDLE,
-      aiState: STATE_IDLE,
+      state: clusterAnchor && (clusterAnchor.pose === 'patrol' || clusterAnchor.pose === 'jog') ? STATE_PATROL : STATE_IDLE,
+      aiState: clusterAnchor && (clusterAnchor.pose === 'patrol' || clusterAnchor.pose === 'jog') ? STATE_PATROL : STATE_IDLE,
       stateTimer: this._rand(1.5, 5),
       fleeFrom: null,
       _fleeFromVec: new THREE.Vector3(),
@@ -564,19 +677,25 @@ export class PedestrianAI {
         continue;
       }
 
+      const schedNow = getDistrictPedestrianSchedule(npc.district, hour, this.currentWeather);
+      npc.holdingUmbrella = schedNow.umbrellaChance > 0 && ((npc.index * 37) % 100) / 100 < schedNow.umbrellaChance;
+
       if (npc.stateTimer <= 0 && !npc.missionCritical) {
         const curDistrict = getDistrictDefinition(npc.position.x, npc.position.z).name;
         npc.district = curDistrict;
-        const sched = getDistrictPedestrianSchedule(curDistrict, hour);
+        const sched = getDistrictPedestrianSchedule(curDistrict, hour, this.currentWeather);
+        const keepStationaryCluster = (npc.archetype === 'vendor' || npc.archetype === 'musician' || (npc.activityCluster === 'cluster.club-queue' && sched.clubQueueActive));
         const roll = this.rng.next();
-        const nextState = resolveAgentTransition({
-          currentState: npc.state,
-          role: 'civilian',
-          stateTimer: npc.stateTimer,
-          patrolBias: sched.walkBias,
-          randVal: roll,
-          missionCritical: npc.missionCritical,
-        });
+        const nextState = keepStationaryCluster
+          ? STATE_IDLE
+          : resolveAgentTransition({
+            currentState: npc.state,
+            role: 'civilian',
+            stateTimer: npc.stateTimer,
+            patrolBias: sched.walkBias,
+            randVal: roll,
+            missionCritical: npc.missionCritical,
+          });
         if (nextState === STATE_PATROL) {
           npc.state = STATE_PATROL;
           npc.aiState = STATE_PATROL;
@@ -603,7 +722,22 @@ export class PedestrianAI {
         npc.speed = 0;
         const node = npc.navNodeId ? GRAPH_MAP.get(npc.navNodeId) : null;
         const partner = npc.groupPartner >= 0 ? this.npcs[npc.groupPartner] : null;
-        if (node && node.kind === 'idle_bench') {
+        if (npc.archetype === 'musician') {
+          npc.pose = 'busk';
+          npc.glanceOffset = Math.sin(npc.phase * 1.4) * 0.16;
+        } else if (npc.archetype === 'vendor') {
+          npc.pose = 'vendor';
+          npc.glanceOffset = Math.sin(npc.phase * 0.9) * 0.12;
+        } else if (npc.archetype === 'dockworker' || npc.archetype === 'mechanic') {
+          npc.pose = 'inspect';
+          npc.glanceOffset = Math.sin(npc.phase * 1.1) * 0.1;
+        } else if (npc.activityCluster === 'cluster.club-queue' && schedNow.clubQueueActive) {
+          npc.pose = 'queue';
+          npc.glanceOffset = Math.sin(npc.phase * 0.8) * 0.14;
+        } else if (npc.archetype === 'swimmer' && (npc.district === 'MARINA CRESCENT' || npc.district === 'CORAL KEYS')) {
+          npc.pose = 'lounge';
+          npc.glanceOffset = 0;
+        } else if (node && node.kind === 'idle_bench') {
           npc.pose = 'sit';
           npc.glanceOffset = 0;
         } else if (partner && !partner.dead && npc.position.distanceToSquared(partner.position) < 16) {
@@ -625,7 +759,7 @@ export class PedestrianAI {
         }
         this.updateCrossing(npc, stepDt);
       } else if (npc.state === STATE_PATROL) {
-        npc.pose = npc.propType !== 'none' ? npc.propType : 'walk';
+        npc.pose = npc.archetype === 'jogger' ? 'jog' : (npc.archetype === 'cop_patrol' ? 'patrol' : (npc.propType !== 'none' ? npc.propType : 'walk'));
         npc.glanceOffset = 0;
         this.updateMovement(npc, stepDt, lodTier === 'near');
       }

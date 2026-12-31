@@ -476,6 +476,10 @@ export class GameApp {
     this.pedestrianBodyMesh = null;
     /** @type {THREE.InstancedMesh|null} Pedestrian head instanced mesh */
     this.pedestrianHeadMesh = null;
+    /** @type {THREE.InstancedMesh|null} Pedestrian hat/visor/hardhat instanced mesh */
+    this.pedestrianHatMesh = null;
+    /** @type {THREE.InstancedMesh|null} Pedestrian rain umbrella instanced mesh */
+    this.pedestrianUmbrellaMesh = null;
 
     // Mission
     /** @type {MissionSystem} Mission system */
@@ -1050,24 +1054,52 @@ export class GameApp {
   }
 
   addPedestrians() {
-    const count = 18;
+    const count = 42;
     const clothing = [0xb45e51, 0x476b8b, 0xd0ae74, 0x647c5f, 0x8d75a4, 0x4d5968];
+    const umbrellaColors = [0x0ea5e9, 0xf43f5e, 0xfacc15, 0x1e293b, 0x10b981];
     this.pedestrianBodyMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(.22, .62, 3, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 }), count);
-    this.pedestrianHeadMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.17, 8, 6), new THREE.MeshStandardMaterial({ color: 0xd5a47f, roughness: .88 }), count);
+    this.pedestrianHeadMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.17, 8, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .88 }), count);
+    this.pedestrianHatMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(.17, .22, .12, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .75 }), count);
+    this.pedestrianUmbrellaMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(.58, .28, 7), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .55 }), count);
     this.pedestrianBodyMesh.frustumCulled = false;
     this.pedestrianHeadMesh.frustumCulled = false;
+    this.pedestrianHatMesh.frustumCulled = false;
+    this.pedestrianUmbrellaMesh.frustumCulled = false;
     const npcs = this.pedestrianAI.spawn(count);
     const tempObject = new THREE.Object3D();
+    const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+    const tmpCol = new THREE.Color();
     for (let i = 0; i < npcs.length; i++) {
       const npc = npcs[i];
       npc.health = getTargetHealth('pedestrian');
-      tempObject.position.set(npc.position.x, .53, npc.position.z); tempObject.rotation.set(0, npc.direction, 0); tempObject.scale.set(1, 1, 1); tempObject.updateMatrix(); this.pedestrianBodyMesh.setMatrixAt(i, tempObject.matrix);
-      tempObject.position.set(npc.position.x, 1.17, npc.position.z); tempObject.updateMatrix(); this.pedestrianHeadMesh.setMatrixAt(i, tempObject.matrix);
-      this.pedestrianBodyMesh.setColorAt(i, new THREE.Color(clothing[i % clothing.length]));
+      tempObject.position.set(npc.position.x, .53, npc.position.z);
+      tempObject.rotation.set(0, npc.direction, 0);
+      tempObject.scale.set(1, 1, 1);
+      tempObject.updateMatrix();
+      this.pedestrianBodyMesh.setMatrixAt(i, tempObject.matrix);
+      tempObject.position.set(npc.position.x, 1.17, npc.position.z);
+      tempObject.updateMatrix();
+      this.pedestrianHeadMesh.setMatrixAt(i, tempObject.matrix);
+      this.pedestrianHatMesh.setMatrixAt(i, zeroMat);
+      this.pedestrianUmbrellaMesh.setMatrixAt(i, zeroMat);
+      tmpCol.setHex(npc.shirtColor ?? clothing[i % clothing.length]);
+      this.pedestrianBodyMesh.setColorAt(i, tmpCol);
+      tmpCol.setHex(npc.skinTone ?? 0xd5a47f);
+      this.pedestrianHeadMesh.setColorAt(i, tmpCol);
+      tmpCol.setHex(npc.hatType === 'hardhat' ? 0xfacc15 : (npc.hatType === 'badge_cap' ? 0x1e3a8a : (npc.hatType === 'fedora' ? 0xfef3c7 : 0x334155)));
+      this.pedestrianHatMesh.setColorAt(i, tmpCol);
+      tmpCol.setHex(umbrellaColors[i % umbrellaColors.length]);
+      this.pedestrianUmbrellaMesh.setColorAt(i, tmpCol);
     }
-    this.pedestrianBodyMesh.instanceMatrix.needsUpdate = true; this.pedestrianHeadMesh.instanceMatrix.needsUpdate = true;
+    this.pedestrianBodyMesh.instanceMatrix.needsUpdate = true;
+    this.pedestrianHeadMesh.instanceMatrix.needsUpdate = true;
+    this.pedestrianHatMesh.instanceMatrix.needsUpdate = true;
+    this.pedestrianUmbrellaMesh.instanceMatrix.needsUpdate = true;
     if (this.pedestrianBodyMesh.instanceColor) this.pedestrianBodyMesh.instanceColor.needsUpdate = true;
-    this.renderer.scene.add(this.pedestrianBodyMesh, this.pedestrianHeadMesh);
+    if (this.pedestrianHeadMesh.instanceColor) this.pedestrianHeadMesh.instanceColor.needsUpdate = true;
+    if (this.pedestrianHatMesh.instanceColor) this.pedestrianHatMesh.instanceColor.needsUpdate = true;
+    if (this.pedestrianUmbrellaMesh.instanceColor) this.pedestrianUmbrellaMesh.instanceColor.needsUpdate = true;
+    this.renderer.scene.add(this.pedestrianBodyMesh, this.pedestrianHeadMesh, this.pedestrianHatMesh, this.pedestrianUmbrellaMesh);
   }
 
   /**
@@ -2082,6 +2114,8 @@ export class GameApp {
     if (this.trafficTaillightMesh) this.trafficTaillightMesh.visible = visible;
     if (this.pedestrianBodyMesh) this.pedestrianBodyMesh.visible = visible;
     if (this.pedestrianHeadMesh) this.pedestrianHeadMesh.visible = visible;
+    if (this.pedestrianHatMesh) this.pedestrianHatMesh.visible = visible;
+    if (this.pedestrianUmbrellaMesh) this.pedestrianUmbrellaMesh.visible = visible;
     if (this.garageMesh) this.garageMesh.visible = visible;
     if (this.mission) {
       if (this.mission.getContact()) this.mission.getContact().visible = visible;
@@ -4694,7 +4728,11 @@ export class GameApp {
     this.pedestrianDensity += (targetPedestrian - this.pedestrianDensity) * Math.min(1, dt * 1.5);
     this.trafficDensity += (targetTraffic - this.trafficDensity) * Math.min(1, dt * 1.5);
 
-    let pedCount = Math.max(1, Math.round(18 * this.pedestrianDensity));
+    const weatherName = this.weather?.getWeather ? this.weather.getWeather() : 'clear';
+    if (this.pedestrianAI?.setWeather) this.pedestrianAI.setWeather(weatherName);
+    const rainFactor = weatherName === 'storm' ? 0.48 : (weatherName === 'rain' ? 0.72 : 1.0);
+    const maxPeds = this.pedestrianAI ? Math.max(18, this.pedestrianAI.getNPCs().length) : 42;
+    let pedCount = Math.max(1, Math.min(maxPeds, Math.round(maxPeds * this.pedestrianDensity * rainFactor)));
     if (this.pedestrianAI) {
       const npcs = this.pedestrianAI.getNPCs();
       for (let i = 0; i < npcs.length; i++) {
@@ -4704,6 +4742,8 @@ export class GameApp {
     if (this.pedestrianBodyMesh) {
       this.pedestrianBodyMesh.count = pedCount;
       this.pedestrianHeadMesh.count = pedCount;
+      if (this.pedestrianHatMesh) this.pedestrianHatMesh.count = pedCount;
+      if (this.pedestrianUmbrellaMesh) this.pedestrianUmbrellaMesh.count = pedCount;
     }
 
     let carCount = Math.max(2, Math.round(this.traffic.length * this.trafficDensity));

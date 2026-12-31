@@ -5109,7 +5109,7 @@ test('134: Animation audit, 66 normalized clips, events, 2-bone IK, AnimationGra
   const scene = new THREE.Scene();
   const wlc = new WorldLoopController({ renderer: { scene } });
   wlc.initAmbientLife(scene);
-  assert.equal(wlc.gators.length, 4);
+  assert.equal(wlc.gators.length, 6);
   assert.equal(wlc.gators[0].tailSegments.length, 3);
   assert.ok(wlc.gators[0].jawPivot);
   assert.equal(wlc.mansionGuards.length, 4);
@@ -5123,6 +5123,123 @@ test('134: Animation audit, 66 normalized clips, events, 2-bone IK, AnimationGra
   wlc.dispose();
   animator.dispose();
 });
+
+test('135: World density, 7-district props, breakables, parked fleet, pedestrian archetypes/schedules & Bayou wildlife', async () => {
+  const {
+    DISTRICT_PROP_SPECS,
+    BREAKABLE_PROP_SPECS,
+    PARKED_FLEET_SPECS,
+    validateWorldPropBounds,
+    DistrictPropsAndLandmarks,
+  } = await import('../src/world/DistrictPropsAndLandmarks.js');
+  const {
+    SIDEWALK_GRAPH,
+    PEDESTRIAN_ARCHETYPES,
+    DISTRICT_CLUSTER_ANCHORS,
+    getDistrictPedestrianSchedule,
+    PedestrianAI,
+  } = await import('../src/actors/PedestrianAI.js');
+  const { BAYOU_ZONE } = await import('../src/world/DistrictRegistry.js');
+  const { WorldLoopController, computeBayouGatorPos } = await import('../src/app/WorldLoopController.js');
+
+  // 1. All 7 zones populated & zero bounds/door/intersection violations
+  const districts = new Set(DISTRICT_PROP_SPECS.map((p) => p.district));
+  assert.deepEqual(
+    [...districts].sort(),
+    ['BREAKWATER WORKS', 'CORAL KEYS', 'GLASSLINE', 'MARINA CRESCENT', 'OLD LANTERN', 'PALMETTO HEIGHTS', 'SUNFIELD'],
+  );
+  assert.deepEqual(validateWorldPropBounds(DISTRICT_PROP_SPECS), []);
+  assert.ok(PARKED_FLEET_SPECS.length >= 16);
+
+  // 2. Breakable small props carry explicit vehicle-pass-through physics metadata
+  assert.ok(BREAKABLE_PROP_SPECS.length >= 30);
+  const breakKinds = new Set(BREAKABLE_PROP_SPECS.map((p) => p.kind));
+  for (const requiredKind of ['trash_can', 'cone', 'wooden_crate', 'chair', 'newspaper_stand', 'mailbox', 'oil_drum', 'cooler', 'crawfish_trap']) {
+    assert.ok(breakKinds.has(requiredKind), `Missing breakable prop kind: ${requiredKind}`);
+  }
+  for (const bp of BREAKABLE_PROP_SPECS) {
+    assert.equal(bp.breakable, true);
+    assert.equal(bp.movable, true);
+    assert.equal(bp.vehiclePassThrough, true);
+    assert.ok(bp.mass > 0);
+  }
+
+  // 3. DistrictPropsAndLandmarks attaches to chunk groups, animates windsock/radar/embers/pelicans, and disposes cleanly
+  const worldGroup = new THREE.Group();
+  const detailGroups = Array.from({ length: 16 }, () => new THREE.Group());
+  const midGroups = Array.from({ length: 16 }, () => new THREE.Group());
+  worldGroup.userData = { chunkDetailGroups: detailGroups, chunkMidGroups: midGroups };
+  const cols = [];
+  const neons = [];
+  const kit = new DistrictPropsAndLandmarks(worldGroup).build(cols, neons);
+  assert.equal(kit.propCount, DISTRICT_PROP_SPECS.length);
+  assert.equal(kit.breakableCount, BREAKABLE_PROP_SPECS.length);
+  assert.equal(kit.parkedCount, PARKED_FLEET_SPECS.length);
+  assert.equal(worldGroup.userData.breakableProps.length, BREAKABLE_PROP_SPECS.length);
+  assert.ok(detailGroups.some((g) => g.children.length > 0), 'Props must populate chunk detail groups');
+  assert.ok(midGroups.some((g) => g.children.length > 0), 'Parked cars/landmarks must populate chunk mid groups');
+
+  kit.update(1.2, 0.15, 0.4, 0.3);
+  assert.ok(Number.isFinite(kit._windsockPivot.rotation.y));
+  assert.ok(Number.isFinite(kit._radarPivot.rotation.y));
+  assert.equal(kit._emberMesh.visible, true);
+  assert.equal(kit._pelicanMesh.visible, true);
+  kit.dispose();
+  assert.equal(kit._meshes.length, 0);
+  assert.equal(kit._geos.length, 0);
+  assert.equal(kit._mats.length, 0);
+
+  // 4. SIDEWALK_GRAPH full BFS connectivity intact
+  const graphMap = new Map(SIDEWALK_GRAPH.map((n) => [n.id, n]));
+  const visited = new Set([SIDEWALK_GRAPH[0].id]);
+  const q = [SIDEWALK_GRAPH[0].id];
+  while (q.length) {
+    const id = q.shift();
+    for (const nb of graphMap.get(id).neighbors) {
+      if (graphMap.has(nb) && !visited.has(nb)) {
+        visited.add(nb);
+        q.push(nb);
+      }
+    }
+  }
+  assert.equal(visited.size, SIDEWALK_GRAPH.length, 'SIDEWALK_GRAPH must remain fully connected');
+
+  // 5. Pedestrian archetypes, weather-aware schedules & 15 context clusters
+  assert.ok(Object.keys(PEDESTRIAN_ARCHETYPES).length >= 13);
+  const noonBeach = getDistrictPedestrianSchedule('CORAL KEYS', 12, 'clear');
+  const nightClub = getDistrictPedestrianSchedule('MARINA CRESCENT', 23, 'clear');
+  const rainDay = getDistrictPedestrianSchedule('GLASSLINE', 12, 'rain');
+  assert.ok(noonBeach.crowdScale > 1.1);
+  assert.equal(noonBeach.umbrellaChance, 0);
+  assert.equal(nightClub.clubQueueActive, true);
+  assert.ok(rainDay.crowdScale < getDistrictPedestrianSchedule('GLASSLINE', 12, 'clear').crowdScale);
+  assert.ok(rainDay.umbrellaChance >= 0.7);
+
+  const pedAI = new PedestrianAI(null, [], 1985);
+  pedAI.setWeather('rain');
+  const npcs = pedAI.spawn(42);
+  assert.equal(npcs.length, 42);
+  const spawnedArch = new Set(npcs.map((n) => n.archetype));
+  assert.ok(spawnedArch.size >= 8);
+  assert.equal(npcs.slice(0, DISTRICT_CLUSTER_ANCHORS.length).every((n) => Boolean(n.activityCluster)), true);
+  pedAI.update(0.05, 12 * 3600, npcs[0].position, 0);
+  assert.ok(npcs.some((n) => n.holdingUmbrella === true), 'Rain should trigger pedestrian umbrellas');
+
+  // 6. All 6 Bayou alligators stay strictly within BAYOU_ZONE bounds across full orbits
+  const scene = new THREE.Scene();
+  const wlc = new WorldLoopController({ renderer: { scene } });
+  wlc.initAmbientLife(scene);
+  assert.equal(wlc.gators.length, 6);
+  for (const g of wlc.gators) {
+    for (let s = 0; s < 16; s++) {
+      const pos = computeBayouGatorPos(g.cx, g.cz, s * 0.5, g.rx, g.rz);
+      assert.ok(pos.x >= BAYOU_ZONE.minX && pos.x <= BAYOU_ZONE.maxX);
+      assert.ok(pos.z >= BAYOU_ZONE.minZ && pos.z <= BAYOU_ZONE.maxZ);
+    }
+  }
+  wlc.dispose();
+});
+
 
 
 

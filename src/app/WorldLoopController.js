@@ -59,6 +59,8 @@ export class WorldLoopController {
       [108, 28, 7.5, 7.5, 1.9],
       [92, 56, 9.0, 6.0, 3.6],
       [112, 58, 6.5, 6.8, 5.1],
+      [84, 48, 6.0, 5.8, 2.7],
+      [102, 42, 7.2, 6.2, 4.4],
     ];
     for (let i = 0; i < centers.length; i++) {
       const [cx, cz, rx, rz, phase0] = centers[i];
@@ -481,11 +483,15 @@ export class WorldLoopController {
     const renderDistSq = renderDist * renderDist;
     const headDetailSq = 55 * 55;
     const pedCount = app.pedestrianBodyMesh ? app.pedestrianBodyMesh.count : npcs.length;
+    const umbMesh = app.pedestrianUmbrellaMesh || null;
+    const hatMesh = app.pedestrianHatMesh || null;
     for (let i = 0; i < npcs.length; i++) {
       const npc = npcs[i];
       if (npc.dead || (!npc.missionCritical && i >= pedCount)) {
         app.pedestrianBodyMesh.setMatrixAt(i, ZERO_MAT4);
         app.pedestrianHeadMesh.setMatrixAt(i, ZERO_MAT4);
+        if (umbMesh) umbMesh.setMatrixAt(i, ZERO_MAT4);
+        if (hatMesh) hatMesh.setMatrixAt(i, ZERO_MAT4);
         continue;
       }
       const dx = npc.position.x - focus.x;
@@ -500,13 +506,15 @@ export class WorldLoopController {
       if (!visible) {
         app.pedestrianBodyMesh.setMatrixAt(i, ZERO_MAT4);
         app.pedestrianHeadMesh.setMatrixAt(i, ZERO_MAT4);
+        if (umbMesh) umbMesh.setMatrixAt(i, ZERO_MAT4);
+        if (hatMesh) hatMesh.setMatrixAt(i, ZERO_MAT4);
         continue;
       }
 
       const pose = npc.pose || 'idle';
-      const bob = (pose === 'sit' || pose === 'knockdown' || pose === 'surrender')
+      const bob = (pose === 'sit' || pose === 'lounge' || pose === 'knockdown' || pose === 'surrender')
         ? 0
-        : Math.abs(Math.sin(npc.phase)) * (pose === 'flee' ? 0.08 : 0.055);
+        : Math.abs(Math.sin(npc.phase)) * (pose === 'flee' || pose === 'jog' ? 0.095 : 0.055);
       let bodyY = 0.53 + bob;
       let pitchX = 0;
       let rollZ = 0;
@@ -514,8 +522,16 @@ export class WorldLoopController {
       if (pose === 'sit') {
         bodyY = 0.34;
         headYOffset = 0.60;
-      } else if (pose === 'flee') {
-        pitchX = 0.22;
+      } else if (pose === 'lounge') {
+        bodyY = 0.28;
+        pitchX = -0.35;
+        headYOffset = 0.58;
+      } else if (pose === 'flee' || pose === 'jog') {
+        pitchX = pose === 'flee' ? 0.22 : 0.14;
+      } else if (pose === 'busk') {
+        rollZ = Math.sin(npc.phase * 1.9) * 0.09;
+      } else if (pose === 'vendor' || pose === 'inspect') {
+        pitchX = 0.08;
       } else if (pose === 'surrender') {
         pitchX = -0.06;
         rollZ = Math.sin(npc.phase * 2.4) * 0.04;
@@ -532,11 +548,13 @@ export class WorldLoopController {
 
       tempObject.position.set(npc.position.x, bodyY, npc.position.z);
       tempObject.rotation.set(pitchX, npc.direction, rollZ);
-      tempObject.scale.set(1, pose === 'sit' ? 0.78 : 1, 1);
+      tempObject.scale.set(1, pose === 'sit' ? 0.78 : (pose === 'lounge' ? 0.85 : 1), 1);
       tempObject.updateMatrix();
       app.pedestrianBodyMesh.setMatrixAt(i, tempObject.matrix);
       if (d2 > headDetailSq) {
         app.pedestrianHeadMesh.setMatrixAt(i, ZERO_MAT4);
+        if (umbMesh) umbMesh.setMatrixAt(i, ZERO_MAT4);
+        if (hatMesh) hatMesh.setMatrixAt(i, ZERO_MAT4);
       } else {
         const glance = npc.glanceOffset || 0;
         tempObject.position.set(npc.position.x, bodyY + headYOffset, npc.position.z);
@@ -544,10 +562,36 @@ export class WorldLoopController {
         tempObject.scale.set(1, 1, 1);
         tempObject.updateMatrix();
         app.pedestrianHeadMesh.setMatrixAt(i, tempObject.matrix);
+
+        if (hatMesh) {
+          if (npc.hatType && npc.hatType !== 'none' && pose !== 'knockdown') {
+            tempObject.position.set(npc.position.x, bodyY + headYOffset + 0.15, npc.position.z);
+            tempObject.rotation.set(0, npc.direction + glance, 0);
+            const wider = npc.hatType === 'fedora' || npc.hatType === 'hardhat';
+            tempObject.scale.set(wider ? 1.25 : 0.96, npc.hatType === 'visor' ? 0.38 : 0.75, wider ? 1.25 : 1.08);
+            tempObject.updateMatrix();
+            hatMesh.setMatrixAt(i, tempObject.matrix);
+          } else {
+            hatMesh.setMatrixAt(i, ZERO_MAT4);
+          }
+        }
+        if (umbMesh) {
+          if (npc.holdingUmbrella && pose !== 'knockdown' && pose !== 'lounge') {
+            tempObject.position.set(npc.position.x, bodyY + headYOffset + 0.42, npc.position.z);
+            tempObject.rotation.set(0.08, npc.direction, 0);
+            tempObject.scale.set(1, 1, 1);
+            tempObject.updateMatrix();
+            umbMesh.setMatrixAt(i, tempObject.matrix);
+          } else {
+            umbMesh.setMatrixAt(i, ZERO_MAT4);
+          }
+        }
       }
     }
     app.pedestrianBodyMesh.instanceMatrix.needsUpdate = true;
     app.pedestrianHeadMesh.instanceMatrix.needsUpdate = true;
+    if (umbMesh) umbMesh.instanceMatrix.needsUpdate = true;
+    if (hatMesh) hatMesh.instanceMatrix.needsUpdate = true;
   }
 
   dispose() {
