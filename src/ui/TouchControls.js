@@ -50,6 +50,10 @@ export class TouchControls {
     this._tilt = { beta: 0, gamma: 0 };
     this._tiltOffset = { beta: 0, gamma: 0 };
     this._tiltRaf = null;
+    this._stickDownX = 0;
+    this._stickDownY = 0;
+    this._stickDownTime = 0;
+    this._stickTapTimes = [];
 
     this._install();
     this.applySettings(this._settings);
@@ -219,6 +223,9 @@ export class TouchControls {
           y: rect.top + rect.height / 2,
           r: Math.max(28, rect.width * 0.42),
         };
+        this._stickDownX = e.clientX;
+        this._stickDownY = e.clientY;
+        this._stickDownTime = performance.now ? performance.now() : 0;
         try { this.stickOuter.setPointerCapture(e.pointerId); } catch {}
         this._updateStick(e.clientX, e.clientY);
         this._haptic();
@@ -230,6 +237,17 @@ export class TouchControls {
       const releaseStick = (e) => {
         if (e.pointerId !== this._stickPointerId) return;
         this._stickPointerId = null;
+        const now = performance.now ? performance.now() : 0;
+        const moved = Math.hypot(e.clientX - this._stickDownX, e.clientY - this._stickDownY);
+        const held = now - this._stickDownTime;
+        if (moved < 10 && held < 350 && this._settings.deviceOrientationSteer) {
+          this._stickTapTimes.push(now);
+          this._stickTapTimes = this._stickTapTimes.filter((t) => now - t < 400);
+          if (this._stickTapTimes.length >= 2) {
+            this._stickTapTimes = [];
+            this.recalibrateTilt();
+          }
+        }
         this.axis.x = 0;
         this.axis.y = 0;
         this._sprintLocked = false;
@@ -414,6 +432,7 @@ export class TouchControls {
     this.axis.y = 0;
     this.lookDelta.x = 0;
     this.lookDelta.y = 0;
+    this._stickTapTimes = [];
     for (const k in this.pressed) this.pressed[k] = false;
     this.justPressed.clear();
     this._sprintLocked = false;

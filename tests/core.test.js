@@ -3768,7 +3768,9 @@ test('MapSystem layerFilters toggle, AudioManager radio metadata, and EventBus c
   }
 });
 
-test('TouchControls context morph, settings, multi-touch isolation, auto-sprint lock & haptics', () => {
+test('TouchControls context morph, settings, multi-touch isolation, auto-sprint lock & haptics', async () => {
+  const { TouchControls } = await import('../src/ui/TouchControls.js');
+
   const makeButton = (action) => {
     const handlers = new Map();
     const btn = {
@@ -3801,7 +3803,7 @@ test('TouchControls context morph, settings, multi-touch isolation, auto-sprint 
   const groupEl = { getAttribute: () => 'on-foot', classList: { toggle() {} } };
   const root = {
     style: {},
-    classList: { _s: new Set(), toggle(c, on) { if (on) this._s.add(c); else this._s.delete(c); }, contains: (c) => this._s.has(c) },
+    classList: { _s: new Set(), toggle(c, on) { if (on) this._s.add(c); else this._s.delete(c); }, contains(c) { return this._s.has(c); } },
     querySelector(sel) {
       if (sel === '#touch-look-zone') return lookZone;
       if (sel === '#touch-joystick') return stickOuter;
@@ -3880,7 +3882,6 @@ test('TouchControls context morph, settings, multi-touch isolation, auto-sprint 
       }
     }
     const fireStick = (evt, e) => (stickFns.get(evt) || []).forEach((f) => f(e));
-    const rectCenter = { left: 0, top: 0, width: 100, height: 100 };
     fireStick('pointerdown', { pointerId: 9, clientX: 50, clientY: 50, preventDefault() {} });
     fireStick('pointermove', { pointerId: 9, clientX: 50, clientY: -10 });
     assert.equal(tc._sprintLocked, true, 'joystick upper notch should lock sprint');
@@ -3910,6 +3911,12 @@ test('TouchControls context morph, settings, multi-touch isolation, auto-sprint 
     down(byAction.get('cover'), 5, 0, 0);
     up(byAction.get('cover'), 5);
     assert.ok(tc.justPressed.has('cover-tap') || tc.justPressed.has('cover-long'));
+
+    // recalibrateTilt updates the tilt calibration offset
+    tc._tilt.beta = 30; tc._tilt.gamma = -12; tc._tiltOffset.beta = 0; tc._tiltOffset.gamma = 0;
+    tc.recalibrateTilt();
+    assert.equal(tc._tiltOffset.beta, 30);
+    assert.equal(tc._tiltOffset.gamma, -12);
 
     tc.dispose();
   } finally {
