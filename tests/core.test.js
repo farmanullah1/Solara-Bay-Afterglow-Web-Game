@@ -3768,5 +3768,154 @@ test('MapSystem layerFilters toggle, AudioManager radio metadata, and EventBus c
   }
 });
 
+test('TouchControls context morph, settings, multi-touch isolation, auto-sprint lock & haptics', () => {
+  const makeButton = (action) => {
+    const handlers = new Map();
+    const btn = {
+      action,
+      classList: { add() {}, remove() {}, toggle() {} },
+      style: {},
+      setPointerCapture() {},
+      addEventListener(evt, fn) { if (!handlers.has(evt)) handlers.set(evt, []); handlers.get(evt).push(fn); },
+      removeEventListener(evt, fn) { const a = handlers.get(evt); if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } },
+      _fire(evt, e) { (handlers.get(evt) || []).forEach((f) => f(e)); },
+    };
+    return btn;
+  };
+
+  const buttons = ['attack', 'aim', 'sprint', 'cover', 'view', 'rudder-left', 'vehicle', 'map']
+    .map(makeButton);
+  const byAction = new Map(buttons.map((b) => [b.action, b]));
+
+  const stickOuter = {
+    style: {},
+    classList: { toggle() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    setPointerCapture() {},
+    getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 100 }; },
+  };
+  const stickKnob = { style: {} };
+  const lookZone = { addEventListener() {}, removeEventListener() {}, setPointerCapture() {} };
+
+  const groupEl = { getAttribute: () => 'on-foot', classList: { toggle() {} } };
+  const root = {
+    style: {},
+    classList: { _s: new Set(), toggle(c, on) { if (on) this._s.add(c); else this._s.delete(c); }, contains: (c) => this._s.has(c) },
+    querySelector(sel) {
+      if (sel === '#touch-look-zone') return lookZone;
+      if (sel === '#touch-joystick') return stickOuter;
+      if (sel === '#touch-joystick-knob') return stickKnob;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === '.touch-buttons') return [groupEl];
+      if (sel.startsWith('[data-touch="')) {
+        const a = sel.match(/data-touch="([^"]+)"/)[1];
+        return buttons.filter((b) => b.action === a);
+      }
+      if (sel === '.touch-btn.active, .touch-pill.active') return [];
+      return [];
+    },
+  };
+
+  const vibCalls = [];
+  const origNav = globalThis.navigator;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { ...origNav, vibrate: (ms) => vibCalls.push(ms) },
+    configurable: true,
+  });
+
+  try {
+    const tc = new TouchControls(root, {});
+    assert.equal(tc.mode, 'on-foot');
+    assert.equal(tc.isSprintHeld(), false);
+    assert.equal(tc.axis.x, 0);
+
+    // settings apply
+    tc.applySettings({ touchOpacity: 60, touchScale: 120, leftHandedFlip: true, autoSprintLock: true });
+    assert.equal(tc._settings.touchOpacity, 60);
+    assert.equal(tc._settings.touchScale, 120);
+    assert.equal(root.style.opacity, '0.6');
+    assert.equal(root.style.transform, 'scale(1.20)');
+    assert.ok(root.classList.contains('flip'));
+    assert.ok(root.classList.contains('auto-sprint-lock'));
+
+    // mode morphing updates mode + class
+    tc.setMode('plane');
+    assert.equal(tc.mode, 'plane');
+    assert.ok(root.classList.contains('mode-plane'));
+    tc.setMode('vehicle');
+    assert.equal(tc.mode, 'vehicle');
+    assert.ok(root.classList.contains('mode-vehicle'));
+    assert.ok(!root.classList.contains('mode-plane'));
+    tc.setMode('hidden-in-modal');
+    assert.equal(tc.mode, 'hidden-in-modal');
+    tc.setMode('on-foot');
+
+    // multi-touch isolation: two fingers on different actions
+    const down = (btn, id, x, y) => btn._fire('pointerdown', { pointerId: id, clientX: x, clientY: y, preventDefault() {} });
+    const up = (btn, id) => btn._fire('pointerup', { pointerId: id });
+    down(byAction.get('attack'), 1, 10, 10);
+    down(byAction.get('sprint'), 2, 20, 20);
+    assert.equal(tc.pressed.attack, true);
+    assert.equal(tc.pressed.sprint, true);
+    assert.equal(tc.isSprintHeld(), true);
+    assert.ok(tc.justPressed.has('attack') && tc.justPressed.has('sprint'));
+    // releasing one leaves the other intact
+    up(byAction.get('attack'), 1);
+    assert.equal(tc.pressed.attack, false);
+    assert.equal(tc.pressed.sprint, true);
+    assert.equal(tc.isSprintHeld(), true);
+    up(byAction.get('sprint'), 2);
+    assert.equal(tc.pressed.sprint, false);
+    assert.equal(tc.isSprintHeld(), false);
+
+    // auto-sprint lock via joystick upper notch (captured from _bound)
+    const stickFns = new Map();
+    for (const [el, evt, fn] of tc._bound) {
+      if (el === stickOuter) {
+        if (!stickFns.has(evt)) stickFns.set(evt, []);
+        stickFns.get(evt).push(fn);
+      }
+    }
+    const fireStick = (evt, e) => (stickFns.get(evt) || []).forEach((f) => f(e));
+    const rectCenter = { left: 0, top: 0, width: 100, height: 100 };
+    fireStick('pointerdown', { pointerId: 9, clientX: 50, clientY: 50, preventDefault() {} });
+    fireStick('pointermove', { pointerId: 9, clientX: 50, clientY: -10 });
+    assert.equal(tc._sprintLocked, true, 'joystick upper notch should lock sprint');
+    assert.equal(tc.isSprintHeld(), true);
+    fireStick('pointerup', { pointerId: 9 });
+    assert.equal(tc._sprintLocked, false);
+    assert.equal(tc.isSprintHeld(), false);
+
+    tc.clear();
+    assert.equal(tc.isSprintHeld(), false);
+    assert.equal(tc.pressed.attack, false);
+
+    // haptics skipped under reducedMotion, fired otherwise
+    tc.applySettings({ reducedMotion: true });
+    vibCalls.length = 0;
+    down(byAction.get('aim'), 3, 5, 5);
+    assert.equal(vibCalls.length, 0, 'reducedMotion must skip vibrate');
+    up(byAction.get('aim'), 3);
+    tc.applySettings({ reducedMotion: false });
+    vibCalls.length = 0;
+    down(byAction.get('aim'), 4, 5, 5);
+    assert.ok(vibCalls.length > 0, 'should vibrate on press when not reducedMotion');
+    up(byAction.get('aim'), 4);
+
+    // long-press cover emits cover-long vs quick tap cover-tap
+    tc.applySettings({ reducedMotion: false });
+    down(byAction.get('cover'), 5, 0, 0);
+    up(byAction.get('cover'), 5);
+    assert.ok(tc.justPressed.has('cover-tap') || tc.justPressed.has('cover-long'));
+
+    tc.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: origNav, configurable: true, writable: true });
+  }
+});
+
 
 
