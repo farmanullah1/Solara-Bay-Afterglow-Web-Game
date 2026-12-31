@@ -20,14 +20,15 @@ export const MOVEMENT_CONFIG = {
     airDecelRate: 1.2,
     swimAccelRate: 7.5,
     slideAccelRate: 9.0,
-    // Per-posture accel/decel/pivot-turn damping
+    // Per-posture accel/decel/pivot-turn damping. Tuned for ~0.12s snappy start
+    // response while preserving weighty momentum on direction reversals.
     walkAccel: 14.0,
     walkDecel: 20.0,
     walkPivotDamp: 18.0,
     jogAccel: 12.5,
     jogDecel: 17.0,
     jogPivotDamp: 14.0,
-    sprintAccel: 9.5,
+    sprintAccel: 10.5,
     sprintDecel: 15.0,
     sprintPivotDamp: 10.0,
     crouchAccel: 11.0,
@@ -40,6 +41,9 @@ export const MOVEMENT_CONFIG = {
     pivotBrakeAngleDeg: 135,
     pivotBrakeDuration: 0.22,
     pivotBrakeStrength: 0.55,
+    // Crouch->sprint burst multiplier applied for the first burst window.
+    crouchSprintBurstMult: 1.35,
+    crouchSprintBurstSeconds: 0.22,
   },
   stamina: {
     max: 100,
