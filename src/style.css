@@ -15,8 +15,12 @@
 .map-title{font:800 11px 'DM Mono',monospace;letter-spacing:.3em;color:#ffe0c6}
 .map-subtitle{font:8px 'DM Mono',monospace;letter-spacing:.1em;color:rgba(255,255,255,.48)}
 .map-canvas-wrap{position:relative;flex:1;background:#050a14;border-radius:0 0 6px 6px;overflow:hidden;display:flex;align-items:center;justify-content:center}
-#map-canvas{width:100%;height:100%;display:block;image-rendering:pixelated}
-.map-legend{position:absolute;bottom:12px;right:12px;display:flex;flex-direction:column;gap:6px;background:rgba(4,11,20,.88);padding:8px 10px;border-radius:4px;border:1px solid var(--line);font:8px 'DM Mono',monospace;color:rgba(255,255,255,.78)}
+#map-canvas{width:100%;height:100%;display:block;cursor:crosshair}
+.map-tooltip{position:absolute;pointer-events:none;z-index:8;min-width:148px;max-width:240px;padding:7px 10px;border:1px solid rgba(94,234,212,.55);border-radius:4px;background:rgba(4,11,22,.96);color:#f8fafc;box-shadow:0 8px 24px rgba(0,0,0,.55);font:9px 'DM Mono',monospace;letter-spacing:.06em;line-height:1.4;transform:translate(12px,-100%)}
+.map-tooltip-title{font-weight:700;color:#ffe0c6;letter-spacing:.08em}
+.map-tooltip-meta{color:rgba(226,232,240,.78);font-size:8px;margin-top:2px}
+.map-tooltip-action{color:#5eead4;font-size:8px;margin-top:3px;font-weight:700;letter-spacing:.1em}
+.map-legend{position:absolute;bottom:12px;right:12px;display:flex;flex-direction:column;gap:6px;background:rgba(4,11,20,.92);padding:8px 10px;border-radius:4px;border:1px solid var(--line);font:8px 'DM Mono',monospace;color:rgba(255,255,255,.82)}
 .legend-item{display:flex;align-items:center;gap:6px}
 .legend-dot{width:8px;height:8px;border-radius:50%;box-shadow:0 0 6px currentColor}
 .legend-dot.player{background:#ffe0c6;box-shadow:0 0 10px #ffe0c6}
@@ -49,6 +53,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;heigh
 
 /* Accessibility overrides */
 body.high-contrast{filter:contrast(1.4) saturate(1.2)}
+body.high-contrast #map-screen .map-card{background:#02060c;border:2px solid #fff}
+body.high-contrast #map-tooltip{background:#02060c;border:2px solid #5eead4;color:#fff}
+body.high-contrast .minimap-frame{border:2px solid #fff;background:#02060c}
 body.reduced-motion *{animation:none !important;transition:none !important}
 
 .boost-row{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:4px 0}

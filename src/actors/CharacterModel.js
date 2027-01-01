@@ -249,10 +249,10 @@ export function makeSkeleton() {
   const neck = makePivot('Neck', 0, 0.22, 0);
   const head = makePivot('Head', 0, 0.14, 0);
 
-  const shoulderL = makePivot('Shoulder_L', -0.26, 0.18, 0);
-  const shoulderR = makePivot('Shoulder_R', 0.26, 0.18, 0);
-  const upperArmL = makePivot('UpperArm_L', -0.09, -0.02, 0);
-  const upperArmR = makePivot('UpperArm_R', 0.09, -0.02, 0);
+  const shoulderL = makePivot('Shoulder_L', -0.195, 0.175, 0);
+  const shoulderR = makePivot('Shoulder_R', 0.195, 0.175, 0);
+  const upperArmL = makePivot('UpperArm_L', -0.055, -0.015, 0);
+  const upperArmR = makePivot('UpperArm_R', 0.055, -0.015, 0);
   const lowerArmL = makePivot('LowerArm_L', 0, -0.32, 0);
   const lowerArmR = makePivot('LowerArm_R', 0, -0.32, 0);
 
@@ -878,7 +878,7 @@ export function makeHumanoid(outfitId = 'outfit.default', faceVariant = 'face.de
 
   // Articulated Arms (UpperArm -> Rounded Elbow Cap -> Forearm + Rolled Cuff -> Sculpted Hand & Thumb)
   const makeArmChain = (sideSign, upperBone, lowerBone, sleeveMat) => {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 10), outfit.outer ? outerMat : sleeveMat);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 10), outfit.outer ? outerMat : sleeveMat);
     cap.name = sideSign < 0 ? 'shoulder_cap_l' : 'shoulder_cap_r';
     cap.position.set(0, -0.01, 0);
     upperBone.add(cap);

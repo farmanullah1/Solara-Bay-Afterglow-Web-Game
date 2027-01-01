@@ -549,7 +549,7 @@ export class DistrictPropsAndLandmarks {
         case 'time_temp_billboard':
         case 'atm_facade':
           addInst(midGrp, boxGeo, metalMat, items, (p, o) => { o.position.set(p.x, kind === 'atm_facade' ? 1.4 : 4.2, p.z); o.rotation.set(0, p.rotY, 0); o.scale.set(kind === 'atm_facade' ? 1.6 : 4.8, kind === 'atm_facade' ? 2.2 : 1.7, 0.4); }, (p, c) => c.setHex(p.color));
-          addInst(midGrp, boxGeo, this._lanternMat, items, (p, o) => { o.position.set(p.x, kind === 'atm_facade' ? 1.5 : 4.2, p.z + 0.22); o.rotation.set(0, p.rotY, 0); o.scale.set(kind === 'atm_facade' ? 0.9 : 4.1, kind === 'atm_facade' ? 0.65 : 1.1, 0.08); }, (p, c) => c.setHex(p.accent || 0x00f0ff));
+          addInst(midGrp, boxGeo, this._lanternMat, items, (p, o) => { o.position.set(p.x + Math.sin(p.rotY) * 0.22, kind === 'atm_facade' ? 1.5 : 4.2, p.z + Math.cos(p.rotY) * 0.22); o.rotation.set(0, p.rotY, 0); o.scale.set(kind === 'atm_facade' ? 0.9 : 4.1, kind === 'atm_facade' ? 0.65 : 1.1, 0.08); }, (p, c) => c.setHex(p.accent || 0x00f0ff));
           break;
         case 'iron_fence':
         case 'chain_fence':
@@ -657,7 +657,7 @@ export class DistrictPropsAndLandmarks {
       }
     }
 
-    this._buildParkedFleet(boxGeo, cylGeo);
+    this._buildParkedFleet(boxGeo, cylGeo, collisionList);
     this._buildCampfireEmbers();
     this._buildCoastalPelicans();
     return this;
@@ -678,6 +678,7 @@ export class DistrictPropsAndLandmarks {
     parent.add(pole, pivot);
     this._windsockPivot = pivot;
     this._trackMesh(pole);
+    this._trackMesh(pivot);
   }
 
   _buildRadarDish(spec, parent, cylGeo, sphereGeo, metalMat) {
@@ -694,9 +695,10 @@ export class DistrictPropsAndLandmarks {
     parent.add(tower, pivot);
     this._radarPivot = pivot;
     this._trackMesh(tower);
+    this._trackMesh(pivot);
   }
 
-  _buildParkedFleet(boxGeo, cylGeo) {
+  _buildParkedFleet(boxGeo, cylGeo, collisionList = null) {
     const bodyMat = this._trackMat(new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0.35, clearcoat: 0.82 }));
     const cabinMat = this._trackMat(new THREE.MeshStandardMaterial({ color: 0x243448, roughness: 0.2, metalness: 0.3 }));
     const wheelMat = this._trackMat(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.88 }));
@@ -706,6 +708,21 @@ export class DistrictPropsAndLandmarks {
       const ci = chunkIndexFor(v.x, v.z);
       if (!byChunk.has(ci)) byChunk.set(ci, []);
       byChunk.get(ci).push(v);
+      if (Array.isArray(collisionList)) {
+        const isBig = v.kind === 'van' || v.kind === 'truck' || v.kind === 'service_truck';
+        const rotX = Math.abs(Math.sin(v.rotY)) > 0.5;
+        const len = isBig ? 4.8 : (v.kind === 'compact' ? 3.4 : 4.2);
+        const wid = isBig ? 2.1 : 1.85;
+        collisionList.push({
+          id: v.id,
+          x: v.x,
+          z: v.z,
+          hx: (rotX ? len : wid) * 0.5,
+          hz: (rotX ? wid : len) * 0.5,
+          h: isBig ? 1.8 : 1.45,
+          chunkIdx: ci,
+        });
+      }
       this.parkedCount++;
     }
 

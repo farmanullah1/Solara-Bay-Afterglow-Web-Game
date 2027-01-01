@@ -98,20 +98,56 @@ export class Minimap {
     ctx.rotate(mapRot);
     ctx.translate(-px * s, -pz * s);
 
-    // Coastal bay water + Coral Keys sandbars
+    // Coastal bay water + bathymetric depth contour
     const waterX = CITY_LAYOUT.waterEdgeX * s;
-    ctx.fillStyle = '#094354';
+    ctx.fillStyle = '#072a3d';
     ctx.fillRect(-350 * s, -350 * s, waterX + 350 * s, 700 * s);
+    ctx.fillStyle = 'rgba(16,130,152,0.28)';
+    ctx.fillRect(waterX - 24 * s, -350 * s, 24 * s, 700 * s);
+    ctx.strokeStyle = 'rgba(94,234,212,0.32)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(waterX - 16 * s, -350 * s);
+    ctx.lineTo(waterX - 16 * s, 350 * s);
+    ctx.stroke();
 
-    ctx.fillStyle = '#c9b18e';
+    // Coral Keys shallow reef halos & sandbars
     for (const isl of CITY_LAYOUT.islands) {
+      const ix = isl.x * s;
+      const iz = isl.z * s;
+      const irx = Math.max(2, isl.rx * s);
+      const irz = Math.max(2, isl.rz * s);
+      ctx.fillStyle = 'rgba(45,212,191,0.28)';
       ctx.beginPath();
-      ctx.ellipse(isl.x * s, isl.z * s, Math.max(2, isl.rx * s), Math.max(2, isl.rz * s), 0, 0, Math.PI * 2);
+      ctx.ellipse(ix, iz, irx * 1.48, irz * 1.48, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = '#c9b18e';
+      ctx.beginPath();
+      ctx.ellipse(ix, iz, irx, irz, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,245,220,0.55)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
     }
 
+    // Gator Mist Bayou marsh tint
+    ctx.fillStyle = 'rgba(38,94,76,0.42)';
+    ctx.fillRect(74 * s, 14 * s, 50 * s, 60 * s);
+
+    // Sunfield Airstrip runway strip
+    ctx.fillStyle = 'rgba(56,64,74,0.88)';
+    ctx.fillRect(63 * s, 86 * s, 58 * s, 14 * s);
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(66 * s, 93 * s);
+    ctx.lineTo(118 * s, 93 * s);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
     // Marina Crescent promenade edge
-    ctx.fillStyle = '#7d8580';
+    ctx.fillStyle = '#9aa19c';
     ctx.fillRect(CITY_LAYOUT.coastX * s - 2, -260 * s, 4, 520 * s);
 
     // Boat launch slips
@@ -181,23 +217,36 @@ export class Minimap {
       }
     }
 
-    // Custom GPS waypoint route from Full Map
+    // Custom GPS waypoint route from Full Map (prefers A* street polyline when provided)
     if (extra.gpsTarget) {
       const gx = extra.gpsTarget.x * s;
       const gz = extra.gpsTarget.z * s;
-      ctx.strokeStyle = 'rgba(94,234,212,.82)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(0,229,255,.32)';
+      ctx.lineWidth = 4.2;
       ctx.beginPath();
-      ctx.moveTo(px * s, pz * s);
-      ctx.lineTo(gx, pz * s);
-      ctx.lineTo(gx, gz);
+      if (Array.isArray(extra.gpsRoutePoints) && extra.gpsRoutePoints.length >= 2) {
+        ctx.moveTo(extra.gpsRoutePoints[0].x * s, extra.gpsRoutePoints[0].z * s);
+        for (let i = 1; i < extra.gpsRoutePoints.length; i++) {
+          ctx.lineTo(extra.gpsRoutePoints[i].x * s, extra.gpsRoutePoints[i].z * s);
+        }
+      } else {
+        ctx.moveTo(px * s, pz * s);
+        ctx.lineTo(gx, pz * s);
+        ctx.lineTo(gx, gz);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(94,234,212,.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = '#5eead4';
       ctx.beginPath();
       ctx.arc(gx, gz, 4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
 
     // Active mission checkpoint
@@ -395,6 +444,17 @@ export class Minimap {
     ctx.shadowBlur = 8;
     ctx.fill();
     ctx.restore();
+
+    // Subtle time-of-day rim border glow (warm peach by day/sunset, electric cyan at night)
+    const dayF = typeof extra.dayFactor === 'number' ? Math.max(0, Math.min(1, extra.dayFactor)) : 0.5;
+    const rimR = Math.round(0 + dayF * 255);
+    const rimG = Math.round(229 - dayF * 40);
+    const rimB = Math.round(255 - dayF * 110);
+    ctx.strokeStyle = `rgba(${rimR},${rimG},${rimB},0.58)`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, w * 0.5 - 2.2, 0, Math.PI * 2);
+    ctx.stroke();
 
     ctx.restore();
   }

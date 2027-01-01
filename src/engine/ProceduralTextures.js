@@ -24,9 +24,56 @@ export function setManagedTextureAnisotropy(anisotropy) {
   }
 }
 
+function buildTangentNormalTexture(heightFn, size = 128, strength = 1.0) {
+  const data = new Uint8Array(size * size * 4);
+  const inv = 1 / size;
+  for (let y = 0; y < size; y++) {
+    const v = y * inv;
+    for (let x = 0; x < size; x++) {
+      const u = x * inv;
+      const hL = heightFn((u - inv + 1) % 1, v);
+      const hR = heightFn((u + inv) % 1, v);
+      const hD = heightFn(u, (v - inv + 1) % 1);
+      const hU = heightFn(u, (v + inv) % 1);
+      const nx = Math.max(-1, Math.min(1, (hL - hR) * strength));
+      const ny = Math.max(-1, Math.min(1, (hD - hU) * strength));
+      const nz = Math.sqrt(Math.max(0.08, 1 - nx * nx - ny * ny));
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = registerManagedTexture(new THREE.DataTexture(data, size, size, THREE.RGBAFormat));
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function hash2D(x, y) {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
 export function createAsphaltTextures() {
+  const normalMap = buildTangentNormalTexture((u, v) => {
+    const smoothNoise = (Math.sin(u * Math.PI * 10) * Math.cos(v * Math.PI * 8)
+      + Math.sin((u + v) * Math.PI * 14) * 0.5) * 0.08;
+    const fineGrit = (hash2D(Math.floor(u * 128), Math.floor(v * 128)) - 0.5) * 0.14;
+    const rut = (Math.exp(-Math.pow((u - 0.28) / 0.13, 2)) + Math.exp(-Math.pow((u - 0.72) / 0.13, 2))) * 0.12;
+    const microCrack = Math.abs(Math.sin(u * Math.PI * 6 + Math.sin(v * Math.PI * 4) * 1.1)) < 0.022 ? -0.14 : 0;
+    return smoothNoise + fineGrit - rut + microCrack;
+  }, 128, 0.34);
+  normalMap.repeat.set(6, 2);
+  normalMap.anisotropy = 8;
+
   if (typeof document === 'undefined') {
-    return { map: null, roughnessMap: null, bumpMap: null };
+    return { map: null, roughnessMap: null, bumpMap: null, normalMap };
   }
   const S = 512;
   const [c, ctx] = makeCanvas(S, S);
@@ -45,17 +92,17 @@ export function createAsphaltTextures() {
   // Twin polished wheel wear tracks
   const wear = ctx.createLinearGradient(0, 0, S, 0);
   wear.addColorStop(0, 'rgba(10,14,20,0.14)');
-  wear.addColorStop(0.28, 'rgba(8,12,18,0.38)');
+  wear.addColorStop(0.28, 'rgba(8,12,18,0.42)');
   wear.addColorStop(0.5, 'rgba(20,25,33,0.06)');
-  wear.addColorStop(0.72, 'rgba(8,12,18,0.38)');
+  wear.addColorStop(0.72, 'rgba(8,12,18,0.42)');
   wear.addColorStop(1, 'rgba(10,14,20,0.14)');
   ctx.fillStyle = wear;
   ctx.fillRect(0, 0, S, S);
 
   // Subtle weathered tar cracks & coastal dust patches
-  ctx.strokeStyle = 'rgba(12,16,22,0.45)';
-  ctx.lineWidth = 1.2;
-  for (let k = 0; k < 8; k++) {
+  ctx.strokeStyle = 'rgba(12,16,22,0.52)';
+  ctx.lineWidth = 1.25;
+  for (let k = 0; k < 10; k++) {
     let px = Math.random() * S;
     let py = Math.random() * S;
     ctx.beginPath();
@@ -85,20 +132,20 @@ export function createAsphaltTextures() {
     rctx.fillRect(x, y, 2, 2);
   }
   const trackGrad = rctx.createLinearGradient(0, 0, S, 0);
-  trackGrad.addColorStop(0.22, 'rgba(72,72,72,0.52)');
-  trackGrad.addColorStop(0.5, 'rgba(195,195,195,0.14)');
-  trackGrad.addColorStop(0.78, 'rgba(72,72,72,0.52)');
+  trackGrad.addColorStop(0.22, 'rgba(66,66,66,0.56)');
+  trackGrad.addColorStop(0.5, 'rgba(198,198,198,0.14)');
+  trackGrad.addColorStop(0.78, 'rgba(66,66,66,0.56)');
   rctx.fillStyle = trackGrad;
   rctx.fillRect(0, 0, S, S);
 
   // Darker low-roughness puddle pockets for wet-road sunset & neon mirror streaks
   if (typeof rctx.createRadialGradient === 'function') {
-    for (let p = 0; p < 14; p++) {
+    for (let p = 0; p < 16; p++) {
       const px = Math.random() * S;
       const py = Math.random() * S;
       const pr = 22 + Math.random() * 54;
       const pg = rctx.createRadialGradient(px, py, 2, px, py, pr);
-      pg.addColorStop(0, 'rgba(28,28,28,0.62)');
+      pg.addColorStop(0, 'rgba(24,24,24,0.68)');
       pg.addColorStop(1, 'rgba(150,150,150,0)');
       rctx.fillStyle = pg;
       rctx.beginPath();
@@ -108,16 +155,45 @@ export function createAsphaltTextures() {
   }
 
   const roughnessMap = registerManagedTexture(new THREE.CanvasTexture(rc));
+  roughnessMap.colorSpace = THREE.NoColorSpace;
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.repeat.set(14, 2);
   roughnessMap.anisotropy = 8;
 
-  return { map, roughnessMap, bumpMap: roughnessMap };
+  return { map, roughnessMap, bumpMap: roughnessMap, normalMap };
 }
 
 export function createSidewalkTextures() {
+  const normalMap = buildTangentNormalTexture((u, v) => {
+    const sx = Math.abs(((u * 4) % 1) - 0.5);
+    const sy = Math.abs(((v * 4) % 1) - 0.5);
+    const seam = sx > 0.47 || sy > 0.47 ? -0.58 : 0;
+    const grit = hash2D(Math.floor(u * 128), Math.floor(v * 128)) * 0.22;
+    return seam + grit;
+  }, 128, 1.55);
+  normalMap.repeat.set(36, 1);
+  normalMap.anisotropy = 8;
+
+  const rData = new Uint8Array(128 * 128 * 4);
+  for (let y = 0; y < 128; y++) {
+    const sy = Math.abs((((y / 128) * 4) % 1) - 0.5);
+    for (let x = 0; x < 128; x++) {
+      const sx = Math.abs((((x / 128) * 4) % 1) - 0.5);
+      const isSeam = sx > 0.47 || sy > 0.47;
+      const g = isSeam ? 242 : Math.round((0.76 + hash2D(x, y) * 0.16) * 255);
+      const idx = (y * 128 + x) * 4;
+      rData[idx] = g; rData[idx + 1] = g; rData[idx + 2] = g; rData[idx + 3] = 255;
+    }
+  }
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rData, 128, 128, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(36, 1);
+  roughnessMap.anisotropy = 8;
+  roughnessMap.needsUpdate = true;
+
   if (typeof document === 'undefined') {
-    return { map: null, bumpMap: null };
+    return { map: null, bumpMap: null, normalMap, roughnessMap };
   }
   const S = 512;
   const [c, ctx] = makeCanvas(S, S);
@@ -125,7 +201,7 @@ export function createSidewalkTextures() {
   ctx.fillRect(0, 0, S, S);
 
   // Beveled concrete expansion slabs
-  ctx.strokeStyle = 'rgba(42, 48, 58, 0.48)';
+  ctx.strokeStyle = 'rgba(42, 48, 58, 0.52)';
   ctx.lineWidth = 3;
   for (let x = 0; x <= S; x += 128) {
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, S); ctx.stroke();
@@ -133,7 +209,7 @@ export function createSidewalkTextures() {
   for (let y = 0; y <= S; y += 128) {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(S, y); ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(255, 252, 245, 0.25)';
+  ctx.strokeStyle = 'rgba(255, 252, 245, 0.28)';
   ctx.lineWidth = 1.5;
   for (let x = 4; x < S; x += 128) {
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, S); ctx.stroke();
@@ -152,7 +228,7 @@ export function createSidewalkTextures() {
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(36, 1);
   map.anisotropy = 8;
-  return { map, bumpMap: map };
+  return { map, bumpMap: map, normalMap, roughnessMap };
 }
 
 let _cachedContactShadowTex = null;
@@ -722,3 +798,451 @@ export function createSandShoreTextures(size = 128) {
   roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.needsUpdate = true;
   return { map, roughnessMap };
 }
+
+/**
+ * Cracked weathered Bayou pavement PBR maps (albedo sRGB + linear normal/roughness).
+ */
+export function createBayouPavementTextures(size = 128) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  const normal = new Uint8Array(size * size * 4);
+  const inv = 1 / size;
+  const hAt = (u, v) => {
+    const n = hash2D(Math.floor(u * 64), Math.floor(v * 64)) * 0.35;
+    const crack = Math.abs(Math.sin(u * Math.PI * 5 + Math.sin(v * Math.PI * 3) * 1.4));
+    const fissure = crack < 0.055 ? -0.65 : 0;
+    const patch = Math.sin(u * Math.PI * 4) * Math.cos(v * Math.PI * 4) * 0.14;
+    return n + fissure + patch;
+  };
+  for (let y = 0; y < size; y++) {
+    const v = y * inv;
+    for (let x = 0; x < size; x++) {
+      const u = x * inv;
+      const crack = Math.abs(Math.sin(u * Math.PI * 5 + Math.sin(v * Math.PI * 3) * 1.4)) < 0.055;
+      const moss = Math.sin(u * Math.PI * 6 + v * Math.PI * 4) > 0.62 ? 1 : 0;
+      const grit = 0.78 + hash2D(x, y) * 0.28;
+      const idx = (y * size + x) * 4;
+      let r = crack ? 22 : 52 * grit;
+      let g = crack ? 26 : 56 * grit;
+      let b = crack ? 24 : 50 * grit;
+      if (moss && !crack) { r *= 0.85; g += 18; b *= 0.85; }
+      albedo[idx] = Math.min(255, Math.round(r));
+      albedo[idx + 1] = Math.min(255, Math.round(g));
+      albedo[idx + 2] = Math.min(255, Math.round(b));
+      albedo[idx + 3] = 255;
+
+      const rv = crack ? 244 : Math.round((0.68 + hash2D(x + 7, y) * 0.26) * 255);
+      rough[idx] = rv; rough[idx + 1] = rv; rough[idx + 2] = rv; rough[idx + 3] = 255;
+
+      const nx = Math.max(-1, Math.min(1, (hAt((u - inv + 1) % 1, v) - hAt((u + inv) % 1, v)) * 1.8));
+      const ny = Math.max(-1, Math.min(1, (hAt(u, (v - inv + 1) % 1) - hAt(u, (v + inv) % 1)) * 1.8));
+      const nz = Math.sqrt(Math.max(0.08, 1 - nx * nx - ny * ny));
+      normal[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      normal[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      normal[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      normal[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.needsUpdate = true;
+  const normalMap = registerManagedTexture(new THREE.DataTexture(normal, size, size, THREE.RGBAFormat));
+  normalMap.colorSpace = THREE.NoColorSpace; normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping; normalMap.needsUpdate = true;
+  return { map, roughnessMap, normalMap };
+}
+
+/**
+ * Havana Quarter cobblestone alley PBR maps (staggered stone blocks + mortar).
+ */
+export function createCobblestoneTextures(size = 128) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  const rows = 8;
+  const cols = 6;
+  const heightAt = (u, v) => {
+    const ry = Math.floor(v * rows);
+    const stagger = (ry % 2) * 0.5;
+    const fx = ((u * cols + stagger) % 1 + 1) % 1;
+    const fy = ((v * rows) % 1 + 1) % 1;
+    const edge = Math.min(fx, 1 - fx, fy, 1 - fy);
+    if (edge < 0.08) return 0.0;
+    const dome = Math.min(1, (edge - 0.08) * 3.8);
+    return 0.45 + dome * 0.55;
+  };
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const ry = Math.floor(v * rows);
+    const stagger = (ry % 2) * 0.5;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const cx = Math.floor(u * cols + stagger);
+      const fx = ((u * cols + stagger) % 1 + 1) % 1;
+      const fy = ((v * rows) % 1 + 1) % 1;
+      const edge = Math.min(fx, 1 - fx, fy, 1 - fy);
+      const mortar = edge < 0.085;
+      const stoneVar = 0.78 + hash2D(cx, ry) * 0.34;
+      const warm = hash2D(cx + 17, ry + 5) * 18;
+      const idx = (y * size + x) * 4;
+      if (mortar) {
+        albedo[idx] = 68; albedo[idx + 1] = 62; albedo[idx + 2] = 56;
+        rough[idx] = rough[idx + 1] = rough[idx + 2] = 242;
+      } else {
+        albedo[idx] = Math.min(255, Math.round((138 + warm) * stoneVar));
+        albedo[idx + 1] = Math.min(255, Math.round((122 + warm * 0.65) * stoneVar));
+        albedo[idx + 2] = Math.min(255, Math.round((112 + warm * 0.35) * stoneVar));
+        const rv = Math.round((0.58 + hash2D(x, y) * 0.24) * 255);
+        rough[idx] = rough[idx + 1] = rough[idx + 2] = rv;
+      }
+      albedo[idx + 3] = 255;
+      rough[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(6, 2); map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.repeat.set(6, 2); roughnessMap.needsUpdate = true;
+  const normalMap = buildTangentNormalTexture(heightAt, size, 2.2);
+  normalMap.repeat.set(6, 2);
+  return { map, roughnessMap, normalMap };
+}
+
+/**
+ * Weathered coastal boardwalk / Bayou timber plank PBR maps.
+ */
+export function createBoardwalkPlankTextures(size = 128) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  const planks = 8;
+  const heightAt = (u, v) => {
+    const py = ((v * planks) % 1 + 1) % 1;
+    if (py < 0.06 || py > 0.94) return 0.0;
+    const grain = Math.sin(u * Math.PI * 10 + Math.sin(v * Math.PI * 32) * 0.5) * 0.12;
+    return 0.72 + grain;
+  };
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const pi = Math.floor(v * planks);
+    const py = ((v * planks) % 1 + 1) % 1;
+    const seam = py < 0.065 || py > 0.935;
+    const pTone = 0.78 + hash2D(pi, 3) * 0.34;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const grain = Math.sin(u * Math.PI * 14 + Math.sin(v * Math.PI * 48) * 0.6) * 0.09;
+      const nail = (Math.abs(u - 0.06) < 0.015 || Math.abs(u - 0.94) < 0.015) && (Math.abs(py - 0.3) < 0.05 || Math.abs(py - 0.7) < 0.05);
+      const idx = (y * size + x) * 4;
+      if (seam) {
+        albedo[idx] = 28; albedo[idx + 1] = 21; albedo[idx + 2] = 16;
+        rough[idx] = rough[idx + 1] = rough[idx + 2] = 246;
+      } else if (nail) {
+        albedo[idx] = 64; albedo[idx + 1] = 60; albedo[idx + 2] = 56;
+        rough[idx] = rough[idx + 1] = rough[idx + 2] = 148;
+      } else {
+        const s = pTone + grain;
+        albedo[idx] = Math.min(255, Math.round(138 * s));
+        albedo[idx + 1] = Math.min(255, Math.round(104 * s));
+        albedo[idx + 2] = Math.min(255, Math.round(76 * s));
+        const rv = Math.round((0.76 + grain * 0.8) * 255);
+        rough[idx] = rough[idx + 1] = rough[idx + 2] = Math.max(120, Math.min(245, rv));
+      }
+      albedo[idx + 3] = 255;
+      rough[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.needsUpdate = true;
+  const normalMap = buildTangentNormalTexture(heightAt, size, 1.9);
+  return { map, roughnessMap, normalMap };
+}
+
+/**
+ * Sunfield airstrip runway markings texture (piano-key thresholds, edge stripes, centerline, tire skids).
+ */
+export function createRunwayMarkingsTextures(width = 256, height = 128) {
+  const albedo = new Uint8Array(width * height * 4);
+  const rough = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const v = y / height;
+    for (let x = 0; x < width; x++) {
+      const u = x / width;
+      const grit = 0.85 + hash2D(x, y) * 0.25;
+      let r = 44 * grit; let g = 50 * grit; let b = 59 * grit;
+      let rv = 0.82;
+      // Touchdown tire skids
+      const skidZone = Math.exp(-Math.pow((u - 0.24) / 0.14, 2)) + Math.exp(-Math.pow((u - 0.76) / 0.14, 2));
+      const skidBand = Math.exp(-Math.pow((Math.abs(v - 0.5) - 0.11) / 0.055, 2));
+      if (skidZone * skidBand > 0.25) {
+        const k = Math.min(0.65, skidZone * skidBand * 0.7);
+        r *= (1 - k); g *= (1 - k); b *= (1 - k);
+        rv = Math.max(0.45, rv - k * 0.35);
+      }
+      // Edge stripes
+      const isEdge = Math.abs(v - 0.055) < 0.018 || Math.abs(v - 0.945) < 0.018;
+      // Dashed centerline
+      const isCenter = Math.abs(v - 0.5) < 0.022 && ((u * 8) % 1) < 0.56 && u > 0.11 && u < 0.89;
+      // Piano-key threshold bars
+      const isThresholdEnd = (u > 0.03 && u < 0.095) || (u > 0.905 && u < 0.97);
+      const isPianoKey = isThresholdEnd && v > 0.12 && v < 0.88 && (Math.floor(((v - 0.12) / 0.76) * 10) % 2 === 0);
+      // Aiming point blocks
+      const isAiming = ((u > 0.21 && u < 0.265) || (u > 0.735 && u < 0.79)) && (Math.abs(v - 0.28) < 0.05 || Math.abs(v - 0.72) < 0.05);
+      if (isEdge || isCenter || isPianoKey || isAiming) {
+        r = 240; g = 234; b = 220;
+        rv = 0.62;
+      }
+      const idx = (y * width + x) * 4;
+      albedo[idx] = Math.min(255, Math.round(r));
+      albedo[idx + 1] = Math.min(255, Math.round(g));
+      albedo[idx + 2] = Math.min(255, Math.round(b));
+      albedo[idx + 3] = 255;
+      const ri = Math.round(rv * 255);
+      rough[idx] = ri; rough[idx + 1] = ri; rough[idx + 2] = ri; rough[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, width, height, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace; map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, width, height, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.needsUpdate = true;
+  const normalMap = buildTangentNormalTexture((u, v) => hash2D(Math.floor(u * 128), Math.floor(v * 64)) * 0.25, 128, 1.1);
+  return { map, roughnessMap, normalMap };
+}
+
+/**
+ * Feathered organic puddle alpha mask for rain-reactive wet asphalt decals.
+ */
+export function createPuddleDecalTexture(size = 128) {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const ny = (y / size) * 2 - 1;
+    for (let x = 0; x < size; x++) {
+      const nx = (x / size) * 2 - 1;
+      const ang = Math.atan2(ny, nx);
+      const lobe = 0.72 + Math.sin(ang * 3 + 0.8) * 0.14 + Math.cos(ang * 5 - 1.2) * 0.08;
+      const dist = Math.hypot(nx, ny);
+      const alpha = Math.max(0, Math.min(1, (lobe - dist) * 3.6));
+      const idx = (y * size + x) * 4;
+      data[idx] = 175;
+      data[idx + 1] = 212;
+      data[idx + 2] = 242;
+      data[idx + 3] = Math.round(alpha * 255);
+    }
+  }
+  const tex = registerManagedTexture(new THREE.DataTexture(data, size, size, THREE.RGBAFormat));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Art Deco illuminated window atlas (interior curtains, venetian blinds, warm/cool room glows).
+ */
+export function createWindowParallaxAtlasTexture(size = 256) {
+  const data = new Uint8Array(size * size * 4);
+  const cols = 4;
+  const rows = 4;
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const ry = Math.floor(v * rows);
+    const fy = (v * rows) % 1;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const cx = Math.floor(u * cols);
+      const fx = (u * cols) % 1;
+      const cellHash = hash2D(cx + 2, ry + 5);
+      const isMullion = fx < 0.08 || fx > 0.92 || fy < 0.10 || fy > 0.90;
+      const isLit = cellHash > 0.16;
+      const isWarm = cellHash > 0.45;
+      const hasBlinds = cellHash < 0.54;
+      const hasCurtains = !hasBlinds && (fx < 0.20 || fx > 0.80);
+      const idx = (y * size + x) * 4;
+      if (isMullion) {
+        data[idx] = 28; data[idx + 1] = 36; data[idx + 2] = 50; data[idx + 3] = 255;
+        continue;
+      }
+      if (!isLit) {
+        const g = 0.42 + (1 - fy) * 0.34;
+        data[idx] = Math.round(46 * g);
+        data[idx + 1] = Math.round(70 * g);
+        data[idx + 2] = Math.round(108 * g);
+        data[idx + 3] = 255;
+        continue;
+      }
+      let br = 0.78 + (1 - fy) * 0.26;
+      if (hasBlinds && fy > 0.32 && ((Math.floor(fy * 12) % 2) === 0)) br *= 0.68;
+      if (hasCurtains) br *= 0.68;
+      if (isWarm) {
+        data[idx] = Math.min(255, Math.round(255 * br));
+        data[idx + 1] = Math.min(255, Math.round(206 * br));
+        data[idx + 2] = Math.min(255, Math.round(146 * br));
+      } else {
+        data[idx] = Math.min(255, Math.round(112 * br));
+        data[idx + 1] = Math.min(255, Math.round(234 * br));
+        data[idx + 2] = Math.min(255, Math.round(248 * br));
+      }
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = registerManagedTexture(new THREE.DataTexture(data, size, size, THREE.RGBAFormat));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * 1985 Coral Diner checkered vinyl tile floor PBR maps.
+ */
+export function createCheckeredDinerTextures(size = 128) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  const tiles = 8;
+  for (let y = 0; y < size; y++) {
+    const ty = Math.floor((y / size) * tiles);
+    for (let x = 0; x < size; x++) {
+      const tx = Math.floor((x / size) * tiles);
+      const isDark = (tx + ty) % 2 === 0;
+      const scuff = hash2D(x, y) * 0.08;
+      const idx = (y * size + x) * 4;
+      if (isDark) {
+        albedo[idx] = Math.round((24 + scuff * 90));
+        albedo[idx + 1] = Math.round((32 + scuff * 90));
+        albedo[idx + 2] = Math.round((44 + scuff * 90));
+        rough[idx] = rough[idx + 1] = rough[idx + 2] = Math.round((0.18 + scuff) * 255);
+      } else {
+        albedo[idx] = Math.round((238 - scuff * 70));
+        albedo[idx + 1] = Math.round((228 - scuff * 70));
+        albedo[idx + 2] = Math.round((214 - scuff * 70));
+        rough[idx] = rough[idx + 1] = rough[idx + 2] = Math.round((0.22 + scuff) * 255);
+      }
+      albedo[idx + 3] = 255;
+      rough[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(3, 3); map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.repeat.set(3, 3); roughnessMap.needsUpdate = true;
+  return { map, roughnessMap };
+}
+
+/**
+ * Warm lacquered mahogany wood plank floor for Sal's Edge Bar.
+ */
+export function createWoodBarTextures(size = 128) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  const planks = 6;
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const pi = Math.floor(v * planks);
+    const py = (v * planks) % 1;
+    const seam = py < 0.05 || py > 0.95;
+    const tone = 0.8 + hash2D(pi, 11) * 0.3;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const grain = Math.sin(u * Math.PI * 6 + Math.sin(v * Math.PI * 24) * 0.7) * 0.1;
+      const idx = (y * size + x) * 4;
+      if (seam) {
+        albedo[idx] = 22; albedo[idx + 1] = 12; albedo[idx + 2] = 8;
+        rough[idx] = rough[idx + 1] = rough[idx + 2] = 228;
+      } else {
+        albedo[idx] = Math.min(255, Math.round(108 * (tone + grain)));
+        albedo[idx + 1] = Math.min(255, Math.round(64 * (tone + grain)));
+        albedo[idx + 2] = Math.min(255, Math.round(42 * (tone + grain)));
+        rough[idx] = rough[idx + 1] = rough[idx + 2] = Math.round((0.32 + Math.abs(grain) * 0.9) * 255);
+      }
+      albedo[idx + 3] = 255; rough[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(3, 3); map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.repeat.set(3, 3); roughnessMap.needsUpdate = true;
+  const normalMap = buildTangentNormalTexture((u, v) => {
+    const py = (v * planks) % 1;
+    return py < 0.05 || py > 0.95 ? 0 : 0.75 + Math.sin(u * Math.PI * 6 + v * 20) * 0.08;
+  }, size, 1.5);
+  normalMap.repeat.set(3, 3);
+  return { map, roughnessMap, normalMap };
+}
+
+/**
+ * Oil-stained epoxy concrete garage floor PBR maps for Sal's Auto Works.
+ */
+export function createGarageConcreteTextures(size = 128) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const joint = Math.abs(u - 0.5) < 0.015 || Math.abs(v - 0.5) < 0.015;
+      const oilDist = Math.hypot(u - 0.42, v - 0.58);
+      const oil = oilDist < 0.16 ? (1 - oilDist / 0.16) * 0.55 : 0;
+      const grit = 0.86 + hash2D(x, y) * 0.22;
+      const base = (joint ? 34 : 74 * grit) * (1 - oil * 0.55);
+      const idx = (y * size + x) * 4;
+      albedo[idx] = Math.round(base);
+      albedo[idx + 1] = Math.round(base * 1.03);
+      albedo[idx + 2] = Math.round(base * 1.1);
+      albedo[idx + 3] = 255;
+      const rv = joint ? 235 : Math.round((0.56 - oil * 0.42 + hash2D(x + 3, y) * 0.12) * 255);
+      rough[idx] = rough[idx + 1] = rough[idx + 2] = Math.max(28, Math.min(245, rv));
+      rough[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(2, 2); map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.repeat.set(2, 2); roughnessMap.needsUpdate = true;
+  const normalMap = buildTangentNormalTexture((u, v) => {
+    const joint = Math.abs(u - 0.5) < 0.015 || Math.abs(v - 0.5) < 0.015 ? -0.45 : 0;
+    return joint + hash2D(Math.floor(u * 64), Math.floor(v * 64)) * 0.18;
+  }, size, 1.3);
+  normalMap.repeat.set(2, 2);
+  return { map, roughnessMap, normalMap };
+}
+
+/**
+ * Glossy dark marble & neon-grout dance floor for Club Afterglow and Pier Arcade.
+ */
+export function createClubFloorTextures(size = 128, accentRgb = [0, 240, 255], altRgb = [255, 95, 210]) {
+  const albedo = new Uint8Array(size * size * 4);
+  const rough = new Uint8Array(size * size * 4);
+  const grid = 4;
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const gy = (v * grid) % 1;
+    const iy = Math.floor(v * grid);
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const gx = (u * grid) % 1;
+      const ix = Math.floor(u * grid);
+      const isGrout = gx < 0.045 || gx > 0.955 || gy < 0.045 || gy > 0.955;
+      const idx = (y * size + x) * 4;
+      if (isGrout) {
+        const useAlt = (ix + iy) % 2 === 0;
+        const c = useAlt ? altRgb : accentRgb;
+        albedo[idx] = Math.round(c[0] * 0.72);
+        albedo[idx + 1] = Math.round(c[1] * 0.72);
+        albedo[idx + 2] = Math.round(c[2] * 0.72);
+        rough[idx] = rough[idx + 1] = rough[idx + 2] = 68;
+      } else {
+        const vein = Math.sin(u * Math.PI * 6 + v * Math.PI * 4) * 0.5 + 0.5;
+        const vLum = 18 + Math.round(vein * 14);
+        albedo[idx] = vLum;
+        albedo[idx + 1] = vLum + 4;
+        albedo[idx + 2] = vLum + 14;
+        rough[idx] = rough[idx + 1] = rough[idx + 2] = Math.round((0.12 + vein * 0.1) * 255);
+      }
+      albedo[idx + 3] = 255; rough[idx + 3] = 255;
+    }
+  }
+  const map = registerManagedTexture(new THREE.DataTexture(albedo, size, size, THREE.RGBAFormat));
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(3, 3); map.needsUpdate = true;
+  const roughnessMap = registerManagedTexture(new THREE.DataTexture(rough, size, size, THREE.RGBAFormat));
+  roughnessMap.colorSpace = THREE.NoColorSpace; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.repeat.set(3, 3); roughnessMap.needsUpdate = true;
+  return { map, roughnessMap };
+}
+

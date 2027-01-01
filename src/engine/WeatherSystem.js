@@ -46,12 +46,13 @@ export class WeatherSystem {
   setBudgetScale(scale = 1.0) {
     const next = Math.max(0.45, Math.min(1.0, Number(scale) || 1.0));
     this._budgetScale = next;
-    const baseRain = this.qualityTier === 'low' ? 320 : (this.qualityTier === 'high' ? 900 : 560);
+    const isUltra = this.qualityTier === 'ultra';
+    const baseRain = this.qualityTier === 'low' ? 320 : ((this.qualityTier === 'high' || isUltra) ? 900 : 560);
     this.activeRainCount = Math.max(120, Math.round(baseRain * next));
     if (this.rainParticles?.geometry) {
       this.rainParticles.geometry.setDrawRange(0, this.activeRainCount * 2);
     }
-    const baseRipples = this.qualityTier === 'low' ? 16 : (this.qualityTier === 'high' ? 48 : 32);
+    const baseRipples = this.qualityTier === 'low' ? 16 : ((this.qualityTier === 'high' || isUltra) ? 48 : 32);
     this.activeRippleCount = Math.max(8, Math.round(baseRipples * next));
     return this.activeRainCount;
   }
@@ -121,12 +122,12 @@ export class WeatherSystem {
   }
 
   setQuality(tier = 'medium') {
-    const t = tier === 'low' || tier === 'high' ? tier : 'medium';
+    const t = tier === 'low' || tier === 'high' || tier === 'ultra' ? tier : 'medium';
     this.qualityTier = t;
     if (t === 'low') {
       this.activeRainCount = 220;
       this.activeRippleCount = 0;
-    } else if (t === 'high') {
+    } else if (t === 'high' || t === 'ultra') {
       this.activeRainCount = this.rainCount;
       this.activeRippleCount = this.rippleCount;
     } else {

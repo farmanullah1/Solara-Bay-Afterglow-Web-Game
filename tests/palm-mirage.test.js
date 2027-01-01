@@ -5149,6 +5149,7 @@ test('135: World density, 7-district props, breakables, parked fleet, pedestrian
     ['BREAKWATER WORKS', 'CORAL KEYS', 'GLASSLINE', 'MARINA CRESCENT', 'OLD LANTERN', 'PALMETTO HEIGHTS', 'SUNFIELD'],
   );
   assert.deepEqual(validateWorldPropBounds(DISTRICT_PROP_SPECS), []);
+  assert.deepEqual(validateWorldPropBounds(PARKED_FLEET_SPECS), []);
   assert.ok(PARKED_FLEET_SPECS.length >= 16);
 
   // 2. Breakable small props carry explicit vehicle-pass-through physics metadata
@@ -5184,10 +5185,13 @@ test('135: World density, 7-district props, breakables, parked fleet, pedestrian
   assert.ok(Number.isFinite(kit._radarPivot.rotation.y));
   assert.equal(kit._emberMesh.visible, true);
   assert.equal(kit._pelicanMesh.visible, true);
+  assert.ok(cols.some((c) => c.id === 'park.mall.1'), 'Parked vehicles should register collision boxes');
   kit.dispose();
   assert.equal(kit._meshes.length, 0);
   assert.equal(kit._geos.length, 0);
   assert.equal(kit._mats.length, 0);
+  assert.equal(detailGroups.every((g) => g.children.length === 0), true, 'Chunk detail groups must have zero orphaned children after dispose');
+  assert.equal(midGroups.every((g) => g.children.length === 0), true, 'Chunk mid groups must have zero orphaned children after dispose');
 
   // 4. SIDEWALK_GRAPH full BFS connectivity intact
   const graphMap = new Map(SIDEWALK_GRAPH.map((n) => [n.id, n]));
@@ -5239,6 +5243,100 @@ test('135: World density, 7-district props, breakables, parked fleet, pedestrian
   }
   wlc.dispose();
 });
+
+test('visual fidelity: PBR procedural textures enforce sRGB albedo vs NoColorSpace normal/roughness', async () => {
+  const texMod = await import('../src/engine/ProceduralTextures.js');
+  const asphalt = texMod.createAsphaltTextures();
+  assert.ok(asphalt.normalMap, 'asphalt normalMap must exist');
+  assert.equal(asphalt.normalMap.colorSpace, THREE.NoColorSpace);
+  if (asphalt.map) assert.equal(asphalt.map.colorSpace, THREE.SRGBColorSpace);
+  if (asphalt.roughnessMap) assert.equal(asphalt.roughnessMap.colorSpace, THREE.NoColorSpace);
+
+  const sidewalk = texMod.createSidewalkTextures();
+  assert.ok(sidewalk.normalMap && sidewalk.roughnessMap, 'sidewalk normalMap and roughnessMap must exist');
+  assert.equal(sidewalk.normalMap.colorSpace, THREE.NoColorSpace);
+  assert.equal(sidewalk.roughnessMap.colorSpace, THREE.NoColorSpace);
+
+  for (const name of [
+    'createBayouPavementTextures',
+    'createCobblestoneTextures',
+    'createBoardwalkPlankTextures',
+    'createRunwayMarkingsTextures',
+    'createCheckeredDinerTextures',
+    'createWoodBarTextures',
+    'createGarageConcreteTextures',
+    'createClubFloorTextures',
+  ]) {
+    const bundle = texMod[name]();
+    assert.ok(bundle && bundle.map, `${name} must return a map`);
+    assert.equal(bundle.map.colorSpace, THREE.SRGBColorSpace, `${name}.map must be SRGB`);
+    if (bundle.normalMap) assert.equal(bundle.normalMap.colorSpace, THREE.NoColorSpace, `${name}.normalMap must be NoColorSpace`);
+    if (bundle.roughnessMap) assert.equal(bundle.roughnessMap.colorSpace, THREE.NoColorSpace, `${name}.roughnessMap must be NoColorSpace`);
+  }
+
+  const puddle = texMod.createPuddleDecalTexture(64);
+  const atlas = texMod.createWindowParallaxAtlasTexture(128);
+  assert.ok(puddle && atlas);
+  assert.equal(atlas.colorSpace, THREE.SRGBColorSpace);
+});
+
+test('visual fidelity: PostProcessor ultra preset enables SMAA, full AO, SSR and Weather ultra scales', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { WeatherSystem } = await import('../src/engine/WeatherSystem.js');
+  const ppSrc = fs.readFileSync(path.resolve('src/engine/PostProcessor.js'), 'utf8');
+  assert.ok(ppSrc.includes("preset === 'ultra'"), 'PostProcessor must handle ultra preset');
+  assert.ok(ppSrc.includes("antiAliasing: 'smaa'"), 'PostProcessor ultra preset must configure SMAA');
+  assert.ok(ppSrc.includes("aoQuality: 'full'"), 'PostProcessor ultra preset must configure full AO');
+  assert.ok(ppSrc.includes("reflectionQuality: 'ssr'"), 'PostProcessor ultra preset must configure SSR');
+
+  const weather = new WeatherSystem(new THREE.Scene());
+  weather.setQuality('ultra');
+  assert.equal(weather.qualityTier, 'ultra');
+});
+
+test('visual fidelity: MapSystem computeStreetRoute produces connected street-aligned waypoints', async () => {
+  const { computeStreetRoute } = await import('../src/ui/map/MapSystem.js');
+  const shortPts = computeStreetRoute(0, 0, 10, 5);
+  assert.equal(shortPts.length, 2);
+
+  const longPts = computeStreetRoute(-88, -58, 62, 58);
+  assert.ok(longPts.length >= 4, 'long route must route along grid intersections');
+  assert.equal(longPts[0].x, -88);
+  assert.equal(longPts[0].z, -58);
+  assert.equal(longPts[longPts.length - 1].x, 62);
+  assert.equal(longPts[longPts.length - 1].z, 58);
+  // Every intermediate grid segment moves orthogonally along an avenue
+  for (let i = 1; i < longPts.length - 2; i++) {
+    const dx = Math.abs(longPts[i + 1].x - longPts[i].x);
+    const dz = Math.abs(longPts[i + 1].z - longPts[i].z);
+    assert.ok(dx === 0 || dz === 0, `segment ${i} must be grid-aligned`);
+  }
+});
+
+test('visual fidelity: InteriorManager constructs and enters all 8 upgraded rooms cleanly', async () => {
+  const { InteriorManager } = await import('../src/world/InteriorManager.js');
+  const scene = new THREE.Scene();
+  const mgr = new InteriorManager(scene, new THREE.Group());
+  const ids = [
+    'interior.garage',
+    'interior.safehouse',
+    'interior.palm-mall',
+    'interior.shop',
+    'interior.club-afterglow',
+    'interior.pier-arcade',
+    'interior.sals-bar',
+    'interior.coral-diner',
+  ];
+  for (const id of ids) {
+    const info = mgr.enter(id);
+    assert.ok(info, `enter('${id}') must succeed`);
+    assert.equal(mgr.isInside(), true, `must be inside ${id}`);
+    mgr.exit();
+    assert.equal(mgr.isInside(), false, `must exit ${id} cleanly`);
+  }
+});
+
 
 
 

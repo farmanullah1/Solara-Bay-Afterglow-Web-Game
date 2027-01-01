@@ -72,19 +72,19 @@ const CROSSWALKS = [
 export const SKIN_TONES = Object.freeze([0xf1c7a5, 0xe0ac82, 0xc68b60, 0x9f6b47, 0x73492e, 0xd8a37c]);
 
 export const PEDESTRIAN_ARCHETYPES = Object.freeze({
-  swimmer: { id: 'swimmer', shirts: [0xff5fd2, 0x00f0ff, 0xfde047, 0xff8a7a], hats: ['visor', 'none'], hair: ['ponytail', 'short', 'curls'], accessory: 'shades' },
-  guayabera: { id: 'guayabera', shirts: [0xfef3c7, 0xf8fafc, 0xbae6fd, 0xfecdd3], hats: ['fedora', 'none'], hair: ['slick', 'short'], accessory: 'cigar' },
-  executive: { id: 'executive', shirts: [0x1e293b, 0x334155, 0x0f766e, 0x4c1d95], hats: ['none'], hair: ['slick', 'part'], accessory: 'briefcase' },
-  dockworker: { id: 'dockworker', shirts: [0xf97316, 0xeab308, 0x475569, 0x1d4ed8], hats: ['hardhat', 'cap'], hair: ['short'], accessory: 'clipboard' },
-  bayou_local: { id: 'bayou_local', shirts: [0x4d7c0f, 0x3f6212, 0x334155, 0x92400e], hats: ['cap', 'none'], hair: ['long', 'short'], accessory: 'none' },
-  security: { id: 'security', shirts: [0x0f172a, 0x1e293b], hats: ['none'], hair: ['buzz', 'slick'], accessory: 'shades' },
-  musician: { id: 'musician', shirts: [0xec4899, 0xa855f7, 0xf59e0b], hats: ['fedora', 'none'], hair: ['curls', 'long'], accessory: 'guitar' },
-  vendor: { id: 'vendor', shirts: [0x16a34a, 0xea580c, 0xdc2626], hats: ['visor', 'cap'], hair: ['short', 'curls'], accessory: 'apron' },
-  diner: { id: 'diner', shirts: [0x38bdf8, 0xf472b6, 0xfcd34d], hats: ['none'], hair: ['bob', 'short'], accessory: 'drink' },
-  cop_patrol: { id: 'cop_patrol', shirts: [0x1e3a8a, 0x172554], hats: ['badge_cap'], hair: ['buzz'], accessory: 'badge' },
-  jogger: { id: 'jogger', shirts: [0x34d399, 0xff5fd2, 0x38bdf8, 0xfde047], hats: ['headband', 'visor'], hair: ['ponytail', 'short'], accessory: 'none' },
-  mechanic: { id: 'mechanic', shirts: [0x2563eb, 0x374151], hats: ['cap'], hair: ['short'], accessory: 'wrench' },
-  club_patron: { id: 'club_patron', shirts: [0xf43f5e, 0x8b5cf6, 0x06b6d4, 0xfbbf24], hats: ['none'], hair: ['feathered', 'slick'], accessory: 'shades' },
+  swimmer: { id: 'swimmer', shirts: [0xc77e9f, 0x4b9aa8, 0xcab976, 0xb88477], hats: ['visor', 'none'], hair: ['ponytail', 'short', 'curls'], accessory: 'shades' },
+  guayabera: { id: 'guayabera', shirts: [0xe6dac0, 0xd8dce0, 0x9ec0d4, 0xd9b8bc], hats: ['fedora', 'none'], hair: ['slick', 'short'], accessory: 'cigar' },
+  executive: { id: 'executive', shirts: [0x263244, 0x3a4859, 0x245e5b, 0x46346e], hats: ['none'], hair: ['slick', 'part'], accessory: 'briefcase' },
+  dockworker: { id: 'dockworker', shirts: [0xb86d35, 0xb89635, 0x4b5868, 0x2f518f], hats: ['hardhat', 'cap'], hair: ['short'], accessory: 'clipboard' },
+  bayou_local: { id: 'bayou_local', shirts: [0x4c6e26, 0x3f5722, 0x3b4858, 0x7d4e2a], hats: ['cap', 'none'], hair: ['long', 'short'], accessory: 'none' },
+  security: { id: 'security', shirts: [0x1b2434, 0x283244], hats: ['none'], hair: ['buzz', 'slick'], accessory: 'shades' },
+  musician: { id: 'musician', shirts: [0xad5c84, 0x7e5a9e, 0xb8833e], hats: ['fedora', 'none'], hair: ['curls', 'long'], accessory: 'guitar' },
+  vendor: { id: 'vendor', shirts: [0x357d50, 0xb35d30, 0x9e4242], hats: ['visor', 'cap'], hair: ['short', 'curls'], accessory: 'apron' },
+  diner: { id: 'diner', shirts: [0x5097b5, 0xb87594, 0xc9b06e], hats: ['none'], hair: ['bob', 'short'], accessory: 'drink' },
+  cop_patrol: { id: 'cop_patrol', shirts: [0x233863, 0x1d2d4f], hats: ['badge_cap'], hair: ['buzz'], accessory: 'badge' },
+  jogger: { id: 'jogger', shirts: [0x4a9e82, 0xb87396, 0x4d92b3, 0xc9b86c], hats: ['headband', 'visor'], hair: ['ponytail', 'short'], accessory: 'none' },
+  mechanic: { id: 'mechanic', shirts: [0x33588f, 0x3f4954], hats: ['cap'], hair: ['short'], accessory: 'wrench' },
+  club_patron: { id: 'club_patron', shirts: [0xa64d5e, 0x6e59a0, 0x328699, 0xbd9548], hats: ['none'], hair: ['feathered', 'slick'], accessory: 'shades' },
 });
 
 export const DISTRICT_CLUSTER_ANCHORS = Object.freeze([

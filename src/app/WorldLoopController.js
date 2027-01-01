@@ -481,7 +481,7 @@ export class WorldLoopController {
     const hasFrustum = this._syncFrustumFromCamera();
     const renderDist = (app.streamer ? app.streamer.renderDistance : 120) + 8;
     const renderDistSq = renderDist * renderDist;
-    const headDetailSq = 55 * 55;
+    const headDetailSq = renderDistSq;
     const pedCount = app.pedestrianBodyMesh ? app.pedestrianBodyMesh.count : npcs.length;
     const umbMesh = app.pedestrianUmbrellaMesh || null;
     const hatMesh = app.pedestrianHatMesh || null;

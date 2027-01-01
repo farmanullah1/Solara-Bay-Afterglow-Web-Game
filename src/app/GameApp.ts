@@ -707,7 +707,7 @@ export class GameApp {
       this.updateHUD();
     };
     /** @type {number} Minimap update timer */
-    this._minimapTimer = 0;
+    this._minimapTimer = 0.05;
     /** @type {number} HUD update timer */
     this._hudTimer = 0;
     /** @type {function} Bound animate method */
@@ -944,6 +944,7 @@ export class GameApp {
       this.running = true;
       this.input?.setGameActive(true);
       document.body.dataset.state = 'playing';
+      if (this.minimap && this.worldBuilder) this.drawMinimap();
       return;
     }
 
@@ -1057,8 +1058,8 @@ export class GameApp {
     const count = 42;
     const clothing = [0xb45e51, 0x476b8b, 0xd0ae74, 0x647c5f, 0x8d75a4, 0x4d5968];
     const umbrellaColors = [0x0ea5e9, 0xf43f5e, 0xfacc15, 0x1e293b, 0x10b981];
-    this.pedestrianBodyMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(.22, .62, 3, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 }), count);
-    this.pedestrianHeadMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.17, 8, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .88 }), count);
+    this.pedestrianBodyMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(.22, .62, 3, 6), new THREE.MeshStandardMaterial({ color: 0xd8d2cb, roughness: .92 }), count);
+    this.pedestrianHeadMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.17, 8, 6), new THREE.MeshStandardMaterial({ color: 0xeae3dc, roughness: .88 }), count);
     this.pedestrianHatMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(.17, .22, .12, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .75 }), count);
     this.pedestrianUmbrellaMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(.58, .28, 7), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .55 }), count);
     this.pedestrianBodyMesh.frustumCulled = false;
@@ -4852,6 +4853,8 @@ export class GameApp {
       x: r.kind === 'air' ? 96 : -148,
       z: r.kind === 'air' ? 92 : 22,
     }));
+    this._minimapOpts.dayFactor = this.dayNight?.dayFactor ?? 0.5;
+    this._minimapOpts.gpsRoutePoints = this.mapSystem?.getGpsWaypoints?.() || null;
 
     if (typeof this.minimap.updateDynamicZoom === 'function') {
       const spd = this.playerState.inVehicle
@@ -6693,6 +6696,17 @@ export class GameApp {
     if (this.interiorManager) this.interiorManager.dispose();
     if (this.worldBuilder) this.worldBuilder.dispose();
     if (this.streamer) this.streamer.dispose();
+    for (const pm of [this.pedestrianBodyMesh, this.pedestrianHeadMesh, this.pedestrianHatMesh, this.pedestrianUmbrellaMesh]) {
+      if (pm) {
+        this.renderer.scene?.remove?.(pm);
+        pm.geometry?.dispose?.();
+        pm.material?.dispose?.();
+      }
+    }
+    this.pedestrianBodyMesh = null;
+    this.pedestrianHeadMesh = null;
+    this.pedestrianHatMesh = null;
+    this.pedestrianUmbrellaMesh = null;
     if (this._onSkipAttract) {
       window.removeEventListener('keydown', this._onSkipAttract);
       window.removeEventListener('pointerdown', this._onSkipAttract);

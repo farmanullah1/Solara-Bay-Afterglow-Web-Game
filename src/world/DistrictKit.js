@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import { ALLEY_SEGMENTS, BOAT_LAUNCH_ZONES, CORAL_KEY_ISLANDS, INTERIOR_ENTRANCES } from './RoadNetwork.js';
+import {
+  createBoardwalkPlankTextures,
+  createCobblestoneTextures,
+  createCorrugatedSteelNormal,
+  createRunwayMarkingsTextures,
+  createSandShoreTextures,
+  createStuccoTextures,
+} from '../engine/ProceduralTextures.js';
 
 const tempObj = new THREE.Object3D();
 const tempCol = new THREE.Color();
@@ -29,7 +37,16 @@ function makeSignTexture(label, sublabel, bg = '#152538', border = '#ffbd91', te
 }
 
 export function buildPedestrianAlleys(worldGroup, collisionList, matFn) {
-  const alleyMat = matFn(0x8c7d74, 0.90, 0.02);
+  const cobbleTex = createCobblestoneTextures(128);
+  const alleyMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: cobbleTex.map,
+    roughnessMap: cobbleTex.roughnessMap,
+    normalMap: cobbleTex.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.86,
+    metalness: 0.04,
+  });
   const bollardMat = matFn(0x273647, 0.48, 0.45);
   const alleyGeo = new THREE.BoxGeometry(1, 0.04, 1);
   const alleyMesh = new THREE.InstancedMesh(alleyGeo, alleyMat, ALLEY_SEGMENTS.length);
@@ -345,7 +362,14 @@ export function buildInstancedStreetKit(worldGroup, collisionList, neonCollector
 
 export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonCollector, matFn, addPalmFn) {
   // 1. Coral Keys Islands offshore (playable sandy keys reachable by swim or boat)
-  const sandMat = matFn(0xdcc3a1, 0.92, 0.02);
+  const sandTex = createSandShoreTextures(128);
+  const sandMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: sandTex.map,
+    roughnessMap: sandTex.roughnessMap,
+    roughness: 0.92,
+    metalness: 0.02,
+  });
   const rockMat = matFn(0x5b5d66, 0.88, 0.05);
   const harborBeacons = worldGroup.userData.harborBeacons || (worldGroup.userData.harborBeacons = []);
   for (const isl of CORAL_KEY_ISLANDS) {
@@ -496,7 +520,14 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
 
   // 3. Breakwater Works Port Containers & Crane (Northwest)
   const containerColors = [0x8f5b58, 0x2a5772, 0xd49b6a, 0x3b6e84];
-  const containerMat = matFn(0xffffff, 0.65, 0.35);
+  const corrugatedNormal = createCorrugatedSteelNormal(128);
+  const containerMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    normalMap: corrugatedNormal,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughness: 0.58,
+    metalness: 0.42,
+  });
   const containers = new THREE.InstancedMesh(new THREE.BoxGeometry(6.2, 2.6, 2.5), containerMat, 8);
   const stackPositions = [
     [-98, -104, 0], [-98, -108, 0], [-90, -104, 0], [-90, -108, 0],
@@ -517,7 +548,19 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
   worldGroup.add(containers);
 
   // 4. Sunfield Airstrip Runway Markings (Southeast corner)
-  const tarmac = new THREE.Mesh(new THREE.PlaneGeometry(58, 20), matFn(0x28303b, 0.88, 0.08));
+  const runwayTex = createRunwayMarkingsTextures(256, 128);
+  const tarmac = new THREE.Mesh(
+    new THREE.PlaneGeometry(58, 20),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: runwayTex.map,
+      roughnessMap: runwayTex.roughnessMap,
+      normalMap: runwayTex.normalMap,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughness: 0.84,
+      metalness: 0.08,
+    })
+  );
   tarmac.rotation.x = -Math.PI / 2;
   tarmac.position.set(92, -0.07, 94);
   tarmac.receiveShadow = true;
@@ -541,18 +584,19 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
   runwayLights.computeBoundingSphere();
   worldGroup.add(runwayLights);
 
-  const centerDashMat = matFn(0xf3efe7, 0.72, 0.04);
-  const centerDashes = new THREE.InstancedMesh(new THREE.BoxGeometry(3.4, 0.04, 0.45), centerDashMat, 7);
+  // Approach threshold marker bars on runway ends
+  const thresholdMat = matFn(0xf3efe7, 0.72, 0.04);
+  const thresholdBars = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 0.04, 0.48), thresholdMat, 7);
   for (let i = 0; i < 7; i++) {
-    tempObj.position.set(68 + i * 8, -0.04, 94);
+    tempObj.position.set(68 + i * 8, -0.055, 94);
     tempObj.rotation.set(0, 0, 0);
     tempObj.scale.set(1, 1, 1);
     tempObj.updateMatrix();
-    centerDashes.setMatrixAt(i, tempObj.matrix);
+    thresholdBars.setMatrixAt(i, tempObj.matrix);
   }
-  centerDashes.instanceMatrix.needsUpdate = true;
-  centerDashes.computeBoundingSphere();
-  worldGroup.add(centerDashes);
+  thresholdBars.instanceMatrix.needsUpdate = true;
+  thresholdBars.computeBoundingSphere();
+  worldGroup.add(thresholdBars);
 
   // 5. Gator Mist Swampy Bayou (Eastern Edge: x 76..122, z 16..70)
   const swampWater = new THREE.Mesh(
@@ -571,7 +615,26 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
   worldGroup.add(swampWater);
 
   // Elevated Bayou wooden plank boardwalks & stilt shacks
-  const plankMat = matFn(0x5b4432, 0.92, 0.02);
+  const boardwalkTex = createBoardwalkPlankTextures(128);
+  boardwalkTex.map.repeat.set(3, 1);
+  boardwalkTex.roughnessMap.repeat.set(3, 1);
+  boardwalkTex.normalMap.repeat.set(3, 1);
+  const plankMat = new THREE.MeshStandardMaterial({
+    color: 0xbda389,
+    map: boardwalkTex.map,
+    roughnessMap: boardwalkTex.roughnessMap,
+    normalMap: boardwalkTex.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.9,
+    metalness: 0.02,
+  });
+  const tinRoofMat = new THREE.MeshStandardMaterial({
+    color: 0x5c6862,
+    normalMap: corrugatedNormal,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughness: 0.56,
+    metalness: 0.52,
+  });
   const pilingMat = matFn(0x3a2b20, 0.95, 0.02);
   const bayouDecks = [
     { x: 90, z: 42, w: 18, d: 3.4 },
@@ -593,8 +656,8 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
     const cabin = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.8, 4.0), plankMat);
     cabin.position.set(sx, 1.8, sz);
     cabin.castShadow = true;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 1.4, 4), matFn(0x3e4b3c, 0.85, 0.08));
-    roof.position.set(sx, 3.8, sz);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.55, 1.45, 4), tinRoofMat);
+    roof.position.set(sx, 3.85, sz);
     roof.rotation.y = Math.PI / 4;
     const post = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.6, 4.4), pilingMat);
     post.position.set(sx, 0.25, sz);
@@ -604,14 +667,23 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
     collisionList.push({ x: sx, z: sz, hx: 2.3, hz: 2.1, h: 3.5 });
   }
 
-  // Gnarled Bayou Cypress Trees + Moss Canopies
+  // Gnarled Bayou Cypress Trees + Moss Canopies + Hanging Spanish Moss Curtains
   const cypressTrunkMat = matFn(0x3b3026, 0.96, 0.01);
   const cypressLeafMat = matFn(0x2a4f38, 0.86, 0.02);
+  const spanishMossMat = new THREE.MeshStandardMaterial({
+    color: 0x5c6e56,
+    roughness: 0.96,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+  });
   const cypressSpots = [
     [80, 22], [84, 58], [94, 64], [114, 22], [118, 36], [116, 62], [96, 20], [82, 40], [108, 60],
   ];
   const cyTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.68, 5.4, 7), cypressTrunkMat, cypressSpots.length);
   const cyCrowns = new THREE.InstancedMesh(new THREE.ConeGeometry(2.6, 3.6, 7), cypressLeafMat, cypressSpots.length);
+  const cyMoss = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.5, 1.15, 2.1, 7, 1, true), spanishMossMat, cypressSpots.length);
   cypressSpots.forEach(([cx, cz], i) => {
     tempObj.position.set(cx, 2.6, cz);
     tempObj.rotation.set(0, i * 0.7, (i % 2 === 0 ? 0.05 : -0.05));
@@ -621,18 +693,41 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
     tempObj.position.set(cx, 5.6, cz);
     tempObj.updateMatrix();
     cyCrowns.setMatrixAt(i, tempObj.matrix);
+    tempObj.position.set(cx, 3.7, cz);
+    tempObj.updateMatrix();
+    cyMoss.setMatrixAt(i, tempObj.matrix);
   });
   cyTrunks.instanceMatrix.needsUpdate = true;
   cyCrowns.instanceMatrix.needsUpdate = true;
+  cyMoss.instanceMatrix.needsUpdate = true;
   cyTrunks.computeBoundingSphere();
   cyCrowns.computeBoundingSphere();
-  worldGroup.add(cyTrunks, cyCrowns);
+  cyMoss.computeBoundingSphere();
+  worldGroup.add(cyTrunks, cyCrowns, cyMoss);
 
   // 6. Don Mateo Salazar's Fortified Mansion Compound (x: 18, z: 96)
-  const wallMat = matFn(0xdcc9b8, 0.86, 0.04);
-  const villaMat = matFn(0xf4ded2, 0.76, 0.05);
+  const stuccoTex = createStuccoTextures(128, [242, 224, 212]);
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xe6d4c4,
+    map: stuccoTex.map,
+    roughnessMap: stuccoTex.roughnessMap,
+    normalMap: stuccoTex.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 0.84,
+    metalness: 0.03,
+  });
+  const villaMat = new THREE.MeshStandardMaterial({
+    color: 0xfff2e8,
+    map: stuccoTex.map,
+    roughnessMap: stuccoTex.roughnessMap,
+    normalMap: stuccoTex.normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.76,
+    metalness: 0.04,
+  });
   const trimNeon = new THREE.MeshStandardMaterial({ color: 0xff5fd2, emissive: 0xff5fd2, emissiveIntensity: 1.5 });
   neonCollector.push(trimNeon);
+  const ironMat = matFn(0x1f2832, 0.36, 0.78);
 
   const mansionBody = new THREE.Mesh(new THREE.BoxGeometry(16, 7.6, 11), villaMat);
   mansionBody.position.set(18, 3.8, 99);
@@ -644,13 +739,25 @@ export function buildOuterDistrictLandmarks(worldGroup, collisionList, neonColle
   mansionWingR.position.set(28, 2.7, 97);
   const mansionCrown = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.35, 11.4), trimNeon);
   mansionCrown.position.set(18, 7.75, 99);
+  // Tiled pool border + water
+  const poolCoping = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.14, 6.2), matFn(0xf2ece4, 0.65, 0.05));
+  poolCoping.position.set(18, 0.02, 89);
   const pool = new THREE.Mesh(
     new THREE.PlaneGeometry(9.5, 5.2),
-    new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x0099bb, emissiveIntensity: 0.75, roughness: 0.15 })
+    new THREE.MeshPhysicalMaterial({ color: 0x00e5ff, emissive: 0x0099bb, emissiveIntensity: 0.72, roughness: 0.12, clearcoat: 0.9 })
   );
   pool.rotation.x = -Math.PI / 2;
-  pool.position.set(18, 0.04, 89);
-  worldGroup.add(mansionBody, mansionWingL, mansionWingR, mansionCrown, pool);
+  pool.position.set(18, 0.10, 89);
+  // Wrought-iron balcony railing across front facade & courtyard entry pillars
+  const balconyRail = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.85, 0.12), ironMat);
+  balconyRail.position.set(18, 4.45, 93.3);
+  const pillarL = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.2, 1.4), villaMat);
+  pillarL.position.set(12.2, 2.1, 81);
+  const pillarR = pillarL.clone();
+  pillarR.position.x = 23.8;
+  const gateArch = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.35, 0.35), ironMat);
+  gateArch.position.set(18, 4.15, 81);
+  worldGroup.add(mansionBody, mansionWingL, mansionWingR, mansionCrown, poolCoping, pool, balconyRail, pillarL, pillarR, gateArch);
   collisionList.push({ x: 18, z: 99, hx: 8.2, hz: 5.7, h: 7.8 });
   collisionList.push({ x: 8, z: 97, hx: 3.2, hz: 4.2, h: 5.6 });
   collisionList.push({ x: 28, z: 97, hx: 3.2, hz: 4.2, h: 5.6 });

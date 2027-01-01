@@ -9,8 +9,136 @@ import { VAULT_HEIST_ANCHOR } from '../../gameplay/VaultHeistSystem.js';
 import { AIR_SEA_RACE_DEFS } from '../../gameplay/AirSeaRaceSystem.js';
 import { NITRO_BOOST_PADS, JUICE_KIOSKS, CAR_WASH_BAYS } from '../../gameplay/WorldInteractables.js';
 
-const MAP_WORLD_SIZE = 320;
 const MAP_HALF = CITY_LAYOUT.halfSize;
+
+const DISTRICT_COLORS = {
+  'MARINA CRESCENT': 'rgba(0, 229, 255, 0.08)',
+  'OLD LANTERN': 'rgba(255, 145, 90, 0.08)',
+  'GLASSLINE': 'rgba(130, 165, 255, 0.09)',
+  'PALMETTO HEIGHTS': 'rgba(74, 222, 128, 0.07)',
+  'BREAKWATER WORKS': 'rgba(245, 158, 11, 0.08)',
+  'SUNFIELD': 'rgba(250, 204, 21, 0.07)',
+  'CORAL KEYS': 'rgba(45, 212, 191, 0.08)',
+};
+
+const ROAD_NODES = [-90, -60, -30, 0, 30, 60, 90];
+
+function snapToRoadCoord(val) {
+  let best = ROAD_NODES[0];
+  let bestD = Math.abs(val - best);
+  for (let i = 1; i < ROAD_NODES.length; i++) {
+    const d = Math.abs(val - ROAD_NODES[i]);
+    if (d < bestD) {
+      bestD = d;
+      best = ROAD_NODES[i];
+    }
+  }
+  return best;
+}
+
+/**
+ * Pure A* shortest-path router across Palm Mirage's 30m street grid.
+ * Returns connected world-space polyline points [{ x, z }, ...].
+ */
+export function computeStreetRoute(startX, startZ, endX, endZ) {
+  const sx = Number(startX) || 0;
+  const sz = Number(startZ) || 0;
+  const ex = Number(endX) || 0;
+  const ez = Number(endZ) || 0;
+
+  if (Math.hypot(ex - sx, ez - sz) < 22) {
+    return [{ x: sx, z: sz }, { x: ex, z: ez }];
+  }
+
+  const sGx = snapToRoadCoord(sx);
+  const sGz = snapToRoadCoord(sz);
+  const eGx = snapToRoadCoord(ex);
+  const eGz = snapToRoadCoord(ez);
+
+  const key = (x, z) => `${x},${z}`;
+  const startKey = key(sGx, sGz);
+  const goalKey = key(eGx, eGz);
+  const step = CITY_LAYOUT.roadGap || 30;
+  const minC = ROAD_NODES[0];
+  const maxC = ROAD_NODES[ROAD_NODES.length - 1];
+
+  const open = [startKey];
+  const cameFrom = new Map();
+  const gScore = new Map([[startKey, 0]]);
+  const fScore = new Map([[startKey, Math.abs(eGx - sGx) + Math.abs(eGz - sGz)]]);
+  const closed = new Set();
+
+  const dirs = [
+    [step, 0],
+    [-step, 0],
+    [0, step],
+    [0, -step],
+  ];
+
+  let found = false;
+  let guard = 0;
+  while (open.length > 0 && guard++ < 256) {
+    let bestIdx = 0;
+    let bestF = fScore.get(open[0]) ?? Infinity;
+    for (let i = 1; i < open.length; i++) {
+      const f = fScore.get(open[i]) ?? Infinity;
+      if (f < bestF) {
+        bestF = f;
+        bestIdx = i;
+      }
+    }
+    const current = open.splice(bestIdx, 1)[0];
+    if (current === goalKey) {
+      found = true;
+      break;
+    }
+    closed.add(current);
+    const [cxStr, czStr] = current.split(',');
+    const cx = Number(cxStr);
+    const cz = Number(czStr);
+    const curG = gScore.get(current) ?? Infinity;
+
+    for (let i = 0; i < dirs.length; i++) {
+      const nx = cx + dirs[i][0];
+      const nz = cz + dirs[i][1];
+      if (nx < minC || nx > maxC || nz < minC || nz > maxC) continue;
+      const nKey = key(nx, nz);
+      if (closed.has(nKey)) continue;
+      const tentativeG = curG + step;
+      if (tentativeG < (gScore.get(nKey) ?? Infinity)) {
+        cameFrom.set(nKey, current);
+        gScore.set(nKey, tentativeG);
+        fScore.set(nKey, tentativeG + Math.abs(eGx - nx) + Math.abs(eGz - nz));
+        if (!open.includes(nKey)) open.push(nKey);
+      }
+    }
+  }
+
+  const gridPts = [];
+  if (found) {
+    let cur = goalKey;
+    while (cur) {
+      const [pxStr, pzStr] = cur.split(',');
+      gridPts.push({ x: Number(pxStr), z: Number(pzStr) });
+      cur = cameFrom.get(cur);
+    }
+    gridPts.reverse();
+  } else {
+    gridPts.push({ x: sGx, z: sGz }, { x: eGx, z: sGz }, { x: eGx, z: eGz });
+  }
+
+  const result = [{ x: sx, z: sz }];
+  for (let i = 0; i < gridPts.length; i++) {
+    const pt = gridPts[i];
+    const prev = result[result.length - 1];
+    if (Math.hypot(pt.x - prev.x, pt.z - prev.z) > 1.5) result.push(pt);
+  }
+  const last = result[result.length - 1];
+  if (Math.hypot(ex - last.x, ez - last.z) > 1.5) {
+    result.push({ x: ex, z: ez });
+  }
+  return result;
+}
 
 export const DISTRICT_ART_CARDS = [
   { id: 'MARINA CRESCENT', title: 'Marina Crescent & Harbor Pier', img: './assets/images/marina_bay_card_1797420111667.jpg' },
@@ -57,12 +185,18 @@ export class MapSystem {
     this.scale = 1;
     this.offsetX = 0;
     this.offsetY = 0;
+    this.targetOffsetX = 0;
+    this.targetOffsetY = 0;
     this.isDragging = false;
     this.dragMoved = false;
     this.dragStart = { x: 0, y: 0 };
     this.zoom = 1;
+    this.targetZoom = 1;
     this.minZoom = 0.5;
     this.maxZoom = 2.5;
+    this._animRaf = null;
+    this.tooltipEl = typeof document !== 'undefined' ? document.getElementById('map-tooltip') : null;
+    this.hoveredPin = null;
     this.discoveredLocations = new Set([
       'safehouse.marina-loft',
       'garage.main',
@@ -195,6 +329,11 @@ export class MapSystem {
     this.canvas.removeEventListener('mouseup', this._boundMouseUp);
     this.canvas.removeEventListener('mouseleave', this._boundMouseUp);
     window.removeEventListener('keydown', this._boundKeyDown);
+    if (this._animRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._animRaf);
+      this._animRaf = null;
+    }
+    this._hideTooltip();
     if (typeof document !== 'undefined') {
       document.getElementById('map-legend-toggle')?.removeEventListener('click', this._boundLegendToggle);
     }
@@ -345,6 +484,125 @@ export class MapSystem {
     return this.gpsRoute;
   }
 
+  getGpsWaypoints() {
+    if (!this.gpsRoute) return null;
+    const focus = this.app?.getFocusPosition?.() || { x: 0, z: 0 };
+    return computeStreetRoute(focus.x, focus.z, this.gpsRoute.x, this.gpsRoute.z);
+  }
+
+  _scheduleAnim() {
+    if (typeof requestAnimationFrame !== 'function') {
+      this.zoom = this.targetZoom;
+      this.offsetX = this.targetOffsetX;
+      this.offsetY = this.targetOffsetY;
+      return;
+    }
+    if (this._animRaf) return;
+    const step = () => {
+      this._animRaf = null;
+      if (!this.isVisible()) return;
+      const dz = this.targetZoom - this.zoom;
+      const dx = this.targetOffsetX - this.offsetX;
+      const dy = this.targetOffsetY - this.offsetY;
+      this.zoom += dz * 0.24;
+      this.offsetX += dx * 0.24;
+      this.offsetY += dy * 0.24;
+      const settled = Math.abs(dz) < 0.004 && Math.abs(dx) < 0.08 && Math.abs(dy) < 0.08;
+      if (settled) {
+        this.zoom = this.targetZoom;
+        this.offsetX = this.targetOffsetX;
+        this.offsetY = this.targetOffsetY;
+      }
+      this.draw();
+      if (!settled) this._animRaf = requestAnimationFrame(step);
+    };
+    this._animRaf = requestAnimationFrame(step);
+  }
+
+  _updateTooltip(clientX, clientY, worldX, worldZ) {
+    const el = this.tooltipEl || (typeof document !== 'undefined' ? document.getElementById('map-tooltip') : null);
+    if (!el || !this.canvas) return;
+    this.tooltipEl = el;
+    const hit = this._findTooltipTarget(worldX, worldZ, 12 / Math.max(0.6, this.zoom));
+    if (!hit) {
+      this._hideTooltip();
+      return;
+    }
+    const focus = this.app?.getFocusPosition?.() || { x: 0, z: 0 };
+    const distM = Math.round(Math.hypot(hit.x - focus.x, hit.z - focus.z));
+    const district = hit.district || this.app?.districtFor?.({ x: hit.x, z: hit.z }) || 'PALM MIRAGE';
+    el.textContent = '';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'map-tooltip-title';
+    titleEl.textContent = hit.label;
+    const metaEl = document.createElement('div');
+    metaEl.className = 'map-tooltip-meta';
+    metaEl.textContent = `${district} · ${distM}M`;
+    el.appendChild(titleEl);
+    el.appendChild(metaEl);
+    if (hit.fastTravel) {
+      const ftEl = document.createElement('div');
+      ftEl.className = 'map-tooltip-action';
+      ftEl.textContent = 'FAST TRAVEL AVAILABLE';
+      el.appendChild(ftEl);
+    }
+    const rect = this.canvas.getBoundingClientRect();
+    const lx = Math.max(8, Math.min(rect.width - 170, clientX - rect.left));
+    const ly = Math.max(38, Math.min(rect.height - 8, clientY - rect.top));
+    el.style.left = `${Math.round(lx)}px`;
+    el.style.top = `${Math.round(ly)}px`;
+    el.classList.remove('hidden');
+  }
+
+  _hideTooltip() {
+    if (this.tooltipEl) this.tooltipEl.classList.add('hidden');
+  }
+
+  _findTooltipTarget(wx, wz, maxDist = 12) {
+    const candidates = [];
+    for (const loc of DISCOVERABLE_LOCATIONS) {
+      if (loc.kind === 'safehouse' && !this.layerFilters.safehouses) continue;
+      const owned = loc.kind === 'safehouse' && Boolean(this.app?.economy?.ownsSafehouse?.(loc.id));
+      const discovered = this.discoveredLocations.has(loc.id) || owned;
+      candidates.push({
+        x: loc.x,
+        z: loc.z,
+        label: discovered ? loc.name : 'Undiscovered Landmark',
+        district: loc.district,
+        fastTravel: owned,
+      });
+    }
+    if (this.layerFilters.empire) {
+      for (const front of Object.values(EMPIRE_FRONTS)) {
+        if (Array.isArray(front.position)) {
+          candidates.push({ x: front.position[0], z: front.position[2], label: front.name, district: front.district });
+        }
+      }
+    }
+    if (this.layerFilters.services) {
+      candidates.push({ x: VAULT_HEIST_ANCHOR.x, z: VAULT_HEIST_ANCHOR.z, label: VAULT_HEIST_ANCHOR.title });
+      for (const b of PAY_N_SPRAY_BAYS) candidates.push({ x: b.x, z: b.z, label: b.name });
+      for (const t of SPEED_RADAR_TRAPS) candidates.push({ x: t.x, z: t.z, label: t.name });
+      for (const h of SIDE_GIG_HUBS) candidates.push({ x: h.x, z: h.z, label: h.label });
+      for (const c of STREET_RACE_CIRCUITS) {
+        if (c.waypoints[0]) candidates.push({ x: c.waypoints[0].x, z: c.waypoints[0].z, label: c.title });
+      }
+      if (this.quickPins.landmarks !== false) {
+        candidates.push({ x: -158, z: -56, label: 'Coral Keys Lighthouse', district: 'CORAL KEYS' });
+      }
+    }
+    let best = null;
+    let bestD = maxDist;
+    for (const c of candidates) {
+      const d = Math.hypot(c.x - wx, c.z - wz);
+      if (d <= bestD) {
+        best = c;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
   _onKeyDown(e) {
     if (!this.isVisible()) return;
     const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
@@ -402,29 +660,39 @@ export class MapSystem {
     const mx = (e.clientX - rect.left) * (this.canvas.width / Math.max(1, rect.width));
     const my = (e.clientY - rect.top) * (this.canvas.height / Math.max(1, rect.height));
     const beforeZoom = this.zoom;
-    const delta = -e.deltaY * 0.001;
-    this.zoom = Math.min(this.maxZoom, Math.max(this.minZoom, this.zoom + delta));
+    const delta = -e.deltaY * 0.0012;
+    this.targetZoom = Math.min(this.maxZoom, Math.max(this.minZoom, this.targetZoom + delta));
     const worldBefore = this.screenToWorld(mx, my);
-    const scale = this.zoom / beforeZoom;
-    this.offsetX = worldBefore.x - (worldBefore.x - this.offsetX) * scale;
-    this.offsetY = worldBefore.y - (worldBefore.y - this.offsetY) * scale;
-    this.draw();
+    const scale = this.targetZoom / beforeZoom;
+    this.targetOffsetX = worldBefore.x - (worldBefore.x - this.offsetX) * scale;
+    this.targetOffsetY = worldBefore.y - (worldBefore.y - this.offsetY) * scale;
+    this._scheduleAnim();
   }
 
   _onMouseDown(e) {
     this.isDragging = true;
     this.dragMoved = false;
     this.dragStart = { x: e.clientX, y: e.clientY, ox: this.offsetX, oy: this.offsetY };
+    this._hideTooltip();
   }
 
   _onMouseMove(e) {
-    if (!this.isDragging) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) * (this.canvas.width / Math.max(1, rect.width));
+    const sy = (e.clientY - rect.top) * (this.canvas.height / Math.max(1, rect.height));
+    if (!this.isDragging) {
+      const wpt = this.screenToWorld(sx, sy);
+      this._updateTooltip(e.clientX, e.clientY, wpt.x, wpt.y);
+      return;
+    }
     const dx = e.clientX - this.dragStart.x;
     const dy = e.clientY - this.dragStart.y;
     if (Math.hypot(dx, dy) > 4) this.dragMoved = true;
-    const scale = (this.canvas.width / MAP_WORLD_SIZE) * this.zoom;
+    const scale = this._getScale();
     this.offsetX = this.dragStart.ox - dx / scale;
     this.offsetY = this.dragStart.oy - dy / scale;
+    this.targetOffsetX = this.offsetX;
+    this.targetOffsetY = this.offsetY;
     this.draw();
   }
 
@@ -475,13 +743,20 @@ export class MapSystem {
         }
       }
     }
+    if (e && e.type === 'mouseleave') this._hideTooltip();
     this.isDragging = false;
+  }
+
+  _getScale() {
+    const w = this.canvas?.width || 760;
+    const h = this.canvas?.height || 540;
+    return Math.min(w / 370, h / 270) * this.zoom;
   }
 
   screenToWorld(sx, sy) {
     const cx = this.canvas.width / 2;
     const cy = this.canvas.height / 2;
-    const scale = (this.canvas.width / MAP_WORLD_SIZE) * this.zoom;
+    const scale = this._getScale();
     return {
       x: this.offsetX + (sx - cx) / scale,
       y: this.offsetY + (sy - cy) / scale,
@@ -491,7 +766,7 @@ export class MapSystem {
   worldToScreen(wx, wz) {
     const cx = this.canvas.width / 2;
     const cy = this.canvas.height / 2;
-    const scale = (this.canvas.width / MAP_WORLD_SIZE) * this.zoom;
+    const scale = this._getScale();
     return {
       x: cx + (wx - this.offsetX) * scale,
       y: cy + (wz - this.offsetY) * scale,
@@ -524,6 +799,11 @@ export class MapSystem {
   }
 
   hide() {
+    if (this._animRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._animRaf);
+      this._animRaf = null;
+    }
+    this._hideTooltip();
     if (this.screen) this.screen.classList.add('hidden');
     if (this.app && this.app.focusManager && this.screen) {
       this.app.focusManager.deactivate(this.screen);
@@ -536,52 +816,172 @@ export class MapSystem {
 
   _fitToBounds() {
     this.zoom = 1;
-    this.offsetX = 0;
-    this.offsetY = 0;
+    this.targetZoom = 1;
+    this.offsetX = -18;
+    this.offsetY = 2;
+    this.targetOffsetX = -18;
+    this.targetOffsetY = 2;
     this.draw();
   }
 
   draw() {
+    if (typeof this.canvas.getBoundingClientRect === 'function') {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width >= 120 && rect.height >= 120) {
+        const tw = Math.round(rect.width);
+        const th = Math.round(rect.height);
+        if (this.canvas.width !== tw || this.canvas.height !== th) {
+          this.canvas.width = tw;
+          this.canvas.height = th;
+        }
+      }
+    }
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = '#142433';
+    ctx.fillStyle = '#0f2030';
     ctx.fillRect(0, 0, w, h);
 
-    const scale = (w / MAP_WORLD_SIZE) * this.zoom;
+    const scale = this._getScale();
     const ox = this.offsetX;
     const oy = this.offsetY;
+    const declutter = this.zoom < 0.78;
+    const declutterLabels = this.zoom < 1.15;
 
     const toScreenX = (x) => w / 2 + (x - ox) * scale;
     const toScreenY = (z) => h / 2 + (z - oy) * scale;
+    const setDash = (arr) => {
+      if (typeof ctx.setLineDash === 'function') ctx.setLineDash(arr);
+    };
 
-    // Coastal bay water
+    // Deep coastal ocean + bathymetric contour bands
     const waterRight = toScreenX(CITY_LAYOUT.waterEdgeX);
-    ctx.fillStyle = '#092232';
-    ctx.fillRect(0, 0, Math.max(0, waterRight), h);
+    if (waterRight > 0) {
+      if (typeof ctx.createLinearGradient === 'function') {
+        const og = ctx.createLinearGradient(0, 0, waterRight, 0);
+        og.addColorStop(0, '#041422');
+        og.addColorStop(0.68, '#083246');
+        og.addColorStop(1, '#0e5b6e');
+        ctx.fillStyle = og;
+      } else {
+        ctx.fillStyle = '#082c3f';
+      }
+      ctx.fillRect(0, 0, Math.max(0, waterRight), h);
 
-    // Coral Keys islands
-    ctx.fillStyle = '#c8af8c';
-    for (const isl of CITY_LAYOUT.islands) {
-      ctx.beginPath();
-      ctx.ellipse(toScreenX(isl.x), toScreenY(isl.z), isl.rx * scale, isl.rz * scale, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.strokeStyle = 'rgba(94,234,212,0.18)';
+      ctx.lineWidth = 1;
+      for (const offsetM of [16, 36, 62]) {
+        const bx = toScreenX(CITY_LAYOUT.waterEdgeX - offsetM);
+        if (bx > 0) {
+          ctx.beginPath();
+          ctx.moveTo(bx, 0);
+          ctx.lineTo(bx, h);
+          ctx.stroke();
+        }
+      }
     }
 
-    // Coast promenade
-    ctx.strokeStyle = 'rgba(255,205,158,.24)';
-    ctx.lineWidth = 3 * scale;
+    // Subtle cartographic lat/lon grid
+    ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+    ctx.lineWidth = 1;
+    for (let g = -150; g <= 150; g += 30) {
+      const gx = toScreenX(g);
+      const gy = toScreenY(g);
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+    }
+
+    // District soft color tints
+    for (const d of Object.values(CITY_LAYOUT.districts)) {
+      const x1 = toScreenX(d.bounds.minX);
+      const y1 = toScreenY(d.bounds.minZ);
+      const x2 = toScreenX(d.bounds.maxX);
+      const y2 = toScreenY(d.bounds.maxZ);
+      ctx.fillStyle = DISTRICT_COLORS[d.name] || 'rgba(255,255,255,0.03)';
+      ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+    }
+
+    // Gator Mist Bayou marshland + subtle reed hatching
+    const byX1 = toScreenX(74);
+    const byY1 = toScreenY(14);
+    const byW = 50 * scale;
+    const byH = 60 * scale;
+    ctx.fillStyle = 'rgba(32, 96, 74, 0.36)';
+    ctx.fillRect(byX1, byY1, byW, byH);
+    ctx.strokeStyle = 'rgba(94, 234, 180, 0.22)';
+    ctx.lineWidth = 1;
+    for (let row = 6; row < byH; row += 9) {
+      ctx.beginPath();
+      ctx.moveTo(byX1 + 4, byY1 + row);
+      ctx.lineTo(byX1 + byW - 4, byY1 + row - 3);
+      ctx.stroke();
+    }
+
+    // Sunfield Airstrip runway strip + markings
+    const rwX = toScreenX(63);
+    const rwY = toScreenY(85);
+    const rwW = 58 * scale;
+    const rwH = 16 * scale;
+    ctx.fillStyle = '#2d3540';
+    ctx.fillRect(rwX, rwY, rwW, rwH);
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 1.2 * scale;
+    ctx.strokeRect(rwX + 1, rwY + 1, rwW - 2, rwH - 2);
+    setDash([5 * scale, 4 * scale]);
+    ctx.beginPath();
+    ctx.moveTo(rwX + 5 * scale, rwY + rwH * 0.5);
+    ctx.lineTo(rwX + rwW - 5 * scale, rwY + rwH * 0.5);
+    ctx.stroke();
+    setDash([]);
+
+    // Coral Keys shallow turquoise reefs & islands
+    for (const isl of CITY_LAYOUT.islands) {
+      const ix = toScreenX(isl.x);
+      const iy = toScreenY(isl.z);
+      const irx = isl.rx * scale;
+      const irz = isl.rz * scale;
+      if (typeof ctx.createRadialGradient === 'function') {
+        const rg = ctx.createRadialGradient(ix, iy, Math.max(1, irx * 0.5), ix, iy, Math.max(2, irx * 1.7));
+        rg.addColorStop(0, 'rgba(45, 212, 191, 0.48)');
+        rg.addColorStop(1, 'rgba(14, 91, 110, 0)');
+        ctx.fillStyle = rg;
+      } else {
+        ctx.fillStyle = 'rgba(45, 212, 191, 0.25)';
+      }
+      ctx.beginPath();
+      ctx.ellipse(ix, iy, irx * 1.7, irz * 1.7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#d1b894';
+      ctx.beginPath();
+      ctx.ellipse(ix, iy, irx, irz, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 245, 224, 0.65)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Coast promenade / seawall
+    ctx.strokeStyle = 'rgba(255,205,158,.48)';
+    ctx.lineWidth = 3.2 * scale;
     ctx.beginPath();
     ctx.moveTo(waterRight, 0);
     ctx.lineTo(waterRight, h);
     ctx.stroke();
 
-    // Roads
-    ctx.strokeStyle = 'rgba(90,100,110,.5)';
-    ctx.lineWidth = 10 * scale;
+    // Road casing + asphalt hierarchy
     ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(15,23,36,.75)';
+    ctx.lineWidth = 12 * scale;
+    for (let i = -3; i <= 3; i++) {
+      const r = i * CITY_LAYOUT.roadGap;
+      ctx.beginPath(); ctx.moveTo(toScreenX(-MAP_HALF), toScreenY(r)); ctx.lineTo(toScreenX(MAP_HALF), toScreenY(r)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(toScreenX(r), toScreenY(-MAP_HALF)); ctx.lineTo(toScreenX(r), toScreenY(MAP_HALF)); ctx.stroke();
+    }
+
+    ctx.strokeStyle = '#3a4654';
+    ctx.lineWidth = 9.5 * scale;
     for (let i = -3; i <= 3; i++) {
       const r = i * CITY_LAYOUT.roadGap;
       ctx.beginPath(); ctx.moveTo(toScreenX(-MAP_HALF), toScreenY(r)); ctx.lineTo(toScreenX(MAP_HALF), toScreenY(r)); ctx.stroke();
@@ -589,8 +989,8 @@ export class MapSystem {
     }
 
     // Pedestrian cut-through alleys
-    ctx.strokeStyle = 'rgba(255,189,145,.55)';
-    ctx.lineWidth = 3.5 * scale;
+    ctx.strokeStyle = 'rgba(255,189,145,.58)';
+    ctx.lineWidth = 3.2 * scale;
     for (const a of CITY_LAYOUT.alleys) {
       const x1 = a.axis === 'x' ? a.min : a.fixed;
       const z1 = a.axis === 'x' ? a.fixed : a.min;
@@ -599,14 +999,10 @@ export class MapSystem {
       ctx.beginPath(); ctx.moveTo(toScreenX(x1), toScreenY(z1)); ctx.lineTo(toScreenX(x2), toScreenY(z2)); ctx.stroke();
     }
 
-    const setDash = (arr) => {
-      if (typeof ctx.setLineDash === 'function') ctx.setLineDash(arr);
-    };
-
-    // Lane dashes
-    ctx.strokeStyle = 'rgba(245,211,166,.35)';
-    ctx.lineWidth = 2.5 * scale;
-    setDash([12 * scale, 10 * scale]);
+    // Avenue dashed yellow centerlines
+    ctx.strokeStyle = 'rgba(245, 200, 108, 0.55)';
+    ctx.lineWidth = 1.4 * scale;
+    setDash([8 * scale, 7 * scale]);
     for (let i = -3; i <= 3; i++) {
       const r = i * CITY_LAYOUT.roadGap;
       ctx.beginPath(); ctx.moveTo(toScreenX(-MAP_HALF), toScreenY(r)); ctx.lineTo(toScreenX(MAP_HALF), toScreenY(r)); ctx.stroke();
@@ -616,7 +1012,9 @@ export class MapSystem {
 
     // Building collision footprints
     const collisions = this.app && this.app.worldBuilder ? this.app.worldBuilder.getBuildingCollision() : [];
-    ctx.fillStyle = 'rgba(220,185,165,.22)';
+    ctx.fillStyle = 'rgba(220,196,178,.24)';
+    ctx.strokeStyle = 'rgba(255,220,195,.18)';
+    ctx.lineWidth = 0.6;
     for (const b of collisions) {
       if (b.vehicleOnly) continue;
       const sx = toScreenX(b.x);
@@ -624,6 +1022,7 @@ export class MapSystem {
       const sw = b.hx * 2 * scale;
       const sh = b.hz * 2 * scale;
       ctx.fillRect(sx - sw / 2, sy - sh / 2, sw, sh);
+      if (!declutter) ctx.strokeRect(sx - sw / 2, sy - sh / 2, sw, sh);
     }
 
     // Boat launch slips
@@ -632,20 +1031,27 @@ export class MapSystem {
       ctx.fillRect(toScreenX(lz.x) - 5 * scale, toScreenY(lz.z) - 4 * scale, 10 * scale, 8 * scale);
     }
 
-    // District boundaries & labels
+    // District boundaries & crisp tracked labels
     for (const d of Object.values(CITY_LAYOUT.districts)) {
       const x1 = toScreenX(d.bounds.minX);
       const y1 = toScreenY(d.bounds.minZ);
       const x2 = toScreenX(d.bounds.maxX);
       const y2 = toScreenY(d.bounds.maxZ);
-      ctx.strokeStyle = 'rgba(255,205,158,.18)';
+      ctx.strokeStyle = 'rgba(255,205,158,.24)';
       ctx.lineWidth = 1;
-      setDash([4, 4]);
+      setDash([5, 5]);
       ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
       setDash([]);
 
-      ctx.fillStyle = 'rgba(255,224,198,.58)';
-      ctx.font = `700 ${Math.max(8, Math.round(9 * scale))}px 'DM Mono',monospace`;
+      if (typeof ctx.strokeText === 'function') {
+        ctx.strokeStyle = 'rgba(6, 14, 24, 0.85)';
+        ctx.lineWidth = 3.2;
+        ctx.font = `700 ${Math.max(8, Math.round(9.5 * scale))}px 'DM Mono',monospace`;
+        ctx.textAlign = 'center';
+        ctx.strokeText(d.name, (x1 + x2) * 0.5, (y1 + y2) * 0.5);
+      }
+      ctx.fillStyle = 'rgba(255,238,218,.9)';
+      ctx.font = `700 ${Math.max(8, Math.round(9.5 * scale))}px 'DM Mono',monospace`;
       ctx.textAlign = 'center';
       ctx.fillText(d.name, (x1 + x2) * 0.5, (y1 + y2) * 0.5);
     }
@@ -670,10 +1076,20 @@ export class MapSystem {
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 1 * scale;
       ctx.stroke();
-      ctx.fillStyle = discovered ? '#fff' : 'rgba(255,255,255,.5)';
-      ctx.font = `10px 'DM Mono',monospace`;
-      ctx.textAlign = 'center';
-      ctx.fillText(discovered ? loc.name : 'Undiscovered', sx, sy - 10 * scale);
+      // Only label discovered major POIs (avoid 'Undiscovered' text clutter over the atlas)
+      if (discovered && (!declutterLabels || loc.kind === 'safehouse' || loc.kind === 'garage')) {
+        if (typeof ctx.strokeText === 'function') {
+          ctx.strokeStyle = 'rgba(6, 14, 24, 0.85)';
+          ctx.lineWidth = 2.6;
+          ctx.font = `700 9px 'DM Mono',monospace`;
+          ctx.textAlign = 'center';
+          ctx.strokeText(loc.name, sx, sy - 9 * scale);
+        }
+        ctx.fillStyle = '#fff';
+        ctx.font = `700 9px 'DM Mono',monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText(loc.name, sx, sy - 9 * scale);
+      }
     }
 
     // Empire Fronts (Square pins)
@@ -848,29 +1264,31 @@ export class MapSystem {
         ctx.stroke();
       }
 
-      // Nitro Boost Pads (cyan diamonds)
-      for (const p of NITRO_BOOST_PADS) {
-        const px = toScreenX(p.x);
-        const py = toScreenY(p.z);
-        const rad = 4.0 * scale;
-        ctx.fillStyle = '#00f0ff';
-        ctx.beginPath();
-        ctx.moveTo(px, py - rad);
-        ctx.lineTo(px + rad, py);
-        ctx.lineTo(px, py + rad);
-        ctx.lineTo(px - rad, py);
-        ctx.closePath();
-        ctx.fill();
-      }
+      // Nitro Boost Pads (cyan diamonds — decluttered at wide zoom)
+      if (!declutter) {
+        for (const p of NITRO_BOOST_PADS) {
+          const px = toScreenX(p.x);
+          const py = toScreenY(p.z);
+          const rad = 4.0 * scale;
+          ctx.fillStyle = '#00f0ff';
+          ctx.beginPath();
+          ctx.moveTo(px, py - rad);
+          ctx.lineTo(px + rad, py);
+          ctx.lineTo(px, py + rad);
+          ctx.lineTo(px - rad, py);
+          ctx.closePath();
+          ctx.fill();
+        }
 
-      // Beach Juice Kiosks (emerald dots)
-      for (const k of JUICE_KIOSKS) {
-        const kx = toScreenX(k.x);
-        const ky = toScreenY(k.z);
-        ctx.fillStyle = '#34d399';
-        ctx.beginPath();
-        ctx.arc(kx, ky, 4.0 * scale, 0, Math.PI * 2);
-        ctx.fill();
+        // Beach Juice Kiosks (emerald dots)
+        for (const k of JUICE_KIOSKS) {
+          const kx = toScreenX(k.x);
+          const ky = toScreenY(k.z);
+          ctx.fillStyle = '#34d399';
+          ctx.beginPath();
+          ctx.arc(kx, ky, 4.0 * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       // Sunset Car Wash & Coral Keys Lighthouse (gated by quickPins.landmarks)
@@ -902,8 +1320,8 @@ export class MapSystem {
         ctx.stroke();
       }
 
-      // Uncollected 1985 Cassette Tapes (neon pink pips)
-      if (this.quickPins.tapes !== false) {
+      // Uncollected 1985 Cassette Tapes (neon pink pips — hidden when wide-zoom decluttered)
+      if (this.quickPins.tapes !== false && !declutter) {
         const tapes = this.app?.cassetteHunt?.getRemainingPins?.() || [];
         for (const t of tapes) {
           const tx = toScreenX(t.x);
@@ -1005,18 +1423,49 @@ export class MapSystem {
     const focus = this.app.getFocusPosition();
     const [fx, fy] = [toScreenX(focus.x), toScreenY(focus.z)];
 
-    // User-selected GPS route
+    // User-selected GPS route via A* street grid router + glowing chevron arrows
     if (this.gpsRoute) {
+      const routePts = computeStreetRoute(focus.x, focus.z, this.gpsRoute.x, this.gpsRoute.z);
       const [gx, gy] = [toScreenX(this.gpsRoute.x), toScreenY(this.gpsRoute.z)];
-      ctx.strokeStyle = 'rgba(94,234,212,.85)';
-      ctx.lineWidth = 2.5 * scale;
-      setDash([7 * scale, 5 * scale]);
+      // Soft cyan outer glow
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.28)';
+      ctx.lineWidth = 6.5 * scale;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(fx, fy);
-      ctx.lineTo(gx, fy);
-      ctx.lineTo(gx, gy);
+      ctx.moveTo(toScreenX(routePts[0].x), toScreenY(routePts[0].z));
+      for (let i = 1; i < routePts.length; i++) {
+        ctx.lineTo(toScreenX(routePts[i].x), toScreenY(routePts[i].z));
+      }
+      ctx.stroke();
+
+      // Core route dashed line
+      ctx.strokeStyle = '#5eead4';
+      ctx.lineWidth = 2.6 * scale;
+      setDash([8 * scale, 5 * scale]);
       ctx.stroke();
       setDash([]);
+
+      // Directional chevrons along segments
+      ctx.strokeStyle = '#e0fffa';
+      ctx.lineWidth = 1.6 * scale;
+      for (let i = 0; i < routePts.length - 1; i++) {
+        const ax = toScreenX(routePts[i].x);
+        const ay = toScreenY(routePts[i].z);
+        const bx = toScreenX(routePts[i + 1].x);
+        const by = toScreenY(routePts[i + 1].z);
+        const segLen = Math.hypot(bx - ax, by - ay);
+        if (segLen < 28) continue;
+        const mx = (ax + bx) * 0.5;
+        const my = (ay + by) * 0.5;
+        const ang = Math.atan2(by - ay, bx - ax);
+        const ch = 4.2 * scale;
+        ctx.beginPath();
+        ctx.moveTo(mx - Math.cos(ang - 0.65) * ch, my - Math.sin(ang - 0.65) * ch);
+        ctx.lineTo(mx, my);
+        ctx.lineTo(mx - Math.cos(ang + 0.65) * ch, my - Math.sin(ang + 0.65) * ch);
+        ctx.stroke();
+      }
+
       ctx.fillStyle = '#5eead4';
       ctx.beginPath();
       ctx.arc(gx, gy, 6 * scale, 0, Math.PI * 2);
@@ -1025,7 +1474,9 @@ export class MapSystem {
       ctx.lineWidth = 1.5 * scale;
       ctx.stroke();
       ctx.fillStyle = '#5eead4';
-      ctx.fillText('GPS', gx, gy - 10 * scale);
+      ctx.font = `700 10px 'DM Mono',monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(this.gpsRoute.label && this.gpsRoute.label !== 'GPS Waypoint' ? this.gpsRoute.label.toUpperCase() : 'GPS', gx, gy - 10 * scale);
     }
 
     // Active mission objective line + marker
@@ -1082,6 +1533,8 @@ export class MapSystem {
     const focus = this.app.getFocusPosition();
     this.offsetX = focus.x;
     this.offsetY = focus.z;
+    this.targetOffsetX = focus.x;
+    this.targetOffsetY = focus.z;
     this.cursor.x = focus.x;
     this.cursor.z = focus.z;
     this.draw();

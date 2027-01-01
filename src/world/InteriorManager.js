@@ -1,6 +1,148 @@
 import * as THREE from 'three';
 import { INTERIOR_ENTRANCES } from './DistrictRegistry.js';
 import { disposeObject3DResources } from './WorldStreamer.js';
+import {
+  createBrushedMetalTextures,
+  createCheckeredDinerTextures,
+  createClubFloorTextures,
+  createGarageConcreteTextures,
+  createStuccoTextures,
+  createTerrazzoTextures,
+  createWoodBarTextures,
+} from '../engine/ProceduralTextures.js';
+
+function buildInteriorPosterTexture(title, subtitle, bgHex, accentHex) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 256, 160);
+  g.addColorStop(0, bgHex);
+  g.addColorStop(1, '#0c1322');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 160);
+  // Stylized 1985 sunset disc motif
+  ctx.fillStyle = accentHex;
+  ctx.globalAlpha = 0.28;
+  if (typeof ctx.beginPath === 'function' && typeof ctx.arc === 'function') {
+    ctx.beginPath();
+    ctx.arc(128, 72, 42, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1.0;
+  // Crisp horizon bars across sun disc
+  ctx.fillStyle = bgHex;
+  for (let y = 74; y < 110; y += 8) {
+    ctx.fillRect(82, y, 92, 3);
+  }
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(8, 8, 240, 144);
+  ctx.fillStyle = '#fff5ea';
+  ctx.font = '800 22px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText(title, 128, 88);
+  ctx.fillStyle = accentHex;
+  ctx.font = '700 12px Arial';
+  ctx.fillText(subtitle, 128, 118);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createRoomFloorMaterial(interiorId, cfg) {
+  if (interiorId === 'interior.garage') {
+    const tex = createGarageConcreteTextures(128);
+    return new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, map: tex.map, roughnessMap: tex.roughnessMap, normalMap: tex.normalMap,
+      roughness: 0.78, metalness: 0.14, clearcoat: 0.35, clearcoatRoughness: 0.28,
+    });
+  }
+  if (interiorId === 'interior.safehouse' || interiorId === 'interior.palm-mall') {
+    const tex = createTerrazzoTextures(128);
+    tex.map.repeat.set(3, 3);
+    tex.roughnessMap.repeat.set(3, 3);
+    return new THREE.MeshPhysicalMaterial({
+      color: interiorId === 'interior.safehouse' ? 0xe8d5d8 : 0xd6d2ee,
+      map: tex.map, roughnessMap: tex.roughnessMap,
+      roughness: 0.34, metalness: 0.08, clearcoat: 0.65, clearcoatRoughness: 0.18,
+    });
+  }
+  if (interiorId === 'interior.shop') {
+    const tex = createBrushedMetalTextures(128);
+    tex.map.repeat.set(4, 4);
+    tex.roughnessMap.repeat.set(4, 4);
+    return new THREE.MeshPhysicalMaterial({
+      color: 0x3b4d5c, map: tex.map, roughnessMap: tex.roughnessMap,
+      roughness: 0.48, metalness: 0.38, clearcoat: 0.25, clearcoatRoughness: 0.32,
+    });
+  }
+  if (interiorId === 'interior.club-afterglow') {
+    const tex = createClubFloorTextures(128, [0, 240, 255], [255, 95, 210]);
+    return new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, map: tex.map, roughnessMap: tex.roughnessMap,
+      roughness: 0.22, metalness: 0.35, clearcoat: 0.85, clearcoatRoughness: 0.12,
+    });
+  }
+  if (interiorId === 'interior.pier-arcade') {
+    const tex = createClubFloorTextures(128, [94, 234, 212], [183, 160, 255]);
+    return new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, map: tex.map, roughnessMap: tex.roughnessMap,
+      roughness: 0.26, metalness: 0.28, clearcoat: 0.72, clearcoatRoughness: 0.16,
+    });
+  }
+  if (interiorId === 'interior.sals-bar') {
+    const tex = createWoodBarTextures(128);
+    return new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, map: tex.map, roughnessMap: tex.roughnessMap, normalMap: tex.normalMap,
+      roughness: 0.48, metalness: 0.06, clearcoat: 0.45, clearcoatRoughness: 0.24,
+    });
+  }
+  if (interiorId === 'interior.coral-diner') {
+    const tex = createCheckeredDinerTextures(128);
+    return new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, map: tex.map, roughnessMap: tex.roughnessMap,
+      roughness: 0.26, metalness: 0.06, clearcoat: 0.78, clearcoatRoughness: 0.14,
+    });
+  }
+  return new THREE.MeshStandardMaterial({ color: cfg.floorColor, roughness: 0.72, metalness: 0.08 });
+}
+
+const ROOM_POSTERS = {
+  'interior.garage': [
+    ['SOLARA GP 85', 'TURBO TUNE · PAINT', '#1c2a3c', '#ffd2a4'],
+    ['NITRO WORKS', 'EST. 1978', '#221c2c', '#5eead4'],
+  ],
+  'interior.safehouse': [
+    ['PALM MIRAGE', 'SUNSET OVER THE BAY', '#2b1b3d', '#ff7fa8'],
+    ['CORAL KEYS', 'MIDNIGHT TIDE', '#132a3c', '#5eead4'],
+  ],
+  'interior.shop': [
+    ['ARMORY SPEC', 'RANGE CERTIFIED', '#142636', '#5eead4'],
+    ['COAST GUARD', 'GEAR & OPTICS', '#1b2030', '#ffbd91'],
+  ],
+  'interior.club-afterglow': [
+    ['AFTERGLOW', 'LIVE SYNTHWAVE', '#1d0d33', '#ff5fd2'],
+    ['MIDNIGHT BAY', 'NO COVER TIL 10', '#0c1f36', '#00f0ff'],
+  ],
+  'interior.palm-mall': [
+    ['STAR VIPER', 'HIGH SCORE ARENA', '#1e1338', '#ff5fd2'],
+    ['RC GRAND PRIX', 'ATRIUM TRACK', '#0f2936', '#00f0ff'],
+  ],
+  'interior.sals-bar': [
+    ['OLD LANTERN', 'CUBAN RUM · JAZZ', '#2d1914', '#ffb347'],
+    ['SAL BELLINI', 'PRIVATE RESERVE', '#1f1614', '#ffd185'],
+  ],
+  'interior.pier-arcade': [
+    ['CLAW CATCH 85', 'PRIZE LOUNGE', '#111d36', '#5eead4'],
+    ['MIRAGE DICE', 'PIER CLASSIC', '#241436', '#ff7eb6'],
+  ],
+  'interior.coral-diner': [
+    ['CORAL STAR', 'OPEN 24 HOURS', '#2d1636', '#ff3fa4'],
+    ['COLADA & SUN', 'CAFE CUBANO', '#12293a', '#38bdf8'],
+  ],
+};
 
 const ROOM_CONFIGS = {
   'interior.garage': {
@@ -284,32 +426,44 @@ export class InteriorManager {
     const group = new THREE.Group();
     group.name = `interior:${interiorId}`;
 
-    // Isolated lighting rig for crisp, readable interior shading
-    const hemi = new THREE.HemisphereLight(0xffe8d6, 0x1a2234, 1.35);
-    const key = new THREE.PointLight(cfg.accentColor, 2.8, 28, 1.6);
-    key.position.set(0, cfg.height - 0.8, 0);
+    // Isolated lighting rig with warm key + cool rim contrast for crisp, readable interior shading
+    const hemi = new THREE.HemisphereLight(0xffe8d6, 0x10283d, 1.38);
+    const key = new THREE.PointLight(cfg.accentColor, 2.9, 28, 1.55);
+    key.position.set(0, cfg.height - 0.75, -hd * 0.2);
     this._keyLight = key;
     this._stationRings = [];
     this._elapsed = 0;
-    const fill = new THREE.PointLight(0xfff1dc, 1.4, 24, 1.8);
-    fill.position.set(0, cfg.height - 1.1, hd * 0.45);
-    group.add(hemi, key, fill);
+    const fill = new THREE.PointLight(0xffebd4, 1.55, 24, 1.75);
+    fill.position.set(-hw * 0.45, cfg.height - 1.1, hd * 0.45);
+    const rim = new THREE.PointLight(0x4fd1e5, 1.15, 22, 1.85);
+    rim.position.set(hw * 0.55, cfg.height - 1.3, -hd * 0.5);
+    group.add(hemi, key, fill, rim);
 
-    const floorMat = new THREE.MeshStandardMaterial({ color: cfg.floorColor, roughness: 0.72, metalness: 0.08 });
-    const wallMat = new THREE.MeshStandardMaterial({ color: cfg.wallColor, roughness: 0.84, metalness: 0.04 });
+    const floorMat = createRoomFloorMaterial(interiorId, cfg);
+    const wallStucco = createStuccoTextures(128, [224, 214, 212]);
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: cfg.wallColor,
+      map: wallStucco.map,
+      roughnessMap: wallStucco.roughnessMap,
+      normalMap: wallStucco.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughness: 0.84,
+      metalness: 0.05,
+    });
     const trimMat = new THREE.MeshStandardMaterial({
       color: cfg.accentColor,
       emissive: cfg.accentColor,
       emissiveIntensity: 1.35,
       roughness: 0.25,
     });
+    const baseboardMat = new THREE.MeshStandardMaterial({ color: 0x151e2c, roughness: 0.45, metalness: 0.42 });
 
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(cfg.width, cfg.depth), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     group.add(floor);
 
-    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(cfg.width, cfg.depth), wallMat);
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(cfg.width, cfg.depth), new THREE.MeshStandardMaterial({ color: 0x141b26, roughness: 0.9 }));
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.y = cfg.height;
     group.add(ceiling);
@@ -324,20 +478,69 @@ export class InteriorManager {
     westWall.position.set(-hw, cfg.height * 0.5, 0);
     const eastWall = new THREE.Mesh(new THREE.BoxGeometry(wallThick, cfg.height, cfg.depth), wallMat);
     eastWall.position.set(hw, cfg.height * 0.5, 0);
-    group.add(northWall, southWall, westWall, eastWall);
+    // Low baseboards grounding walls cleanly to floor
+    const baseN = new THREE.Mesh(new THREE.BoxGeometry(cfg.width, 0.22, 0.56), baseboardMat);
+    baseN.position.set(0, 0.11, -hd + 0.04);
+    const baseW = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.22, cfg.depth), baseboardMat);
+    baseW.position.set(-hw + 0.04, 0.11, 0);
+    const baseE = baseW.clone();
+    baseE.position.x = hw - 0.04;
+    group.add(northWall, southWall, westWall, eastWall, baseN, baseW, baseE);
 
-    // Neon ceiling coving strip
+    // Neon ceiling coving strips on north & side walls + overhead signage bar
     const neonTrim = new THREE.Mesh(new THREE.BoxGeometry(cfg.width - 1.2, 0.14, 0.14), trimMat);
     neonTrim.position.set(0, cfg.height - 0.35, -hd + 0.35);
-    group.add(neonTrim);
+    const neonSideW = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, cfg.depth - 2.0), trimMat);
+    neonSideW.position.set(-hw + 0.34, cfg.height - 0.35, 0);
+    const neonSideE = neonSideW.clone();
+    neonSideE.position.x = hw - 0.34;
+    group.add(neonTrim, neonSideW, neonSideE);
 
-    // Room props + collision boxes
+    // Framed 1985 art posters on east/west/north walls
+    const posters = ROOM_POSTERS[interiorId] || ROOM_POSTERS['interior.safehouse'];
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1a2230, roughness: 0.38, metalness: 0.55 });
+    posters.forEach(([title, sub, bg, acc], idx) => {
+      const pTex = buildInteriorPosterTexture(title, sub, bg, acc);
+      const pMat = pTex
+        ? new THREE.MeshStandardMaterial({ map: pTex, emissiveMap: pTex, emissive: new THREE.Color(acc), emissiveIntensity: 0.26, roughness: 0.35 })
+        : new THREE.MeshStandardMaterial({ color: acc, roughness: 0.4 });
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.72, 0.08), frameMat);
+      const art = new THREE.Mesh(new THREE.PlaneGeometry(2.38, 1.5), pMat);
+      art.position.z = 0.05;
+      frame.add(art);
+      if (idx === 0) {
+        frame.position.set(hw - 0.32, 2.35, -1.2);
+        frame.rotation.y = -Math.PI / 2;
+      } else {
+        frame.position.set(interiorId === 'interior.safehouse' ? 3.2 : -3.4, 2.45, -hd + 0.32);
+      }
+      group.add(frame);
+    });
+
+    // Room props + collision boxes (with tabletop/trim & booth sconce detail)
+    const counterTopMat = new THREE.MeshPhysicalMaterial({ color: 0xf4ece4, roughness: 0.2, metalness: 0.12, clearcoat: 0.72 });
+    const sconceMat = new THREE.MeshStandardMaterial({ color: 0xffe6c2, emissive: 0xffb366, emissiveIntensity: 1.45, roughness: 0.2 });
     for (const p of cfg.props) {
-      const pMat = new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.62, metalness: 0.18 });
+      const pMat = new THREE.MeshStandardMaterial({ color: p.color, roughness: p.kind === 'counter' ? 0.38 : 0.62, metalness: p.kind === 'lift' ? 0.55 : 0.18 });
       const h = p.kind === 'rack' ? 2.2 : p.kind === 'lift' ? 0.25 : 1.05;
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(p.hx * 2, h, p.hz * 2), pMat);
       mesh.position.set(p.x, h * 0.5, p.z);
       group.add(mesh);
+      if (p.kind === 'counter') {
+        const top = new THREE.Mesh(new THREE.BoxGeometry(p.hx * 2 + 0.16, 0.09, p.hz * 2 + 0.16), counterTopMat);
+        top.position.set(p.x, h + 0.04, p.z);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), sconceMat);
+        lamp.position.set(p.x, h + 1.55, p.z);
+        group.add(top, lamp);
+      } else if (p.kind === 'lounge') {
+        const cushion = new THREE.Mesh(new THREE.BoxGeometry(p.hx * 1.9, 0.24, p.hz * 0.48), new THREE.MeshStandardMaterial({ color: 0xfff0e4, roughness: 0.85 }));
+        cushion.position.set(p.x, h + 0.1, p.z - p.hz * 0.65);
+        group.add(cushion);
+      } else if (p.kind === 'stage') {
+        const rimStrip = new THREE.Mesh(new THREE.BoxGeometry(p.hx * 2, 0.08, 0.08), trimMat);
+        rimStrip.position.set(p.x, h, p.z + p.hz + 0.04);
+        group.add(rimStrip);
+      }
       this.collisionBoxes.push({ x: p.x, z: p.z, hx: p.hx, hz: p.hz, h });
     }
 

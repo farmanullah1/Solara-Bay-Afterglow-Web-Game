@@ -1452,6 +1452,8 @@ export class SettingsSystem {
     let tier = 'medium';
     if (this.settings.qualityPreset === 'low' || (this.settings.qualityPreset === 'auto' && this.renderer?.isSoftwareGl)) {
       tier = 'low';
+    } else if (this.settings.qualityPreset === 'ultra') {
+      tier = 'ultra';
     } else if (this.settings.qualityPreset === 'high') {
       tier = 'high';
     }
@@ -1473,7 +1475,7 @@ export class SettingsSystem {
 
   _applyShadows() {
     if (!this.renderer) return;
-    const cascades = this.settings.qualityPreset === 'high' ? 4 : 3;
+    const cascades = (this.settings.qualityPreset === 'high' || this.settings.qualityPreset === 'ultra') ? 4 : 3;
     if (this.renderer.configureShadows) {
       this.renderer.configureShadows({
         enabled: this.settings.shadows,
@@ -1497,6 +1499,7 @@ export class SettingsSystem {
     const maxAniso = this.renderer.renderer.capabilities ? this.renderer.renderer.capabilities.getMaxAnisotropy() : 4;
     let aniso = 1;
     if (this.settings.textureQuality === 'medium') aniso = Math.min(4, maxAniso);
+    else if (this.settings.textureQuality === 'ultra' || this.settings.qualityPreset === 'ultra') aniso = Math.min(16, maxAniso);
     else if (this.settings.textureQuality === 'high') aniso = Math.min(8, maxAniso);
     setManagedTextureAnisotropy(aniso);
   }

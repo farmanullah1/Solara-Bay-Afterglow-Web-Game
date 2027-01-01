@@ -83,10 +83,10 @@ export class StreetDetailKit {
   _geo(g) { this._geos.push(g); return g; }
   _mat(m) { this._mats.push(m); return m; }
 
-  build() {
+  build(buildingCollision = null) {
     this._buildBollards();
     this._buildBusShelters();
-    this._buildRooftopDetails();
+    this._buildRooftopDetails(buildingCollision);
     this._buildSailboats();
     this._buildCableSpans();
     this._buildSeaSprayMotes();
@@ -189,7 +189,7 @@ export class StreetDetailKit {
     this._state.shelterCount = this.busShelters.length;
   }
 
-  _buildRooftopDetails() {
+  _buildRooftopDetails(buildingCollision = null) {
     const legGeo = this._geo(new THREE.CylinderGeometry(0.12, 0.14, 2.2, 6));
     const tankGeo = this._geo(new THREE.CylinderGeometry(1.5, 1.5, 2.8, 10));
     const coneGeo = this._geo(new THREE.ConeGeometry(1.75, 1.25, 10));
@@ -201,10 +201,47 @@ export class StreetDetailKit {
     const steelMat = this._mat(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.48, metalness: 0.58 }));
     const roofSlateMat = this._mat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65 }));
 
+    const heroRoofs = [
+      { x: -102, z: -28, hx: 6, hz: 6, h: 24 },
+      { x: -24, z: -64, hx: 7, hz: 7, h: 32 },
+      { x: 86, z: 96, hx: 9, hz: 7, h: 11 },
+    ];
+    const hasWorldBuildings = Array.isArray(buildingCollision) && buildingCollision.length > 0;
+    const resolveRoof = (s) => {
+      if (!hasWorldBuildings) return { x: s.x, y: s.y, z: s.z };
+      const pad = s.kind === 'water_tower' ? 1.8 : 1.5;
+      for (let j = 0; j < heroRoofs.length; j++) {
+        const hr = heroRoofs[j];
+        if (Math.abs(s.x - hr.x) <= hr.hx && Math.abs(s.z - hr.z) <= hr.hz) {
+          return {
+            x: Math.max(hr.x - Math.max(0, hr.hx - pad), Math.min(hr.x + Math.max(0, hr.hx - pad), s.x)),
+            y: hr.h,
+            z: Math.max(hr.z - Math.max(0, hr.hz - pad), Math.min(hr.z + Math.max(0, hr.hz - pad), s.z)),
+          };
+        }
+      }
+      for (let j = 0; j < buildingCollision.length; j++) {
+        const b = buildingCollision[j];
+        if (!b || b.vehicleOnly || b.breakable || b.vehiclePassThrough) continue;
+        const h = Number(b.h || 0);
+        if (h < 8 || b.hx < pad || b.hz < pad) continue;
+        if (Math.abs(s.x - b.x) <= b.hx && Math.abs(s.z - b.z) <= b.hz) {
+          return {
+            x: Math.max(b.x - (b.hx - pad), Math.min(b.x + (b.hx - pad), s.x)),
+            y: h,
+            z: Math.max(b.z - (b.hz - pad), Math.min(b.z + (b.hz - pad), s.z)),
+          };
+        }
+      }
+      return null;
+    };
+
     for (let i = 0; i < ROOFTOP_DETAIL_SPOTS.length; i++) {
       const s = ROOFTOP_DETAIL_SPOTS[i];
+      const placement = resolveRoof(s);
+      if (!placement) continue;
       const g = new THREE.Group();
-      g.position.set(s.x, s.y, s.z);
+      g.position.set(placement.x, placement.y, placement.z);
       let fanPivot = null;
       let beacon = null;
 

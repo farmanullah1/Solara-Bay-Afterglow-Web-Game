@@ -326,6 +326,21 @@ export class PostProcessor {
         motionBlur: false,
         dof: false,
       });
+    } else if (quality === 'ultra') {
+      this.applyConfig({
+        preset: 'ultra',
+        antiAliasing: 'smaa',
+        aoQuality: 'full',
+        reflectionQuality: 'ssr',
+        bloom: true,
+        ssao: true,
+        ssr: true,
+        cinemaGrade: true,
+        filmGrain: true,
+        chromaticAberration: true,
+        motionBlur: false,
+        dof: false,
+      });
     } else {
       this.applyConfig({
         preset: 'high',
@@ -360,14 +375,16 @@ export class PostProcessor {
         this.ssaoPass.kernelRadius = 5;
         this.ssaoPass.maxDistance = 0.055; // Near-field hero geometry & characters
       } else {
-        this.ssaoPass.kernelRadius = 10;
-        this.ssaoPass.maxDistance = 0.11;
+        this.ssaoPass.kernelRadius = c.preset === 'ultra' ? 12 : 10;
+        this.ssaoPass.maxDistance = c.preset === 'ultra' ? 0.13 : 0.11;
       }
     }
 
     if (this.bloomPass) {
       this.bloomPass.enabled = Boolean(c.bloom);
-      this.bloomPass.strength = Math.min(0.58, 0.46 * (this._neonBloomScale ?? 1.0));
+      const baseBloom = c.preset === 'ultra' ? 0.56 : 0.46;
+      const cap = c.preset === 'ultra' ? 0.68 : 0.58;
+      this.bloomPass.strength = Math.min(cap, baseBloom * (this._neonBloomScale ?? 1.0));
     }
     if (this.bokehPass) {
       this.bokehPass.enabled = Boolean(c.dof);
@@ -445,13 +462,16 @@ export class PostProcessor {
   setNeonBloomScale(scale = 1.0) {
     this._neonBloomScale = Math.max(0, Math.min(1.5, scale));
     if (this.bloomPass) {
-      this.bloomPass.strength = Math.min(0.58, 0.46 * this._neonBloomScale);
+      const baseBloom = this.config.preset === 'ultra' ? 0.56 : 0.46;
+      const cap = this.config.preset === 'ultra' ? 0.68 : 0.58;
+      this.bloomPass.strength = Math.min(cap, baseBloom * this._neonBloomScale);
     }
   }
 
   setBloom(strength, radius, threshold) {
     if (this.bloomPass) {
-      if (strength !== undefined) this.bloomPass.strength = Math.min(0.58, strength);
+      const cap = this.config.preset === 'ultra' ? 0.68 : 0.58;
+      if (strength !== undefined) this.bloomPass.strength = Math.min(cap, strength);
       if (radius !== undefined) this.bloomPass.radius = radius;
       if (threshold !== undefined) this.bloomPass.threshold = threshold;
     }
